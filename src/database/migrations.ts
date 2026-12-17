@@ -1,0 +1,43 @@
+import type { SqlDatabase } from "./driver";
+
+const migrations = [{
+  version: 1,
+  name: "001_initial_schema",
+  sql: `
+    CREATE TABLE identities (identity_id TEXT PRIMARY KEY, entity_type TEXT NOT NULL CHECK(entity_type IN ('album','artist','track','genre')), created_at TEXT NOT NULL, tombstoned_at TEXT, canonical_name TEXT NOT NULL);
+    CREATE TABLE source_references (provider_id TEXT NOT NULL, source_key TEXT NOT NULL, identity_id TEXT NOT NULL REFERENCES identities(identity_id), last_seen_revision TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('active','missing','ambiguous')), PRIMARY KEY(provider_id, source_key));
+    CREATE TABLE favourites (identity_id TEXT PRIMARY KEY REFERENCES identities(identity_id), created_at TEXT NOT NULL);
+    CREATE TABLE listening_history (id TEXT PRIMARY KEY, identity_id TEXT NOT NULL REFERENCES identities(identity_id), source TEXT NOT NULL CHECK(source IN ('observed','lastfm')), played_at TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE);
+    CREATE TABLE playlists (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('static','smart')), name TEXT NOT NULL, query_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE playlist_items (playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE, item_id TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY(playlist_id, position));
+    CREATE TABLE home_sections (id TEXT PRIMARY KEY, position INTEGER NOT NULL, title TEXT NOT NULL, query_json TEXT NOT NULL, seed TEXT NOT NULL, limit_count INTEGER NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
+    CREATE TABLE app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE catalogue_revisions (revision TEXT PRIMARY KEY, provider_id TEXT NOT NULL, published_at TEXT NOT NULL, track_count INTEGER NOT NULL, album_count INTEGER NOT NULL, artist_count INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN ('staging','published')));
+    CREATE TABLE artists (identity_id TEXT PRIMARY KEY REFERENCES identities(identity_id), name TEXT NOT NULL, sort_name TEXT NOT NULL, artwork_uri TEXT, catalogue_revision TEXT NOT NULL);
+    CREATE TABLE genres (identity_id TEXT PRIMARY KEY REFERENCES identities(identity_id), name TEXT NOT NULL, catalogue_revision TEXT NOT NULL);
+    CREATE TABLE albums (identity_id TEXT PRIMARY KEY REFERENCES identities(identity_id), title TEXT NOT NULL, sort_title TEXT NOT NULL, album_artist_id TEXT REFERENCES identities(identity_id), release_year INTEGER, release_date_start TEXT, release_date_end TEXT, release_date_precision TEXT, added_at TEXT, artwork_uri TEXT, track_count INTEGER NOT NULL, catalogue_revision TEXT NOT NULL);
+    CREATE TABLE tracks (identity_id TEXT PRIMARY KEY REFERENCES identities(identity_id), album_id TEXT NOT NULL REFERENCES identities(identity_id), title TEXT NOT NULL, disc_number INTEGER, track_number INTEGER, duration_seconds REAL, playable_ref TEXT NOT NULL, added_at TEXT, catalogue_revision TEXT NOT NULL);
+    CREATE TABLE track_artists (track_id TEXT NOT NULL REFERENCES identities(identity_id), artist_id TEXT NOT NULL REFERENCES identities(identity_id), position INTEGER NOT NULL, PRIMARY KEY(track_id, artist_id));
+    CREATE TABLE album_genres (album_id TEXT NOT NULL REFERENCES identities(identity_id), genre_id TEXT NOT NULL REFERENCES identities(identity_id), PRIMARY KEY(album_id, genre_id));
+    CREATE TABLE staging_artists (provider_id TEXT NOT NULL, revision TEXT NOT NULL, source_key TEXT NOT NULL, name TEXT NOT NULL, sort_name TEXT, artwork_uri TEXT, PRIMARY KEY(provider_id, revision, source_key));
+    CREATE TABLE staging_genres (provider_id TEXT NOT NULL, revision TEXT NOT NULL, source_key TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY(provider_id, revision, source_key));
+    CREATE TABLE staging_albums (provider_id TEXT NOT NULL, revision TEXT NOT NULL, source_key TEXT NOT NULL, title TEXT NOT NULL, album_artist_key TEXT, release_year INTEGER, artwork_uri TEXT, added_at TEXT, PRIMARY KEY(provider_id, revision, source_key));
+    CREATE TABLE staging_tracks (provider_id TEXT NOT NULL, revision TEXT NOT NULL, source_key TEXT NOT NULL, album_key TEXT NOT NULL, title TEXT NOT NULL, disc_number INTEGER, track_number INTEGER, duration_seconds REAL, playable_ref TEXT NOT NULL, added_at TEXT, PRIMARY KEY(provider_id, revision, source_key));
+    CREATE TABLE staging_album_genres (provider_id TEXT NOT NULL, revision TEXT NOT NULL, album_key TEXT NOT NULL, genre_key TEXT NOT NULL, PRIMARY KEY(provider_id, revision, album_key, genre_key));
+    CREATE VIRTUAL TABLE catalogue_fts USING fts5(identity_id UNINDEXED, entity_type UNINDEXED, title, artist, tokenize='unicode61 remove_diacritics 2');
+    CREATE INDEX source_references_identity_idx ON source_references(identity_id);
+  `,
+}];
+
+export function migrate(db: SqlDatabase): void {
+  db.exec("PRAGMA journal_mode = WAL");
+  db.exec("PRAGMA foreign_keys = ON");
+  db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)");
+  for (const migration of migrations) {
+    if (db.prepare("SELECT version FROM schema_migrations WHERE version = ?").get(migration.version)) continue;
+    db.transaction(() => {
+      db.exec(migration.sql);
+      db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(migration.version, migration.name, new Date().toISOString());
+    });
+  }
+}

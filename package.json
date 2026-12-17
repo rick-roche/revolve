@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:contracts": "vitest run src/contracts",
-    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:contracts"
+    "test:db": "vitest run src/database",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:contracts && pnpm test:db"
   },
   "dependencies": {
     "expo": "54.0.37",

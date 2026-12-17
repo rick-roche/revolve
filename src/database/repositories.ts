@@ -1,0 +1,79 @@
+import type { SqlDatabase, SqlValue } from "./driver";
+
+export interface HistoryEntry { id: string; identityId: string; source: "observed" | "lastfm"; playedAt: string; dedupeKey: string }
+const personalTables = ["identities", "favourites", "listening_history", "playlists", "playlist_items", "home_sections", "app_settings"] as const;
+function isSqlValue(value: unknown): value is SqlValue {
+  return value === null || typeof value === "string" || typeof value === "number" || typeof value === "bigint" || value instanceof Uint8Array;
+}
+export function createRepositories(db: SqlDatabase) {
+  return {
+    isFavourite(identityId: string): boolean {
+      return db.prepare("SELECT 1 AS found FROM favourites WHERE identity_id = ?").get(identityId)?.found === 1;
+    },
+    setFavourite(identityId: string, value: boolean): void {
+      if (value) db.prepare("INSERT INTO favourites (identity_id, created_at) VALUES (?, ?) ON CONFLICT(identity_id) DO NOTHING").run(identityId, new Date().toISOString());
+      else db.prepare("DELETE FROM favourites WHERE identity_id = ?").run(identityId);
+    },
+    listHomeSections(): Record<string, unknown>[] {
+      return db.prepare("SELECT * FROM home_sections ORDER BY position").all();
+    },
+    saveHomeSections(sections: readonly { id: string; position: number; title: string; queryJson: string; seed: string; limitCount: number; enabled: boolean }[]): void {
+      db.transaction(() => {
+        db.prepare("DELETE FROM home_sections").run();
+        const insert = db.prepare("INSERT INTO home_sections VALUES (?, ?, ?, ?, ?, ?, ?)");
+        for (const section of sections) insert.run(section.id, section.position, section.title, section.queryJson, section.seed, section.limitCount, section.enabled ? 1 : 0);
+      });
+    },
+    savePlaylist(value: { id: string; kind: "static" | "smart"; name: string; queryJson: string | null; createdAt: string; updatedAt: string }, itemIds: readonly string[] = []): void {
+      db.transaction(() => {
+        db.prepare("INSERT INTO playlists VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, name=excluded.name, query_json=excluded.query_json, updated_at=excluded.updated_at").run(value.id, value.kind, value.name, value.queryJson, value.createdAt, value.updatedAt);
+        db.prepare("DELETE FROM playlist_items WHERE playlist_id = ?").run(value.id);
+        const insert = db.prepare("INSERT INTO playlist_items VALUES (?, ?, ?)");
+        itemIds.forEach((item, index) => insert.run(value.id, item, index));
+      });
+    },
+    appendListeningHistory(entry: HistoryEntry): void {
+      db.prepare("INSERT INTO listening_history VALUES (?, ?, ?, ?, ?) ON CONFLICT(dedupe_key) DO NOTHING").run(entry.id, entry.identityId, entry.source, entry.playedAt, entry.dedupeKey);
+    },
+    getListeningHistory(): Record<string, unknown>[] {
+      return db.prepare("SELECT * FROM listening_history ORDER BY played_at DESC, id").all();
+    },
+    exportPersonalState(): Record<string, Record<string, unknown>[]> {
+      return {
+        identities: db.prepare("SELECT * FROM identities").all(),
+        favourites: db.prepare("SELECT * FROM favourites").all(),
+        listening_history: db.prepare("SELECT * FROM listening_history").all(),
+        playlists: db.prepare("SELECT * FROM playlists").all(),
+        playlist_items: db.prepare("SELECT * FROM playlist_items").all(),
+        home_sections: db.prepare("SELECT * FROM home_sections").all(),
+        app_settings: db.prepare("SELECT * FROM app_settings").all(),
+      };
+    },
+    restorePersonalState(state: Record<string, Record<string, unknown>[]>): void {
+      for (const table of personalTables) {
+        if (!Array.isArray(state[table])) throw new Error(`Invalid personal backup: ${table}`);
+      }
+      db.transaction(() => {
+        for (const table of [...personalTables].reverse()) db.prepare(`DELETE FROM ${table}`).run();
+        for (const table of personalTables) {
+          for (const row of state[table] ?? []) {
+            const columns = Object.keys(row);
+            if (!columns.length || columns.some(column => !/^[a-z_]+$/.test(column))) throw new Error("Invalid backup columns");
+            const values = columns.map(column => row[column]);
+            if (!values.every(isSqlValue)) throw new Error("Invalid backup value");
+            const placeholders = columns.map(() => "?").join(", ");
+            const sql = `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${placeholders})`;
+            db.prepare(sql).run(...values);
+          }
+        }
+      });
+    },
+    search(query: string, limit = 50): Record<string, unknown>[] {
+      if (!query.trim()) return [];
+      return db.prepare("SELECT identity_id AS identityId, entity_type AS entityType FROM catalogue_fts WHERE catalogue_fts MATCH ? LIMIT ?").all(`${query.replaceAll('"', '""')}*`, limit);
+    },
+    getCatalogueRevision(): Record<string, unknown> | undefined {
+      return db.prepare("SELECT revision, provider_id AS providerId, published_at AS publishedAt, track_count AS trackCount, album_count AS albumCount, artist_count AS artistCount FROM catalogue_revisions WHERE status='published'").get();
+    },
+  };
+}
