@@ -1,1 +1,13 @@
 .wip/
+node_modules/
+.expo/
+dist/
+web-build/
+coverage/
+.DS_Store
+*.log
+*.tsbuildinfo
+ios/
+android/
+.env*
+!.env.example

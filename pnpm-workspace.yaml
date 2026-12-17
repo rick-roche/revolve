@@ -1,0 +1,7 @@
+minimumReleaseAgeExclude:
+  - '@react-navigation/core@7.25.2'
+  - '@react-navigation/elements@2.9.48'
+onlyBuiltDependencies:
+  - esbuild
+allowBuilds:
+  esbuild: true

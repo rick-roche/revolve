@@ -1,0 +1,29 @@
+{
+  "name": "revolve",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@10.12.1",
+  "main": "expo-router/entry",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify": "pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "dependencies": {
+    "expo": "54.0.37",
+    "expo-router": "6.0.24",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "zod": "4.3.5"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.17",
+    "eslint": "9.39.2",
+    "eslint-config-expo": "10.0.0",
+    "eslint-plugin-boundaries": "5.0.1",
+    "fast-check": "4.4.0",
+    "typescript": "5.9.3",
+    "vitest": "4.0.16"
+  }
+}
