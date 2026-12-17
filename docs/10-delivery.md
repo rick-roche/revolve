@@ -1,0 +1,55 @@
+# Sequenced delivery backlog
+
+Owner approves M0 before real adapter development. Each row is a small reviewable task (split further if needed), depends on prior row unless specified. Every task follows AGENTS.md DoD and cites requirement IDs. Simulator-only work allowed separately by owner; no real release until gate passes.
+
+| Task | Deliverable / acceptance evidence | Requirements |
+|---|---|---|
+| M0.1 | Vendor terms and sanctioned access report; G0 PASS or stop | P01,P02,P09,P11 |
+| M0.2 | Signed physical iPhone spike, permissions/discovery/reconnect, no security weakening | P01,P02 |
+| M0.3 | Read-only paginated catalogue evidence, field matrix and sample/order | P02,P05,P13,P14 |
+| M0.4 | Owner-authorised test playback and queue, external state, force quit; capability matrix and gate decision | P09–P11 |
+| M1.1 | Expo project, strict TS, compatible pinned versions, CI scripts, native dev build | P01,P16 |
+| M1.2 | Theme, four tabs, safe areas, accessible primitives, simulator indicator; screenshots | P16 |
+| M1.3 | SQLite migration and stable identity baseline; rollback tests | P14,P15 |
+| M1.4 | Fake catalogue/playback/clock/fixtures, contract suite and fault injection | P02,P09,P11 |
+| M2.1 | Validated real provider connection (M0 approved), target selection and permission UX | P01,P02 |
+| M2.2 | Staged paginated sync, atomic revision, first-seen vs added dates; interruption tests | P02,P14 |
+| M2.3 | Identity mapping and tombstones; move/reappearance/rebuild tests | P14 |
+| M2.4 | Albums list/detail, multidisc display, artwork cache and placeholders | P05,P06,P16 |
+| M2.5 | Artists, genres, tracks and filtering, FTS universal search | P05,P06 |
+| M3.1 | Confirmed playback state, room selection, mini-player, resume reconciliation | P10,P11 |
+| M3.2 | Play album/track, bounded queue planner, pending/confirmed errors, hardware evidence | P09,P11 |
+| M3.3 | Now Playing, seek/skip/pause/volume capability gating and screenshots | P10,P16 |
+| M4.1 | Query schema, validation, SQL compile + reference evaluator + property tests | P07 |
+| M4.2 | Home rails: recent/new/rediscover/random/favourites with honest unknown states | P03,P04 |
+| M4.3 | Favourites and stable random/refresh; View all independent preview limit | P03,P04,P06 |
+| M5.1 | Mix builder nested conditions and preview, static/smart storage, edit/pin | P07,P08 |
+| M5.2 | Track/album/balanced/rediscovery shuffle and Surprise me, seeded tests | P09 |
+| M5.3 | Home editor, saved query reuse, built-ins (defer unsupported aggregate fields explicitly) | P04,P07,P08 |
+| M6.1 | Last.fm read-only import, checkpoints, idempotence, match/unmatched, opt-in | P12 |
+| M6.2 | Canonical stats/rediscovery, foreground playback observation with attribution/dedup | P03,P12 |
+| M6.3 | MusicBrainz opt-in, rate limits, precision/provenance, unknown dates and coverage | P13 |
+| M7.1 | Append/play next, queue conflict reconciliation, confirmed reorder/remove/save | P09,P10,P11 |
+| M7.2 | Group/ungroup, room volumes, external source, session context; hardware acceptance | P10,P11 |
+| M8.1 | Export/restore, rebuild, recovery, migration and device-replacement tests | P14,P15 |
+| M8.2 | Settings health, privacy, offline/reconnect, lifecycle and error polish | P15,P17 |
+| M8.3 | Performance and accessibility budgets, small phone/tablet, screenshot review | P16 |
+| M9.1 | Signed standalone iOS release install/update, preserve data, documented rollback/export | P01,P15 |
+| M9.2 | Android permission/device tests and standalone APK/release build; no claim until passed | P01,P16 |
+| M9.3 | End-to-end hardware release checklist, source/terms recheck, release notes | all |
+
+## Release/install strategy
+Develop using Expo development build and physical iPhone, not Expo Go alone. Owner chooses Apple signing: free personal team profiles expire after 7 days; paid developer membership enables longer-lived distribution options but TestFlight builds expire after 90 days. Evaluate registered-device/ad hoc or App Store route with current provisioning and review requirements; no promise of permanent sideload. Choose signing before full build, no automatic enrollment/cost. Local Xcode builds preferred for first spike; EAS optional build service only (not runtime). Standalone release must not depend on Metro. Android signed APK for private install or store later; protect signing keys. Cross-device export/restore not sync. Production app has no server, no Cloudflare/Coolify deploy. App update includes migration, validated pre-upgrade backup, preservation of bundle/application ID; rollback may require compatible backup, no blind downgrade. Native module changes require native rebuild. Do not silently use OTA services; if later enabled document signing, policy and rollback.
+
+## Release gate checklist
+- [ ] M0 signed off with actual iPhone evidence and permitted access; capability limitations accepted.
+- [ ] Six default sections, search, favourites, smart playlists, home editing and shuffle journeys pass.
+- [ ] Complete album plays in correct room and order; external controls and queue changes reflected; lock/force quit continues queued playback.
+- [ ] Permission denial/regrant, offline/resume, failed import, unknown command outcomes and no silent target switch verified.
+- [ ] Export/restore, cache rebuild, database migration and corrupt recovery verified.
+- [ ] Dark/light, VoiceOver, large text, reduced motion and performance on reference device verified.
+- [ ] Signed standalone update retains data; installation limitations documented.
+- [ ] No telemetry, credentials leaks, unsupported interfaces or unnecessary permissions; source terms reviewed.
+- [ ] Android physical checks before claiming Android support.
+
+Post-MVP: immersive artwork mode, collection insights, Swinsian import, optional outgoing scrobble, cross-device transfer improvements, foreground endless mixes. Continuous background monitoring or replenishment requires a fresh feasibility/architecture decision, not a hidden background service.

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "entity": "album",
+  "filter": {
+    "all": [
+      {"field": "genre", "operator": "in", "value": ["genre-post-punk", "genre-new-wave"]},
+      {"any": [
+        {"field": "lastPlayedAt", "operator": "olderThanDays", "value": 180},
+        {"field": "lastPlayedAt", "operator": "isUnknown"}
+      ]}
+    ]
+  },
+  "orderBy": [{"field": "random", "direction": "asc"}],
+  "limit": 25
+}

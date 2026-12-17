@@ -1,0 +1,26 @@
+# Requirements traceability
+
+Initial status for every row: specified, NOT IMPLEMENTED / NOT RUN. Gated = real hardware dependent. Evidence paths to populate during development; do not check off until actual tests pass.
+
+| Requirement | Spec | Tasks | Acceptance test IDs / evidence |
+|---|---|---|---|
+| P01 native/no server | 04,00,10 | M0.1–2,M1.1,M9.1–2 | T01 signed standalone, T02 no runtime server, T03 permissions; gated |
+| P02 catalogue/cached | 06,00 | M0.3,M2.1–2 | T04 pagination/completeness, T05 offline cache; gated |
+| P03 six rails | 05,02 | M4.2–3,M6.2 | T06 default order, T07 date unknown, T08 history unavailable |
+| P04 custom home | 02,05 | M4.3,M5.3 | T09 reorder/hide/pin/refresh, T10 stable seed/View all |
+| P05 browse/search | 02,06 | M2.4–5 | T11 album/artist/genre/track journeys, T12 FTS diacritics/punctuation |
+| P06 detail/favourites | 02,06 | M2.4,M4.3 | T13 multidisc order, T14 favourite persistence |
+| P07 query engine | 05,08 | M4.1,M5.1,3 | T15 reference evaluator parity, T16 invalid/SQL injection, T17 nulls/dates/pagination |
+| P08 playlists/mixes | 05,06 | M5.1,3 | T18 static ordering/duplicates, T19 smart dynamic/pin |
+| P09 playback modes | 05,07 | M0.4,M3.2,M5.2,M7.1 | T20 seeded permutation, T21 complete albums/caps, T22 play next/append, T23 empty selection no command; gated |
+| P10 controls/rooms | 07,02 | M3.1,3,M7.1–2 | T24 actual state, T25 target/group/volume, T26 queue edit; gated |
+| P11 coexistence | 07,00 | M0.4,M3.1–2,M7.2 | T27 external edits, T28 lock/quit, T29 timeout/unknown/partial, T30 no target switch; gated |
+| P12 history | 06 | M6.1–2 | T31 repeated import, T32 dedup/ambiguous, T33 observed play and group attribution |
+| P13 release dates | 05,06 | M0.3,M6.3 | T34 precision/edition, T35 rate-limit/failure, T36 known date sort |
+| P14 identity/sync | 06 | M1.3,M2.2–3,M8.1 | T37 staged rollback, T38 move/rename/tombstone, T39 rebuild preserves data |
+| P15 backup/security | 06,09,10 | M8.1–2,M9.1 | T40 export/restore/migrate, T41 credential/redaction/security, T42 reset/recovery |
+| P16 design/accessibility | 02,03,09 | M1.2,M8.3,M9.2 | T43 visual screenshots, T44 accessibility, T45 65k performance, T46 Android device |
+| P17 settings/health | 02,06 | M8.2 | T47 status/sync/retry/coverage, T48 diagnostics redaction |
+
+## Evidence format
+For each test ID record test path or manual script, revision/commit, device/OS/firmware if relevant, fixture size, expected/actual, PASS/FAIL/NOT RUN and artifact path. For performance include sample counts and p95; for screenshots include device/theme/state; for failures record issue and decision. Real Sonos gate evidence in `docs/evidence/M0-report.md`.

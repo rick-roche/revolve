@@ -1,0 +1,2 @@
+# Contract examples
+`ports.ts` and `example-query.json` are illustrative, not production implementation. Use them with docs/05 and docs/08. Query schema must enforce field/entity/operator/value compatibility at runtime; a structural schema alone is insufficient. No provider implementation is supplied. Add versioned Zod schemas, golden fixtures and contract tests during M1/M4. Extend command union for supported capabilities as tasks deliver them; never claim the example covers all operations.
