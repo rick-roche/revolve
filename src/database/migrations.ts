@@ -56,6 +56,20 @@ const migrations = [{
     INSERT INTO catalogue_fts (identity_id, entity_type, title, artist)
       SELECT identity_id, 'genre', name, '' FROM genres;
   `,
+}, {
+  version: 4,
+  name: "004_catalogue_addition_dates",
+  sql: `
+    ALTER TABLE identities ADD COLUMN added_at TEXT;
+    ALTER TABLE identities ADD COLUMN added_at_source TEXT CHECK(added_at_source IN ('inferred','imported'));
+    WITH existing_dates AS (
+      SELECT identity_id, added_at FROM albums WHERE added_at IS NOT NULL
+      UNION ALL SELECT identity_id, added_at FROM tracks WHERE added_at IS NOT NULL
+    )
+    UPDATE identities
+      SET added_at = existing_dates.added_at, added_at_source = 'imported'
+      FROM existing_dates WHERE identities.identity_id = existing_dates.identity_id;
+  `,
 }];
 
 export function migrate(db: SqlDatabase): void {

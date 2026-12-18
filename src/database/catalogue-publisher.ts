@@ -83,11 +83,16 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
     }
     const tables = ["staging_artists", "staging_genres", "staging_albums", "staging_tracks", "staging_album_genres"] as const;
     for (const table of tables) db.prepare(`DELETE FROM ${table} WHERE provider_id = ? AND revision = ?`).run(providerId, revision);
-    db.prepare("INSERT INTO catalogue_revisions VALUES (?, ?, ?, ?, ?, ?, ?)").run(revision, providerId, deps.clock.now().toISOString(), snapshot.tracks.length, snapshot.albums.length, snapshot.artists.length, "staging");
+    const now = deps.clock.now().toISOString();
+    const baselineExists = db.prepare("SELECT 1 FROM catalogue_revisions WHERE provider_id = ? AND status = 'published'").get(providerId) !== undefined;
+    db.prepare("INSERT INTO catalogue_revisions VALUES (?, ?, ?, ?, ?, ?, ?)").run(revision, providerId, now, snapshot.tracks.length, snapshot.albums.length, snapshot.artists.length, "staging");
     const identity = (type: string, key: string, name: string, forcedId?: string): string => {
       const prior = db.prepare("SELECT identity_id FROM source_references WHERE provider_id = ? AND source_key = ?").get(providerId, key);
       const id = typeof prior?.identity_id === "string" ? prior.identity_id : forcedId ?? deps.idGenerator();
-      db.prepare("INSERT OR IGNORE INTO identities (identity_id, entity_type, created_at, canonical_name) VALUES (?, ?, ?, ?)").run(id, type, deps.clock.now().toISOString(), name);
+      const inferred = baselineExists && (type === "album" || type === "track");
+      db.prepare(`INSERT INTO identities (identity_id, entity_type, created_at, canonical_name, added_at, added_at_source)
+        VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(identity_id) DO NOTHING`
+      ).run(id, type, now, name, inferred ? now : null, inferred ? "inferred" : null);
       db.prepare("INSERT INTO source_references (provider_id, source_key, identity_id, last_seen_revision, status) VALUES (?, ?, ?, ?, 'active') ON CONFLICT(provider_id, source_key) DO UPDATE SET last_seen_revision=excluded.last_seen_revision, status='active'").run(providerId, key, id, revision);
       return id;
     };
@@ -113,15 +118,23 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
       db.prepare("INSERT INTO genres VALUES (?, ?, ?)").run(id, g.name, revision);
       db.prepare("INSERT INTO catalogue_fts VALUES (?, 'genre', ?, '')").run(id, g.name);
     }
+    const publishedAddedAt = (id: string, imported: string | undefined) => {
+      if (imported !== undefined) {
+        db.prepare("UPDATE identities SET added_at = ?, added_at_source = 'imported' WHERE identity_id = ?").run(imported, id);
+        return imported;
+      }
+      const value = db.prepare("SELECT added_at FROM identities WHERE identity_id = ?").get(id)?.added_at;
+      return typeof value === "string" ? value : null;
+    };
     for (const a of snapshot.albums) {
       const id = required(albums, a.sourceKey, "album");
-      db.prepare("INSERT INTO albums (identity_id, title, sort_title, album_artist_id, release_year, release_date_start, release_date_end, release_date_precision, added_at, artwork_uri, track_count, catalogue_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, a.title, a.title, a.albumArtistKey ? required(artists, a.albumArtistKey, "artist") : null, a.releaseYear ?? null, a.releaseYear ? String(a.releaseYear) : null, a.releaseYear ? `${a.releaseYear}-12-31` : null, a.releaseYear ? "year" : null, a.addedAt ?? null, a.artworkUri ?? null, tracksPerAlbum.get(a.sourceKey) ?? 0, revision);
+      db.prepare("INSERT INTO albums (identity_id, title, sort_title, album_artist_id, release_year, release_date_start, release_date_end, release_date_precision, added_at, artwork_uri, track_count, catalogue_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, a.title, a.title, a.albumArtistKey ? required(artists, a.albumArtistKey, "artist") : null, a.releaseYear ?? null, a.releaseYear ? String(a.releaseYear) : null, a.releaseYear ? `${a.releaseYear}-12-31` : null, a.releaseYear ? "year" : null, publishedAddedAt(id, a.addedAt), a.artworkUri ?? null, tracksPerAlbum.get(a.sourceKey) ?? 0, revision);
       for (const genreKey of a.genreKeys ?? []) db.prepare("INSERT INTO album_genres VALUES (?, ?)").run(id, required(genres, genreKey, "genre"));
       db.prepare("INSERT INTO catalogue_fts VALUES (?, 'album', ?, ?)").run(id, a.title, a.albumArtistKey ? snapshot.artists.find(x => x.sourceKey === a.albumArtistKey)?.name ?? "" : "");
     }
     for (const t of snapshot.tracks) {
       const id = required(tracks, t.sourceKey, "track");
-      db.prepare("INSERT INTO tracks (identity_id, album_id, title, disc_number, track_number, duration_seconds, playable_ref, added_at, catalogue_revision, source_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, required(albums, t.albumKey, "album"), t.title, t.discNumber ?? null, t.trackNumber ?? null, t.durationSeconds ?? null, t.playableRef, t.addedAt ?? null, revision, t.sourceOrder ?? null);
+      db.prepare("INSERT INTO tracks (identity_id, album_id, title, disc_number, track_number, duration_seconds, playable_ref, added_at, catalogue_revision, source_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, required(albums, t.albumKey, "album"), t.title, t.discNumber ?? null, t.trackNumber ?? null, t.durationSeconds ?? null, t.playableRef, publishedAddedAt(id, t.addedAt), revision, t.sourceOrder ?? null);
       const albumArtist = albumArtistByKey.get(t.albumKey);
       const keys = t.artistKeys ?? (albumArtist ? [albumArtist] : []);
       for (const [position, key] of keys.entries()) db.prepare("INSERT INTO track_artists VALUES (?, ?, ?)").run(id, required(artists, key, "artist"), position);
