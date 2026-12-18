@@ -43,6 +43,21 @@ Live read-only testing on owner's S2 speakers (`98.1-83231`, `apiVersion: 1.55.0
 - With Local Network permission denied, the development app displayed `No script URL provided. Make sure the packager is running or you have embedded a JS bundle in your application bundle.` It did not load far enough to exercise app-level permission-denied handling. No evidence yet establishes successful recovery after permission re-grant. This development-bundle failure is not counted as a Sonos transport failure.
 - The queue add/remove and initial Play/Stop checks were direct LAN SOAP probes, not app-driven tests. No volume/group change was sent. G3 selected-track/album playback, graceful permission-denied/re-grant behavior, timeout handling, and exact queue restoration remain open.
 
+## M0.2 — Signed Standalone iPhone Build / Permission Acceptance (18 Dec 2026)
+
+- **Target:** Owner's wired, paired physical iPhone 13 mini (`iPhone14,4`, iOS `27.2.1`); no Simulator was used.
+- **Build:** Xcode `27.3` Release device build succeeded with the existing Apple Development identity and provisioning profile. Bundle ID is `com.rickroche.revolve`. The generated app contains `main.jsbundle` (3.2 MB); its JavaScript is bundled at build time, so this artifact does not require Metro. No Expo run shortcut or Metro server was used.
+- **Signing:** `codesign --verify --deep --strict --verbose=2` passed. Signature reports the existing Apple Development certificate and team `QUJKK8V4UW`. No new enrollment or spend occurred. The development provisioning profile is time-limited and this is not a distributable release.
+- **Artifact:** `/private/var/folders/c5/j425fjqd65957k6kprvdd8xc0000gn/T/opencode/revolve-m0-2-derived/Build/Products/Release-iphoneos/revolve.app` (local build output, not committed). Its integrity is proven only for this build; regenerate with the command below if the temporary output is removed.
+- **Permission acceptance status:** NOT RUN. No app installation/launch, Local Network permission prompt, permission toggle, discovery, or reconnect test was performed during this build task, to avoid changing the owner's device state. Previous M0.4 dev-client denial resulted in `No script URL provided`, so it is not evidence about the standalone app.
+- **Fresh build command:** `xcodebuild -workspace ios/revolve.xcworkspace -scheme revolve -configuration Release -destination 'generic/platform=iOS' -derivedDataPath <derived-data-path> CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM=QUJKK8V4UW CODE_SIGN_IDENTITY='Apple Development' build` (the successful run targeted the connected physical device; its private device identifier is intentionally omitted).
+- **Manual read-only acceptance for owner (do not change speaker settings or use playback/queue controls):**
+  1. Install the above `.app` with `xcrun devicectl device install app --device <device> <path-to-revolve.app>` and launch with `xcrun devicectl device process launch --device <device> com.rickroche.revolve`. Confirm app starts while Metro is stopped/disconnected.
+  2. Open Settings → Privacy & Security → Local Network; disable Revolve access. Force-quit and relaunch. Record whether app renders a clear denial/offline state (not the Metro script URL error); do not trigger speaker actions.
+  3. Re-enable Revolve access, force-quit and relaunch. Confirm local permission grant and, if app offers a read-only refresh, observe read-only transport/catalogue state. Record whether discovery/reconnect succeeds. Do not select any transport or queue mutation control.
+  4. Capture sanitized screenshots and timestamps; update G1 and this report with observed results. Stop if unexpected speaker activity or permission prompts appear.
+- **Current result:** M0.2 build/signing/embedded-bundle subcriterion PASS; physical permission/discovery/reconnect acceptance remains NOT RUN. This does not pass G1 or M0 overall.
+
 ## M0.1 Primary-Source Findings
 
 ### 1. Sonos Terms & APIs
