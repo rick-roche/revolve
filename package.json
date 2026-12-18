@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:contracts": "vitest run src/contracts",
     "test:db": "vitest run src/database",
-    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:contracts && pnpm test:db"
+    "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:contracts && pnpm test:db",
+    "android": "expo run:android",
+    "ios": "expo run:ios"
   },
   "dependencies": {
     "expo": "54.0.37",
