@@ -56,4 +56,18 @@ describe("published catalogue queries", () => {
     expect(q.search("Repeated").tracks[0]).toMatchObject({ albumTitle: "Album", trackNumber: 1 });
     db.close();
   });
+
+  it("uses source order within albums before disc and track metadata", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, { providerId: "p", revision: "r", snapshot: {
+      artists: [], genres: [], albums: [{ sourceKey: "al", title: "Album" }],
+      tracks: [
+        { sourceKey: "late", albumKey: "al", title: "Later ordinal", sourceOrder: 1, trackNumber: 1, playableRef: "x" },
+        { sourceKey: "early", albumKey: "al", title: "Earlier ordinal", sourceOrder: 0, trackNumber: 9, playableRef: "x" },
+      ],
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `o-${++n}`; })() });
+    expect(createLibraryQueries(db).listTracks(0, 10, { albumId: "o-1" }).items.map(track => track.title)).toEqual(["Earlier ordinal", "Later ordinal"]);
+    db.close();
+  });
 });

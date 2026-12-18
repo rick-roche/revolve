@@ -1,0 +1,106 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from "react-native";
+import type { createLibraryQueries, AlbumDto, TrackDto } from "../application/library-queries";
+
+type Queries = ReturnType<typeof createLibraryQueries>;
+type Props = {
+  queries: Queries;
+  loading?: boolean;
+  renderArtwork?: (album: { title: string; artworkUri: string | null }) => ReactNode;
+  onPlayTrack?: (trackId: string) => void;
+  onPlayAlbum?: (albumId: string) => void;
+};
+type PageState = { entity: "albums" | "artists" | "genres" | "tracks"; offset: number; artistId?: string; genreId?: string };
+type Row = { key: string; label: string; action?: () => void; heading?: boolean; album?: AlbumDto };
+const size = 50;
+const card = { padding: 14, marginVertical: 4, backgroundColor: "white", borderRadius: 10 } as const;
+
+/** Cached, local-only library explorer. The composition root supplies query and playback dependencies. */
+export function LibraryExplorer({ queries, loading = false, renderArtwork, onPlayTrack, onPlayAlbum }: Props) {
+  const [page, setPage] = useState<PageState>({ entity: "albums", offset: 0 });
+  const [albumId, setAlbumId] = useState<string>();
+  const [detailOffset, setDetailOffset] = useState(0);
+  const [search, setSearch] = useState("");
+  const [searchMode, setSearchMode] = useState(false);
+  const [searchOrigin, setSearchOrigin] = useState(false);
+  const detail = albumId ? queries.getAlbum(albumId) : undefined;
+  const detailTracks = useMemo(() => albumId ? queries.listTracks(detailOffset, size, { albumId }).items : [], [queries, albumId, detailOffset]);
+  const searchResults = useMemo(() => searchMode && search.trim() ? queries.search(search.trim(), 100) : { albums: [], artists: [], genres: [], tracks: [] }, [queries, search, searchMode]);
+  const list = useMemo(() => {
+    if (page.entity === "albums") return {
+      albums: queries.listAlbums(page.offset, size, page).items,
+      artists: [],
+      genres: [],
+      tracks: page.artistId || page.genreId ? queries.listTracks(page.offset, size, page).items : [],
+    };
+    if (page.entity === "artists") return { albums: [], artists: queries.listArtists(page.offset, size).items, genres: [], tracks: [] };
+    if (page.entity === "genres") return { albums: [], artists: [], genres: queries.listGenres(page.offset, size).items, tracks: [] };
+    return { albums: [], artists: [], genres: [], tracks: queries.listTracks(page.offset, size, page).items };
+  }, [queries, page]);
+  const rows: Row[] = [];
+  const group = (title: string, key: string) => rows.push({ key, label: title, heading: true });
+  const albumRow = (album: AlbumDto) => rows.push({ key: `album:${album.id}`, label: `${album.title} · ${album.artistName ?? "Unknown artist"}`, action: () => { setSearchOrigin(searchMode); setSearchMode(false); setAlbumId(album.id); setDetailOffset(0); }, album });
+  const trackRow = (track: TrackDto) => rows.push({ key: `track:${track.id}`, label: `${track.title} · ${track.albumTitle}`, action: () => { setSearchOrigin(searchMode); setSearchMode(false); setAlbumId(track.albumId); setDetailOffset(0); } });
+  if (searchMode) {
+    for (const [heading, key, values] of [["Albums", "albums", searchResults.albums], ["Artists", "artists", searchResults.artists], ["Genres", "genres", searchResults.genres], ["Tracks", "tracks", searchResults.tracks]] as const) {
+      if (!values.length) continue;
+      group(heading, `heading:${key}`);
+      if (key === "albums") for (const item of searchResults.albums) albumRow(item);
+      if (key === "artists") for (const item of searchResults.artists) rows.push({ key: `artist:${item.id}`, label: item.name, action: () => { setPage({ entity: "albums", offset: 0, artistId: item.id }); setSearchMode(false); } });
+      if (key === "genres") for (const item of searchResults.genres) rows.push({ key: `genre:${item.id}`, label: item.name, action: () => { setPage({ entity: "albums", offset: 0, genreId: item.id }); setSearchMode(false); } });
+      if (key === "tracks") for (const item of searchResults.tracks) trackRow(item);
+    }
+  } else if (albumId) {
+    if (detail) {
+      group(detail.title, "detail:title");
+      rows.push({ key: "detail:artist", label: detail.artistName ?? "Unknown artist" });
+      rows.push({ key: "detail:count", label: `Tracks (${detail.trackCount})` });
+      if (onPlayAlbum) rows.push({ key: "detail:play", label: "Play album", action: () => onPlayAlbum(albumId) });
+      let disc: number | null = null;
+      for (const track of detailTracks) {
+        if (track.discNumber !== null && track.discNumber !== disc) { disc = track.discNumber; group(`Disc ${disc}`, `disc:${disc}:${detailOffset}`); }
+        rows.push({ key: track.id, label: `${track.trackNumber === null ? "" : `${track.trackNumber}. `}${track.title}`, ...(onPlayTrack ? { action: () => onPlayTrack(track.id) } : {}) });
+      }
+    }
+  } else if (page.entity === "albums") {
+    group(page.artistId ? "Albums by artist" : page.genreId ? "Albums in genre" : "Albums", "list:title");
+    for (const item of list.albums) albumRow(item);
+    if (page.artistId || page.genreId) {
+      group("Tracks", "filtered:tracks");
+      for (const item of list.tracks) trackRow(item);
+    }
+  }
+  else if (page.entity === "artists") { group("Artists", "list:title"); for (const item of list.artists) rows.push({ key: item.id, label: item.name, action: () => setPage({ entity: "albums", offset: 0, artistId: item.id }) }); }
+  else if (page.entity === "genres") { group("Genres", "list:title"); for (const item of list.genres) rows.push({ key: item.id, label: item.name, action: () => setPage({ entity: "albums", offset: 0, genreId: item.id }) }); }
+  else { group("Tracks", "list:title"); for (const item of list.tracks) trackRow(item); }
+  const back = () => {
+    if (albumId && searchOrigin) { setAlbumId(undefined); setSearchMode(true); setSearchOrigin(false); return; }
+    if (albumId) { setAlbumId(undefined); setDetailOffset(0); return; }
+    setSearchMode(false); setSearch(""); setPage({ entity: "albums", offset: 0 });
+  };
+  const canNext = albumId
+    ? detailOffset + detailTracks.length < (detail?.trackCount ?? 0)
+    : page.entity === "albums"
+      ? list.albums.length === size || list.tracks.length === size
+      : page.entity === "artists" ? list.artists.length === size
+        : page.entity === "genres" ? list.genres.length === size : list.tracks.length === size;
+  return <View style={{ flex: 1, padding: 16, backgroundColor: "#f8f8fb" }}>
+    <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700" }}>Library</Text>
+    <TextInput accessibilityLabel="Search library" placeholder="Search albums, artists, genres, tracks" value={search} onChangeText={value => { setSearch(value); setSearchMode(true); }} style={{ backgroundColor: "white", padding: 12, marginVertical: 10 }} />
+    {albumId || searchMode ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text>{albumId && searchOrigin ? "Back to search results" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text>{entity[0]!.toUpperCase() + entity.slice(1)}</Text></Pressable>)}</View>}
+    {albumId && detail && <View>{renderArtwork?.({ title: detail.title, artworkUri: detail.artworkUri })}</View>}
+    {loading && <ActivityIndicator accessibilityLabel="Loading library" />}
+    {!loading && rows.length === 0 && <Text>{searchMode ? "No results found" : albumId ? "No tracks in this album" : "No items in this library"}</Text>}
+    <FlatList data={rows} keyExtractor={row => row.key} renderItem={({ item }) => item.heading
+      ? <Text accessibilityRole="header" style={{ fontWeight: "700", fontSize: 18, paddingVertical: 8 }}>{item.label}</Text>
+      : <View style={card}>{item.album && renderArtwork?.({ title: item.album.title, artworkUri: item.album.artworkUri })}{item.action
+        ? <Pressable accessibilityRole="button" accessibilityLabel={item.label} onPress={item.action}><Text>{item.label}</Text></Pressable>
+        : <Text>{item.label}</Text>}</View>} />
+    {!searchMode && !albumId && <View style={{ flexDirection: "row" }}>
+      {page.offset > 0 && <Pressable accessibilityRole="button" onPress={() => setPage(value => ({ ...value, offset: Math.max(0, value.offset - size) }))} style={card}><Text>Previous page</Text></Pressable>}
+      {canNext && <Pressable accessibilityRole="button" onPress={() => setPage(value => ({ ...value, offset: value.offset + size }))} style={card}><Text>Next page</Text></Pressable>}
+    </View>}
+    {albumId && !searchMode && detailOffset > 0 && <Pressable accessibilityRole="button" onPress={() => setDetailOffset(value => Math.max(0, value - size))} style={card}><Text>Previous tracks</Text></Pressable>}
+    {albumId && !searchMode && canNext && <Pressable accessibilityRole="button" onPress={() => setDetailOffset(value => value + size)} style={card}><Text>More tracks</Text></Pressable>}
+  </View>;
+}
