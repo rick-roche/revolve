@@ -6,7 +6,8 @@
     "scheme": "revolve",
     "plugins": [
       "expo-router",
-      "expo-sqlite"
+      "expo-sqlite",
+      "./plugins/withIosSceneLifecycle"
     ],
     "ios": {
       "bundleIdentifier": "com.rickroche.revolve",
