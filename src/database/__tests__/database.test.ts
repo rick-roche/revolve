@@ -107,6 +107,37 @@ describe("SQLite catalog and durable data", () => {
     db.close();
   });
 
+  it("keeps the active identity when an old alias reappears alongside it", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    try {
+      migrate(db);
+      const deps = { clock: { now: () => new Date("2026-01-01T00:00:00.000Z") }, idGenerator: () => crypto.randomUUID() };
+      const publish = (revision: string, keys: string[]) => publishCatalogue(db, {
+        providerId: "p", revision,
+        snapshot: {
+          artists: [{ sourceKey: "artist", name: "Artist" }], genres: [],
+          albums: keys.map(sourceKey => ({ sourceKey, title: "Record", albumArtistKey: "artist" })),
+          tracks: keys.map(albumKey => ({
+            sourceKey: `${albumKey}-track`, albumKey, title: "Song",
+            discNumber: 1, trackNumber: 1, durationSeconds: 180, playableRef: albumKey,
+          })),
+        },
+      }, deps);
+      const identity = (key: string) => db.prepare("SELECT identity_id FROM source_references WHERE provider_id = 'p' AND source_key = ?").get(key);
+
+      publish("one", ["old"]);
+      const original = identity("old");
+      publish("two", ["current"]);
+      expect(identity("current")).toEqual(original);
+      publish("three", ["old", "current"]);
+      expect(identity("current")).toEqual(original);
+      expect(identity("old")).not.toEqual(original);
+      expect(db.prepare("SELECT count(*) AS count FROM albums").get()).toEqual({ count: 2 });
+    } finally {
+      db.close();
+    }
+  });
+
   it("preserves source track order and explicit track artist and genre relationships", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);
