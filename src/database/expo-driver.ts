@@ -11,20 +11,35 @@ export class ExpoSqliteDatabase implements SqlDatabase {
   }
 
   prepare(sql: string): SqlStatement {
-    const statement = this.database.prepareSync(sql);
     const bind = (values: SqlValue[]) => values.map(value => {
       if (typeof value !== "bigint") return value;
       const integer = Number(value);
       if (!Number.isSafeInteger(integer)) throw new RangeError("SQLite integer parameter exceeds the safe numeric range");
       return integer;
     });
+    const invoke = <T>(operation: (statement: ReturnType<SQLiteDatabase["prepareSync"]>) => T): T => {
+      const statement = this.database.prepareSync(sql);
+      let failed = false;
+      try {
+        return operation(statement);
+      } catch (error) {
+        failed = true;
+        throw error;
+      } finally {
+        if (failed) {
+          try { statement.finalizeSync(); } catch { /* Preserve the operation error. */ }
+        } else {
+          statement.finalizeSync();
+        }
+      }
+    };
     return {
-      run: (...values: SqlValue[]) => {
+      run: (...values: SqlValue[]) => invoke(statement => {
         const result = statement.executeSync(...bind(values));
         return { changes: result.changes, lastInsertRowid: result.lastInsertRowId };
-      },
-      get: (...values: SqlValue[]) => statement.executeSync<SqlRow>(...bind(values)).getFirstSync() ?? undefined,
-      all: (...values: SqlValue[]) => statement.executeSync<SqlRow>(...bind(values)).getAllSync(),
+      }),
+      get: (...values: SqlValue[]) => invoke(statement => statement.executeSync<SqlRow>(...bind(values)).getFirstSync() ?? undefined),
+      all: (...values: SqlValue[]) => invoke(statement => statement.executeSync<SqlRow>(...bind(values)).getAllSync()),
     };
   }
 
@@ -35,7 +50,7 @@ export class ExpoSqliteDatabase implements SqlDatabase {
       this.exec("COMMIT");
       return result;
     } catch (error) {
-      this.exec("ROLLBACK");
+      try { this.exec("ROLLBACK"); } catch { /* Preserve the operation or commit error. */ }
       throw error;
     }
   }
@@ -47,9 +62,18 @@ export class ExpoSqliteDatabase implements SqlDatabase {
 
 /** Opens the durable app-local catalogue database and applies current migrations. */
 export function openAppDatabase(): ExpoSqliteDatabase {
-  const db = new ExpoSqliteDatabase(openDatabaseSync("revolve.db"));
+  return openDatabase("revolve.db", true);
+}
+
+/** Opens an isolated in-memory database for demo or preview state. */
+export function openDemoDatabase(): ExpoSqliteDatabase {
+  return openDatabase(":memory:", false);
+}
+
+function openDatabase(name: string, durable: boolean): ExpoSqliteDatabase {
+  const db = new ExpoSqliteDatabase(openDatabaseSync(name, { useNewConnection: true }));
   try {
-    db.exec("PRAGMA journal_mode = WAL");
+    if (durable) db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA foreign_keys = ON");
     db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS _fts5_probe USING fts5(value)");
     db.exec("DROP TABLE _fts5_probe");
