@@ -1,0 +1,31 @@
+import { randomUUID } from "expo-crypto";
+import { fetch as expoFetch } from "expo/fetch";
+
+import { openAppDatabase, openDemoDatabase } from "../database/expo-driver";
+import { createDemoCatalogueSource } from "../providers/simulator/catalogue-source";
+import { personalSonosHost } from "./album-session";
+import { createCachedLibrary } from "./cached-library";
+import { createSonosCatalogueSource } from "./sonos-catalogue";
+
+export type LibraryMode = "demo" | "sonos";
+
+export function openMobileLibrary(mode: LibraryMode) {
+  const demo = mode === "demo";
+  const db = demo ? openDemoDatabase() : openAppDatabase();
+  try {
+    const library = createCachedLibrary(db, demo ? "demo" : `sonos:${personalSonosHost}`, {
+      clock: { now: () => new Date() },
+      idGenerator: randomUUID,
+    });
+    const source = demo ? createDemoCatalogueSource() : createSonosCatalogueSource(personalSonosHost, expoFetch);
+    return {
+      queries: library.queries,
+      getRevision: library.getRevision,
+      refresh: (signal: AbortSignal) => library.refresh(source, signal),
+      close: () => db.close(),
+    };
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}

@@ -42,9 +42,9 @@ describe("Expo SQLite adapter lifetimes", () => {
     expect(() => db.transaction(() => { throw operationError; })).toThrow(operationError);
   });
 
-  it("opens isolated in-memory demo connections and durable app database", () => {
+  it("opens separate durable demo and app databases", () => {
     openDemoDatabase();
-    expect(openDatabaseSync).toHaveBeenLastCalledWith(":memory:", { useNewConnection: true });
+    expect(openDatabaseSync).toHaveBeenLastCalledWith("revolve-demo.db", { useNewConnection: true });
     openAppDatabase();
     expect(openDatabaseSync).toHaveBeenLastCalledWith("revolve.db", { useNewConnection: true });
   });

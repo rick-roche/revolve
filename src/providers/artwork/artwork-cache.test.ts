@@ -11,21 +11,69 @@ describe("artwork cache", () => {
 
   it("returns cached artwork offline and rejects invalid or oversized bytes", async () => {
     const records = new Map<string, { uri: string; mime: string }>();
+    const transport = async () => ({ status: 200, headers: { get: () => "image/jpeg" },
+      body: new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(new Uint8Array([0xff, 0xd8, 0xff, 0x00])); controller.close(); } }) });
     const cache = createArtworkCache({
       storage: {
         get: async (key) => records.get(key) ?? null,
-        put: async (key, value) => { records.set(key, value); },
+        put: async (key, value) => { const uri = "file:///test/art.jpg"; records.set(key, { uri, mime: value.mime }); return uri; },
       },
-      fetchArtwork: async () => ({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0x00]), mime: "image/jpeg" }),
+      transport,
+      enabled: () => true,
       maxBytes: 16,
     });
     const first = await cache.get("/art.jpg");
     expect(first).toMatch(/^file:/);
     const offline = createArtworkCache({
       storage: { get: async (key) => records.get(key) ?? null, put: async () => { throw new Error("offline"); } },
-      fetchArtwork: async () => { throw new Error("offline"); },
+      transport: async () => { throw new Error("offline"); },
+      enabled: () => false,
       maxBytes: 16,
     });
     expect(await offline.get("/art.jpg")).toBe(first);
+    expect(await offline.get("/missing.jpg")).toBeNull();
+  });
+
+  it("does not store a RIFF file that lacks the WebP signature", async () => {
+    const cache = createArtworkCache({
+      storage: { get: async () => null, put: async () => "file:///test/wrong.webp" },
+      enabled: () => true,
+      transport: async () => new Response(Uint8Array.from([82, 73, 70, 70, 4, 0, 0, 0, 87, 65, 86, 69]), {
+        headers: { "content-type": "image/webp" },
+      }),
+    });
+    expect(await cache.get("/wrong.webp")).toBeNull();
+  });
+
+  it("rejects oversized streamed bodies without a content-length header", async () => {
+    const cache = createArtworkCache({
+      storage: { get: async () => null, put: async () => "file:///test/large.jpg" },
+      enabled: () => true,
+      maxBytes: 3,
+      transport: async () => new Response(Uint8Array.from([255, 216, 255, 0]), {
+        headers: { "content-type": "image/jpeg" },
+      }),
+    });
+    expect(await cache.get("/large.jpg")).toBeNull();
+  });
+
+  it("does not start a download cancelled during the cache lookup", async () => {
+    const request = new AbortController();
+    const downloads: string[] = [];
+    const cache = createArtworkCache({
+      storage: {
+        get: async () => { request.abort(); return null; },
+        put: async () => "file:///test/cancelled.jpg",
+      },
+      enabled: () => true,
+      transport: async (url) => {
+        downloads.push(url);
+        return new Response(Uint8Array.from([255, 216, 255, 0]), {
+          headers: { "content-type": "image/jpeg" },
+        });
+      },
+    });
+    expect(await cache.get("/cancelled.jpg", request.signal)).toBeNull();
+    expect(downloads).toEqual([]);
   });
 });

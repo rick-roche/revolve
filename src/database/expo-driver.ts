@@ -62,18 +62,18 @@ export class ExpoSqliteDatabase implements SqlDatabase {
 
 /** Opens the durable app-local catalogue database and applies current migrations. */
 export function openAppDatabase(): ExpoSqliteDatabase {
-  return openDatabase("revolve.db", true);
+  return openDatabase("revolve.db");
 }
 
-/** Opens an isolated in-memory database for demo or preview state. */
+/** Opens the durable demo catalogue without mixing it with the user's library. */
 export function openDemoDatabase(): ExpoSqliteDatabase {
-  return openDatabase(":memory:", false);
+  return openDatabase("revolve-demo.db");
 }
 
-function openDatabase(name: string, durable: boolean): ExpoSqliteDatabase {
+function openDatabase(name: string): ExpoSqliteDatabase {
   const db = new ExpoSqliteDatabase(openDatabaseSync(name, { useNewConnection: true }));
   try {
-    if (durable) db.exec("PRAGMA journal_mode = WAL");
+    db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA foreign_keys = ON");
     db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS _fts5_probe USING fts5(value)");
     db.exec("DROP TABLE _fts5_probe");

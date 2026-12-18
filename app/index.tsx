@@ -1,4 +1,5 @@
 import { fetch as expoFetch } from "expo/fetch";
+import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -58,6 +59,7 @@ function ActionButton({
 }
 
 export default function HomeScreen() {
+  const router = useRouter();
   const [albums, setAlbums] = useState<AlbumSessionAlbum[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selectedAlbum, setSelectedAlbum] = useState<AlbumDetails | null>(null);
@@ -212,6 +214,7 @@ export default function HomeScreen() {
           <Text accessibilityRole="header" style={{ fontSize: 32, fontWeight: "800", color: "#202b45" }}>revolve.</Text>
           <Text style={{ color: "#515a6d", fontSize: 16 }}>Your local music library</Text>
         </View>
+        <ActionButton label="Open offline library" onPress={() => router.push("/library")} disabled={loading} />
 
         {!mode && (
           <View style={{ gap: 10 }}>

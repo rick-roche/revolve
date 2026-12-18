@@ -38,6 +38,10 @@ Owner approves M0 before real adapter development. Each row is a small reviewabl
 | M9.2 | Android permission/device tests and standalone APK/release build; no claim until passed | P01,P16 |
 | M9.3 | End-to-end hardware release checklist, source/terms recheck, release notes | all |
 
+## Product milestone evidence
+
+- **Offline library (M2.1–M2.5; P01, P02, P05, P06, P14, P16):** [implementation and simulator evidence](evidence/offline-library.md). Physical iPhone catalogue acceptance and Sonos genre mapping remain open.
+
 ## Release/install strategy
 Develop using Expo development build and physical iPhone, not Expo Go alone. Owner chooses Apple signing: free personal team profiles expire after 7 days; paid developer membership enables longer-lived distribution options but TestFlight builds expire after 90 days. Evaluate registered-device/ad hoc or App Store route with current provisioning and review requirements; no promise of permanent sideload. Choose signing before full build, no automatic enrollment/cost. Local Xcode builds preferred for first spike; EAS optional build service only (not runtime). Standalone release must not depend on Metro. Android signed APK for private install or store later; protect signing keys. Cross-device export/restore not sync. Production app has no server, no Cloudflare/Coolify deploy. App update includes migration, validated pre-upgrade backup, preservation of bundle/application ID; rollback may require compatible backup, no blind downgrade. Native module changes require native rebuild. Do not silently use OTA services; if later enabled document signing, policy and rollback.
 
