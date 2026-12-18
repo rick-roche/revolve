@@ -21,14 +21,39 @@ describe("published catalogue queries", () => {
     expect(q.listAlbums(0, 1).items[0]).toMatchObject({ title: "Post – Live", artistName: "Björk" });
     expect(q.listAlbums(0, 10, { genreId: "id-2" }).items).toHaveLength(1);
     expect(q.listTracks(0, 10, { artistId: "id-1" }).items[0]).toMatchObject({ title: "Army of Me" });
-    expect(q.getAlbum("id-3")).toMatchObject({ artistId: "id-1", genres: [{ id: "id-2", name: "Art-Pop" }], tracks: [{ id: "id-4" }] });
+    expect(q.getAlbum("id-3")).toMatchObject({ artistId: "id-1", genres: [{ id: "id-2", name: "Art-Pop" }] });
+    expect(q.listTracks(0, 10, { albumId: "id-3" }).items).toHaveLength(1);
     expect(q.getArtist("id-1")?.albums).toHaveLength(1);
     expect(q.getGenre("id-2")?.albums).toHaveLength(1);
     expect(q.search('Björk" OR *').artists).toHaveLength(0);
     expect(q.search("bjork").artists).toHaveLength(1);
+    const genre = db.prepare("SELECT identity_id FROM genres").get()?.identity_id;
+    if (typeof genre !== "string") throw new Error("Fixture genre identity missing");
+    db.prepare("INSERT INTO catalogue_fts VALUES (?, 'genre', ?, '')").run(genre, "Art-Pop");
     expect(q.search("Art-Pop").genres).toHaveLength(1);
     expect(q.search('" OR *')).toEqual({ albums: [], artists: [], genres: [], tracks: [] });
     expect(() => q.listTracks(-1, 10)).toThrow(RangeError);
+    db.close();
+  });
+
+  it("returns all album tracks and stable typed search rows with available ordinal metadata", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    const tracks = Array.from({ length: 205 }, (_, i) => ({
+      sourceKey: `t-${i}`, albumKey: "al", title: "Repeated Song", discNumber: 1,
+      trackNumber: i + 1, durationSeconds: 100, playableRef: `synthetic-${i}`,
+    }));
+    publishCatalogue(db, { providerId: "p", revision: "r", snapshot: {
+      artists: [{ sourceKey: "a", name: "Artist", artworkUri: "art" }],
+      genres: [], albums: [{ sourceKey: "al", title: "Album", albumArtistKey: "a", artworkUri: "cover" }], tracks,
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `x-${++n}`; })() });
+    const q = createLibraryQueries(db);
+    const detail = q.getAlbum("x-2");
+    expect(q.listTracks(0, 500, { albumId: "x-2" }).items).toHaveLength(205);
+    expect(q.listTracks(204, 10, { albumId: "x-2" }).items[0]).toMatchObject({ title: "Repeated Song", discNumber: 1, trackNumber: 205, albumId: "x-2", albumTitle: "Album" });
+    expect(detail).toMatchObject({ artistName: "Artist", artworkUri: "cover" });
+    expect(q.search("Repeated").tracks.map(track => track.trackNumber)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1));
+    expect(q.search("Repeated").tracks[0]).toMatchObject({ albumTitle: "Album", trackNumber: 1 });
     db.close();
   });
 });
