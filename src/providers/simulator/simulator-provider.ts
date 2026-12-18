@@ -89,12 +89,24 @@ export class SimulatorProvider implements MusicLibraryProvider, PlaybackProvider
   async listTargets() { const failure = this.failure<Target[]>(); return failure ?? ok(this.targets); }
   async getState(targetId: string) { const failure = this.failure<PlaybackState>(); return failure ?? (this.states.has(targetId) ? ok(this.states.get(targetId)!) : err("ROOM_NOT_FOUND", "Unknown target")); }
   async getQueue(targetId: string) { const failure = this.failure<QueueSnapshot>(); return failure ?? (this.queues.has(targetId) ? ok(this.queues.get(targetId)!) : err("ROOM_NOT_FOUND", "Unknown target")); }
-  async execute(command: PlaybackCommand) {
+  async execute(command: PlaybackCommand): Promise<Result<{ accepted: boolean }>> {
     const failure = this.failure<{ accepted: boolean }>();
     if (failure) return failure;
     const target = this.targets.find(t => t.id === command.targetId);
     if (!target) return err("ROOM_NOT_FOUND", "Unknown target");
     if (target.coordinatorId !== command.expectedCoordinatorId) return err("TARGET_CHANGED", "Target coordinator changed");
+    if (command.type === "replaceQueueAndPlay") {
+      const { expectedRoomIds, expectedPlayback } = command;
+      if (expectedRoomIds && (target.roomIds.length !== expectedRoomIds.length ||
+        target.roomIds.some(id => !expectedRoomIds.includes(id)))) {
+        return err("TARGET_CHANGED", "Target room membership changed");
+      }
+      const state = this.states.get(target.id);
+      if (expectedPlayback && (state?.source !== expectedPlayback.source ||
+        state.status !== expectedPlayback.status || state.trackId !== expectedPlayback.trackId)) {
+        return err("QUEUE_CONFLICT", "Playback changed before queue replacement");
+      }
+    }
     const old = this.queues.get(target.id)!;
     if ("expectedQueueRevision" in command && command.expectedQueueRevision !== old.revision) return err("QUEUE_CONFLICT", "Stale queue revision");
     const bump = (items = old.items, currentOccurrenceId = old.currentOccurrenceId) => this.queues.set(target.id, { targetId: target.id, revision: String(Number(old.revision) + 1), items, ...(currentOccurrenceId ? { currentOccurrenceId } : {}), observedAt: new Date().toISOString() });

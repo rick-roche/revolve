@@ -25,9 +25,9 @@ export function preflightAlbumPlay(
   if (!album.complete || !album.orderVerified) return { ok: false, reason: "Album completeness and order must be verified." };
   if (tracks.length === 0) return { ok: false, reason: "Album has no tracks." };
   if (tracks.length > MAX_ALBUM_PLAY_TRACKS) return { ok: false, reason: "Album exceeds the 250-track queue limit." };
-  const ids = new Set<string>();
+  const albumTracks = new Map<string, OrderedAlbumForPlay["tracks"][number]>();
   for (const [i, track] of tracks.entries()) {
-    if (ids.has(track.trackId) || !Number.isInteger(track.disc) || track.disc < 1 ||
+    if (albumTracks.has(track.trackId) || !Number.isInteger(track.disc) || track.disc < 1 ||
       !Number.isInteger(track.position) || track.position < 1) {
       return { ok: false, reason: "Album track order is ambiguous." };
     }
@@ -37,7 +37,7 @@ export function preflightAlbumPlay(
         return { ok: false, reason: "Album track order is ambiguous." };
       }
     }
-    ids.add(track.trackId);
+    albumTracks.set(track.trackId, track);
   }
   const start = startTrackId === undefined ? 0 : tracks.findIndex(track => track.trackId === startTrackId);
   if (start < 0) return { ok: false, reason: "Selected track is not in this album." };
@@ -49,7 +49,10 @@ export function preflightAlbumPlay(
     if (!parsed.success) return { ok: false, reason: "Availability response is invalid." };
     if (!parsed.data.available) return { ok: false, reason: "One or more album tracks are unavailable." };
     const item = parsed.data.item;
-    if (!ids.has(item.trackId) || resolved.has(item.trackId)) {
+    const track = albumTracks.get(item.trackId);
+    if (!track || resolved.has(item.trackId) ||
+      (item.disc !== undefined && item.disc !== track.disc) ||
+      (item.position !== undefined && item.position !== track.position)) {
       return { ok: false, reason: "Availability response does not match the album." };
     }
     resolved.set(item.trackId, item);

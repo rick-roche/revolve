@@ -53,4 +53,9 @@ describe("preflightAlbumPlay", () => {
     expect(preflightAlbumPlay(album, [available[0]!, available[0]!, available[2]!]).ok).toBe(false);
     expect(preflightAlbumPlay(album, [{ available: true, item: { trackId: "track-1", providerRef: "" } }, ...available.slice(1)]).ok).toBe(false);
   });
+
+  it("rejects playable references whose reported disc or position disagrees with the verified album", () => {
+    expect(preflightAlbumPlay(album, [{ ...available[0]!, item: { ...available[0]!.item, disc: 2 } }, ...available.slice(1)]).ok).toBe(false);
+    expect(preflightAlbumPlay(album, [{ ...available[0]!, item: { ...available[0]!.item, position: 2 } }, ...available.slice(1)]).ok).toBe(false);
+  });
 });

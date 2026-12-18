@@ -7,10 +7,17 @@ export const AvailabilitySchema = z.discriminatedUnion("available", [
   z.object({ available: z.literal(false), trackId: IDSchema, reason: z.string() }),
 ]);
 export type Availability = z.infer<typeof AvailabilitySchema>;
+export const PlaybackStateSchema = z.object({ targetId: IDSchema, status: z.enum(["playing", "paused", "stopped", "transitioning", "unavailable", "reconnecting", "unknown"]), observedAt: z.string().datetime(), positionSeconds: z.number().nonnegative().optional(), durationSeconds: z.number().nonnegative().optional(), source: z.enum(["local", "external", "tv", "unknown"]), trackId: IDSchema.optional(), title: z.string().optional() });
 export const PlaybackCommandSchema = z.union([
   ...(["play", "pause", "stop", "next", "previous"] as const).map(type => z.object({ type: z.literal(type), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema })),
   z.object({ type: z.literal("seek"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, seconds: z.number().finite().nonnegative() }),
-  ...(["replaceQueueAndPlay", "appendQueue", "playNext"] as const).map(type => z.object({ type: z.literal(type), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, items: z.array(PlayableItemSchema).min(1), expectedQueueRevision: z.string().min(1) })),
+  z.object({
+    type: z.literal("replaceQueueAndPlay"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema,
+    items: z.array(PlayableItemSchema).min(1), expectedQueueRevision: z.string().min(1),
+    expectedRoomIds: z.array(IDSchema).min(1).optional(),
+    expectedPlayback: PlaybackStateSchema.pick({ status: true, source: true, trackId: true }).optional(),
+  }),
+  ...(["appendQueue", "playNext"] as const).map(type => z.object({ type: z.literal(type), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, items: z.array(PlayableItemSchema).min(1), expectedQueueRevision: z.string().min(1) })),
   z.object({ type: z.literal("reorderQueueItem"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, occurrenceId: IDSchema, expectedQueueRevision: z.string().min(1), toIndex: z.number().int().nonnegative() }),
   z.object({ type: z.literal("removeQueueItem"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, occurrenceId: IDSchema, expectedQueueRevision: z.string().min(1) }),
   z.object({ type: z.literal("clearQueue"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, expectedQueueRevision: z.string().min(1) }),
@@ -23,7 +30,6 @@ export const PlaybackCommandSchema = z.union([
 export type PlaybackCommand = z.infer<typeof PlaybackCommandSchema>;
 export const QueueItemSchema = z.object({ occurrenceId: IDSchema, trackId: IDSchema.optional(), title: z.string() });
 export const QueueSnapshotSchema = z.object({ targetId: IDSchema, revision: z.string(), items: z.array(QueueItemSchema), currentOccurrenceId: IDSchema.optional(), observedAt: z.string().datetime() });
-export const PlaybackStateSchema = z.object({ targetId: IDSchema, status: z.enum(["playing", "paused", "stopped", "transitioning", "unavailable", "reconnecting", "unknown"]), observedAt: z.string().datetime(), positionSeconds: z.number().nonnegative().optional(), durationSeconds: z.number().nonnegative().optional(), source: z.enum(["local", "external", "tv", "unknown"]), trackId: IDSchema.optional(), title: z.string().optional() });
 export const TargetSchema = z.object({ id: IDSchema, name: z.string(), coordinatorId: IDSchema, roomIds: z.array(IDSchema), capabilities: CapabilitiesSchema });
 export const PlaybackEventSchema = z.object({ type: z.enum(["playback", "queue", "topology"]), targetId: IDSchema.optional(), revision: z.string().optional() });
 export type QueueSnapshot = z.infer<typeof QueueSnapshotSchema>;
