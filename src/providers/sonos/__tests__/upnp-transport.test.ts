@@ -2,10 +2,26 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   getSonosTransportState,
+  getSonosPlayMode,
   sendSonosTransportCommand,
+  setSonosPlayMode,
 } from "../upnp-transport";
 
 describe("UPnP AVTransport", () => {
+  it("writes NORMAL play mode and positively reads it back", async () => {
+    const fetchFn = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => "<SetPlayModeResponse/>" })
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => "<CurrentPlayMode>NORMAL</CurrentPlayMode>" });
+    await expect(setSonosPlayMode("192.168.1.25", "NORMAL", { fetchFn })).resolves.toEqual({ success: true, data: undefined });
+    await expect(getSonosPlayMode("192.168.1.25", { fetchFn })).resolves.toEqual({ success: true, data: "NORMAL" });
+    expect(fetchFn.mock.calls[0]?.[1]?.body).toContain("<InstanceID>0</InstanceID><NewPlayMode>NORMAL</NewPlayMode>");
+  });
+
+  it("does not confirm NORMAL when the device reports another play mode", async () => {
+    const fetchFn = vi.fn(async () => ({ ok: true, status: 200, text: async () => "<CurrentPlayMode>SHUFFLE_NOREPEAT</CurrentPlayMode>" }));
+    await expect(getSonosPlayMode("192.168.1.25", { fetchFn })).resolves.toMatchObject({ success: true, data: "SHUFFLE_NOREPEAT" });
+  });
+
   it("reads the confirmed transport state from GetTransportInfo", async () => {
     const fetchFn = vi.fn(async () => ({
       ok: true,

@@ -15,6 +15,7 @@
     "ios": "expo run:ios"
   },
   "dependencies": {
+    "@xmldom/xmldom": "0.9.12",
     "expo": "54.0.37",
     "expo-constants": "~18.0.14",
     "expo-linking": "~8.0.12",

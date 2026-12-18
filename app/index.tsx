@@ -1,172 +1,318 @@
-import { useState } from "react";
+import { fetch as expoFetch } from "expo/fetch";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  InputAccessoryView,
-  Keyboard,
-  KeyboardAvoidingView,
+  ActivityIndicator,
+  Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { runM0LanProbe, type SonosProbeData } from "../src/application/m0-lan-probe";
-import {
-  getSonosTransportState,
-  sendSonosTransportCommand,
-  type SonosTransportState,
-} from "../src/providers/sonos/upnp-transport";
+import { createAlbumSession, createDemoAlbumSession, personalSonosHost as speakerAddress, type AlbumSession, type AlbumSessionAlbum } from "../src/application/album-session";
 
-const speakerIpInputAccessoryId = "speaker-ip-input-accessory";
+type AlbumDetails = Awaited<ReturnType<AlbumSession["getAlbum"]>>;
+type PlayerState = Awaited<ReturnType<AlbumSession["getState"]>>;
+
+const buttonStyle = {
+  minHeight: 48,
+  alignItems: "center" as const,
+  justifyContent: "center" as const,
+  borderRadius: 10,
+  paddingHorizontal: 16,
+  paddingVertical: 8,
+};
+
+function ActionButton({
+  label,
+  onPress,
+  disabled = false,
+  primary = false,
+  accessibilityLabel,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  primary?: boolean;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={[
+        buttonStyle,
+        { backgroundColor: primary ? "#202b45" : "#eef0f5", opacity: disabled ? 0.55 : 1 },
+      ]}
+    >
+      <Text style={{ color: primary ? "white" : "#202b45", fontSize: 16, fontWeight: "600", textAlign: "center" }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 
 export default function HomeScreen() {
-  const [ipAddress, setIpAddress] = useState("");
+  const [albums, setAlbums] = useState<AlbumSessionAlbum[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [selectedAlbum, setSelectedAlbum] = useState<AlbumDetails | null>(null);
+  const [playerState, setPlayerState] = useState<PlayerState | null>(null);
+  const [mode, setMode] = useState<"demo" | "sonos" | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<SonosProbeData | null>(null);
-  const [transportState, setTransportState] = useState<SonosTransportState | null>(null);
-  const [transportMessage, setTransportMessage] = useState<string | null>(null);
+  const sessionRef = useRef<ReturnType<typeof createAlbumSession> | null>(null);
+  const busyRef = useRef(false);
+  const mountedRef = useRef(true);
+  const scrollRef = useRef<ScrollView>(null);
 
-  const runProbe = async () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
+
+  const runExclusive = useCallback(async (operation: () => Promise<void>, refreshingNow = false) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setLoading(true);
+    setRefreshing(refreshingNow);
     setError(null);
-    setResult(null);
-    setTransportMessage(null);
-    setTransportState(null);
     try {
-      const response = await runM0LanProbe(ipAddress.trim());
-      if (response.success) setResult(response.data);
-      else setError(response.error);
+      await operation();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Probe failed.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const refreshTransportState = async () => {
-    setLoading(true);
-    setTransportMessage(null);
-    try {
-      const response = await getSonosTransportState(ipAddress.trim());
-      if (response.success) setTransportState(response.data);
-      else setTransportMessage(response.error);
-    } catch (caught) {
-      setTransportMessage(caught instanceof Error ? caught.message : "Transport state check failed.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const sendTransportCommand = async (command: "Play" | "Stop") => {
-    setLoading(true);
-    setTransportMessage(null);
-    try {
-      const response = await sendSonosTransportCommand(ipAddress.trim(), command);
-      if (!response.success) {
-        setTransportMessage(response.error);
-        return;
+      if (mountedRef.current) {
+        setError(caught instanceof Error ? caught.message : "Could not reach the speaker.");
       }
-      const stateResponse = await getSonosTransportState(ipAddress.trim());
-      if (stateResponse.success) setTransportState(stateResponse.data);
-      else setTransportMessage(stateResponse.error);
-    } catch (caught) {
-      setTransportMessage(caught instanceof Error ? caught.message : "Transport command failed.");
     } finally {
-      setLoading(false);
+      busyRef.current = false;
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
+  }, []);
+
+  const ensureSession = useCallback(() => {
+    if (!sessionRef.current) throw new Error("Connect to Sonos or open the demo library first.");
+    return sessionRef.current;
+  }, []);
+
+  const refreshState = useCallback(async () => {
+    const session = ensureSession();
+    const state = await session.getState();
+    if (mountedRef.current) setPlayerState(state);
+  }, [ensureSession]);
+
+  const loadAlbums = useCallback(async (cursor: string | null, replace: boolean) => {
+    const session = ensureSession();
+    const page = await session.listAlbums(cursor);
+    if (mountedRef.current) {
+      setAlbums((previous) => replace ? page.albums : [...previous, ...page.albums]);
+      setNextCursor(page.nextCursor);
+    }
+  }, [ensureSession]);
+
+  const resetLibrary = () => {
+    sessionRef.current = null;
+    setMode(null);
+    setAlbums([]);
+    setNextCursor(null);
+    setSelectedAlbum(null);
+    setPlayerState(null);
+    setError(null);
   };
+
+  const connectAndLoad = (nextMode: "demo" | "sonos") => runExclusive(async () => {
+    resetLibrary();
+    sessionRef.current = nextMode === "demo" ? createDemoAlbumSession() : createAlbumSession(speakerAddress, expoFetch);
+    setMode(nextMode);
+    await loadAlbums(null, true);
+    await refreshState();
+  });
+
+  const refreshAll = () => runExclusive(async () => {
+    if (selectedAlbum) {
+      const details = await ensureSession().getAlbum(selectedAlbum.id);
+      if (mountedRef.current) setSelectedAlbum(details);
+    } else {
+      await loadAlbums(null, true);
+    }
+    await refreshState();
+  }, true);
+
+  const selectAlbum = (album: AlbumSessionAlbum) => runExclusive(async () => {
+    const details = await ensureSession().getAlbum(album.id);
+    if (mountedRef.current) {
+      setSelectedAlbum(details);
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  });
+
+  const loadMore = () => {
+    if (nextCursor) void runExclusive(() => loadAlbums(nextCursor, false));
+  };
+
+  const runPlaybackAction = (session: AlbumSession, action: () => Promise<void>) =>
+    runExclusive(async () => {
+      if (sessionRef.current !== session) return;
+      setPlayerState(null);
+      await action();
+      await refreshState();
+    });
+
+  const confirmPlay = (album: AlbumDetails, trackId?: string) => {
+    const session = ensureSession();
+    Alert.alert(
+      trackId ? "Play from this track?" : "Play this album?",
+      mode === "demo"
+        ? "This replaces the demo queue with the full album."
+        : "This replaces the Sonos queue with the full album and turns off shuffle and repeat before playing.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Play",
+          style: "destructive",
+          onPress: () => void runPlaybackAction(session, () => session.playAlbum(album.id, trackId)),
+        },
+      ],
+    );
+  };
+
+  const confirmAppend = (album: AlbumDetails) => {
+    const session = ensureSession();
+    Alert.alert("Add album to queue?", `Append “${album.title}” to the ${mode === "demo" ? "demo" : "Sonos"} queue?`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Add to queue",
+        onPress: () => void runPlaybackAction(session, () => session.appendAlbum(album.id)),
+      },
+    ]);
+  };
+
+  const control = (action: "play" | "pause" | "stop") => {
+    const session = ensureSession();
+    return runPlaybackAction(session, () => session.control(action));
+  };
+
+  const canEditQueue = !!playerState && (mode === "demo" || playerState.status === "stopped");
 
   return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 24 }}
-          keyboardDismissMode="interactive"
-          keyboardShouldPersistTaps="handled"
-        >
-          <View style={{ gap: 16 }}>
-            <Text style={{ fontSize: 32, fontWeight: "700" }}>revolve.</Text>
-            <Text nativeID="speaker-ip-label">Speaker IPv4 address</Text>
-            <TextInput
-              accessibilityLabel="Speaker IPv4 address"
-              placeholder="Speaker LAN IP (e.g. 192.168.1.x)"
-              value={ipAddress}
-              onChangeText={setIpAddress}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="decimal-pad"
-              inputAccessoryViewID={speakerIpInputAccessoryId}
-              style={{ borderWidth: 1, borderColor: "#888", borderRadius: 8, padding: 12 }}
-            />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: loading, busy: loading }}
-              disabled={loading}
-              onPress={runProbe}
-              style={{ minHeight: 48, alignItems: "center", justifyContent: "center", backgroundColor: "#222", borderRadius: 8 }}
-            >
-              <Text style={{ color: "white" }}>
-                {loading ? "Probing…" : "Run Read-Only Sonos Probe"}
-              </Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: loading, busy: loading }}
-              disabled={loading}
-              onPress={refreshTransportState}
-              style={{ minHeight: 48, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#222", borderRadius: 8 }}
-            >
-              <Text>Read Transport State</Text>
-            </Pressable>
-            <View style={{ flexDirection: "row", gap: 12 }}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Play on selected Sonos speaker"
-                accessibilityState={{ disabled: loading, busy: loading }}
-                disabled={loading}
-                onPress={() => sendTransportCommand("Play")}
-                style={{ flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", backgroundColor: "#222", borderRadius: 8 }}
-              >
-                <Text style={{ color: "white" }}>Play</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Stop selected Sonos speaker"
-                accessibilityState={{ disabled: loading, busy: loading }}
-                disabled={loading}
-                onPress={() => sendTransportCommand("Stop")}
-                style={{ flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: "#222", borderRadius: 8 }}
-              >
-                <Text>Stop</Text>
-              </Pressable>
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#f8f8fb" }}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={{ padding: 22, gap: 18 }}
+        refreshControl={mode ? <RefreshControl refreshing={refreshing} onRefresh={refreshAll} /> : undefined}
+      >
+        <View style={{ gap: 5 }}>
+          <Text accessibilityRole="header" style={{ fontSize: 32, fontWeight: "800", color: "#202b45" }}>revolve.</Text>
+          <Text style={{ color: "#515a6d", fontSize: 16 }}>Your local music library</Text>
+        </View>
+
+        {!mode && (
+          <View style={{ gap: 10 }}>
+            <Text style={{ fontSize: 16, fontWeight: "600" }}>Sonos · {speakerAddress}</Text>
+            <Text style={{ color: "#515a6d", lineHeight: 20 }}>
+              Allow Revolve to access your local network when iOS asks. This personal-use build connects to one Sonos speaker.
+            </Text>
+            <ActionButton label="Connect and browse albums" primary onPress={() => connectAndLoad("sonos")} disabled={loading} />
+            <ActionButton label="Open demo library" onPress={() => connectAndLoad("demo")} disabled={loading} />
+          </View>
+        )}
+
+        {mode && (
+          <View style={{ gap: 8 }}>
+            <Text style={{ color: "#515a6d" }}>{mode === "demo" ? "Demo library · No speaker connected" : `Sonos · ${speakerAddress}`}</Text>
+            <ActionButton label={selectedAlbum ? "Back to albums" : "Connection options"} disabled={loading} onPress={() => {
+              if (busyRef.current) return;
+              if (selectedAlbum) setSelectedAlbum(null);
+              else resetLibrary();
+            }} />
+          </View>
+        )}
+
+        {playerState && (
+          <View accessibilityLiveRegion="polite" style={{ backgroundColor: "white", borderRadius: 12, padding: 16, gap: 8 }}>
+            <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: "700" }}>Now playing</Text>
+            <Text>{playerState.title ?? "Nothing playing"}</Text>
+            <Text>State: {playerState.status} · Queue: {playerState.queueCount}</Text>
+            {playerState.playMode && <Text>Play mode: {playerState.playMode}</Text>}
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <View style={{ flex: 1 }}><ActionButton label="Play" onPress={() => control("play")} disabled={loading || playerState.queueCount === 0 || playerState.status === "playing"} /></View>
+              <View style={{ flex: 1 }}><ActionButton label="Pause" onPress={() => control("pause")} disabled={loading || playerState.status !== "playing"} /></View>
+              <View style={{ flex: 1 }}><ActionButton label="Stop" onPress={() => control("stop")} disabled={loading} /></View>
             </View>
-            {transportState && <Text accessibilityLiveRegion="polite">Transport state: {transportState}</Text>}
-            {transportMessage && <Text accessibilityRole="alert">{transportMessage}</Text>}
-            {loading && <Text accessibilityLiveRegion="polite">Checking speaker…</Text>}
-            {error && <Text accessibilityRole="alert">{error}</Text>}
-            {result && (
-              <View accessibilityLiveRegion="polite" style={{ gap: 6 }}>
-                <Text>Albums: {result.albumsTotal}</Text>
-                <Text>Tracks: {result.tracksTotal}</Text>
-                <Text>Queue: {result.queueTotal}</Text>
-                <Text>Queue update ID: {result.queueUpdateId ?? "Unavailable"}</Text>
-                <Text>Latency: {result.latencyMs} ms</Text>
+            <ActionButton label="Refresh player state" onPress={() => void runExclusive(refreshState)} disabled={loading} />
+          </View>
+        )}
+
+        {error && (
+          <View accessibilityRole="alert" style={{ backgroundColor: "#fff1f0", borderRadius: 10, padding: 14, gap: 6 }}>
+            <Text style={{ color: "#8a2019", fontWeight: "700" }}>Couldn’t complete the request</Text>
+            <Text style={{ color: "#8a2019" }}>{error}</Text>
+            {mode === "sonos" && !selectedAlbum && albums.length === 0 &&
+              <Text style={{ color: "#8a2019" }}>Check Wi-Fi and Revolve’s Local Network permission in Settings.</Text>}
+            {mode && <ActionButton label="Refresh" onPress={refreshAll} disabled={loading} />}
+          </View>
+        )}
+
+        {loading && (
+          <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <ActivityIndicator />
+            <Text>{refreshing ? "Refreshing library and player…" : "Loading…"}</Text>
+          </View>
+        )}
+
+        {!selectedAlbum && albums.length > 0 && (
+          <View style={{ gap: 12 }}>
+            <Text accessibilityRole="header" style={{ fontSize: 23, fontWeight: "700", color: "#202b45" }}>Albums</Text>
+            {albums.map((album) => (
+              <Pressable
+                key={album.id}
+                accessibilityRole="button"
+                accessibilityLabel={`${album.title} by ${album.artist}`}
+                accessibilityState={{ disabled: loading }}
+                disabled={loading}
+                onPress={() => selectAlbum(album)}
+                style={{ backgroundColor: "white", borderRadius: 12, padding: 15, borderWidth: 1, borderColor: "#e0e2e8" }}
+              >
+                <Text style={{ fontSize: 17, fontWeight: "700" }}>{album.title}</Text>
+                <Text style={{ marginTop: 4, color: "#515a6d" }}>{album.artist}</Text>
+              </Pressable>
+            ))}
+            {nextCursor && <ActionButton label="Load more albums" onPress={loadMore} disabled={loading} />}
+          </View>
+        )}
+
+        {!loading && mode && albums.length === 0 && !error && (
+          <View style={{ backgroundColor: "white", borderRadius: 12, padding: 16, gap: 6 }}>
+            <Text style={{ fontSize: 18, fontWeight: "700" }}>No albums found</Text>
+            <Text>Pull down to refresh the library.</Text>
+          </View>
+        )}
+
+        {selectedAlbum && (
+          <View style={{ backgroundColor: "white", borderRadius: 14, padding: 16, gap: 12 }}>
+            <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: "800" }}>{selectedAlbum.title}</Text>
+            <Text style={{ color: "#515a6d", fontSize: 16 }}>{selectedAlbum.artist}</Text>
+            {mode === "sonos" && playerState && !canEditQueue && <Text>Stop Sonos before editing its queue.</Text>}
+            <ActionButton label="Play album" primary onPress={() => confirmPlay(selectedAlbum)} disabled={loading || !canEditQueue || selectedAlbum.tracks.length === 0} />
+            <ActionButton label="Add album to queue" onPress={() => confirmAppend(selectedAlbum)} disabled={loading || !canEditQueue || selectedAlbum.tracks.length === 0} />
+            <Text style={{ fontWeight: "700", marginTop: 4 }}>Tracks ({selectedAlbum.tracks.length})</Text>
+            {selectedAlbum.tracks.map((track) => (
+              <View key={track.id} style={{ borderTopWidth: 1, borderColor: "#eceef2", paddingTop: 10, gap: 8 }}>
+                <Text style={{ fontSize: 16 }}>{track.disc}.{track.position}  {track.title}</Text>
+                <ActionButton label={`Play ${track.title}`} accessibilityLabel={`Play ${track.title}, disc ${track.disc}, track ${track.position}`} onPress={() => confirmPlay(selectedAlbum, track.id)} disabled={loading || !canEditQueue} />
               </View>
-            )}
+            ))}
+            {selectedAlbum.tracks.length === 0 && <Text>No tracks in this album.</Text>}
           </View>
-        </ScrollView>
-        <InputAccessoryView nativeID={speakerIpInputAccessoryId}>
-          <View style={{ alignItems: "flex-end", padding: 8, backgroundColor: "#f2f2f7" }}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Done editing speaker IP" onPress={Keyboard.dismiss}>
-              <Text style={{ color: "#007aff", fontSize: 17, fontWeight: "600", paddingHorizontal: 12, paddingVertical: 6 }}>
-                Done
-              </Text>
-            </Pressable>
-          </View>
-        </InputAccessoryView>
-      </KeyboardAvoidingView>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 }

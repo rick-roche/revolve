@@ -1,0 +1,261 @@
+import { describe, expect, it } from "vitest";
+import { createAlbumSession, createDemoAlbumSession } from "../album-session";
+
+describe("createAlbumSession", () => {
+  it("only accepts the exact authorized host", () => {
+    expect(() => createAlbumSession("192.168.2.193", offline().fetchFn)).toThrow(/192\.168\.1\.193/);
+    expect(() => createAlbumSession("192.168.1.193", offline().fetchFn)).not.toThrow();
+  });
+
+  it("browses album details in speaker order and decodes escaped XML fields", async () => {
+    const speaker = offline();
+    const session = createAlbumSession("192.168.1.193", speaker.fetchFn);
+    expect(await session.listAlbums(null)).toEqual({
+      albums: [{ id: "A:ALBUM/A&B", title: "A & B", artist: "The Artist" }],
+      nextCursor: null,
+    });
+    expect((await session.getAlbum("A:ALBUM/A&B")).tracks).toEqual([
+      { id: "t2", title: "Second on disc one", disc: 1, position: 2 },
+      { id: "t1", title: "First on disc two", disc: 2, position: 1 },
+    ]);
+  });
+
+  it("reads player state, including the Sonos PlayMode field", async () => {
+    const session = createAlbumSession("192.168.1.193", offline().fetchFn);
+    expect(await session.getState()).toEqual({
+      status: "stopped", title: "Current track", queueCount: 4, playMode: "SHUFFLE_NOREPEAT",
+    });
+  });
+
+  it("rechecks topology on each operation and does not browse a newly grouped room", async () => {
+    const speaker = offline();
+    const session = createAlbumSession("192.168.1.193", speaker.fetchFn);
+    await session.listAlbums(null);
+    speaker.grouped = true;
+    await expect(session.getState()).rejects.toThrow(/solo coordinator/);
+    expect(speaker.actions).toEqual(["GetZoneGroupState", "Browse", "GetZoneGroupState"]);
+  });
+
+  it("resumes, pauses, and stops the existing queue without changing it or its mode", async () => {
+    const speaker = offline();
+    const session = createAlbumSession(host, speaker.fetchFn);
+    for (const [command, status] of [["play", "playing"], ["pause", "paused"], ["stop", "stopped"]] as const) {
+      await session.control(command);
+      expect(await session.getState()).toMatchObject({ status, queueCount: 4, playMode: "SHUFFLE_NOREPEAT" });
+    }
+    expect(speaker.writes).toEqual(["Play", "Pause", "Stop"]);
+    expect(speaker.queue).toEqual(["old1", "old2", "old3", "old4"]);
+  });
+
+  it("replaces the full queue in Browse order, normalizes mode after selecting it, and plays the requested track", async () => {
+    const speaker = offline();
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    await session.playAlbum("A:ALBUM/A&B", "t1");
+    expect(speaker.queue).toEqual(["t2", "t1"]);
+    expect(speaker.writes).toEqual([
+      "RemoveAllTracksFromQueue", "AddURIToQueue", "AddURIToQueue",
+      "SetAVTransportURI", "SetPlayMode", "Seek", "Play",
+    ]);
+    expect(speaker.selected).toBe(2);
+    expect(await session.getState()).toMatchObject({ status: "playing", queueCount: 2, playMode: "NORMAL" });
+  });
+
+  it("appends after existing entries without changing the source or mode", async () => {
+    const speaker = offline();
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    await session.appendAlbum("A:ALBUM/A&B");
+    expect(speaker.queue).toEqual(["old1", "old2", "old3", "old4", "t2", "t1"]);
+    expect(speaker.writes).toEqual(["AddURIToQueue", "AddURIToQueue"]);
+  });
+
+  it("does not seek or play when Sonos fails to turn shuffle off", async () => {
+    const speaker = offline();
+    speaker.ignorePlayModeWrite = true;
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    await expect(session.playAlbum("A:ALBUM/A&B")).rejects.toThrow(/unconfirmed after SetPlayMode/i);
+    expect(speaker.mode).toBe("SHUFFLE_NOREPEAT");
+    expect(speaker.writes.slice(-1)).toEqual(["SetPlayMode"]);
+  });
+
+  it("does not use queue Play when the speaker is stopped on a different source", async () => {
+    const speaker = offline();
+    speaker.source = "x-rincon-mp3radio://example.test/stream";
+    await expect(createAlbumSession(host, speaker.fetchFn).control("play")).rejects.toThrow(/queue source/i);
+    expect(speaker.writes).toEqual([]);
+  });
+
+  it.each(["wrong position", "wrong URI", "lost reply"] as const)(
+    "halts an append after %s without another write or restoration",
+    async failure => {
+      const speaker = offline();
+      speaker.addFailure = failure;
+      const session = createAlbumSession(host, speaker.fetchFn);
+      await session.listAlbums(null);
+      await expect(session.appendAlbum("A:ALBUM/A&B")).rejects.toThrow(/unconfirmed/i);
+      expect(speaker.writes).toEqual(["AddURIToQueue"]);
+    },
+  );
+
+  it("will not clear or append to a queue while transport is active", async () => {
+    const speaker = offline();
+    speaker.status = "PLAYING";
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    await expect(session.playAlbum("A:ALBUM/A&B")).rejects.toThrow(/stopped/i);
+    await expect(session.appendAlbum("A:ALBUM/A&B")).rejects.toThrow(/stopped/i);
+    expect(speaker.writes).toEqual([]);
+  });
+});
+
+const host = "192.168.1.193";
+const uuid = "RINCON_00112233445501400";
+const escape = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const didl = (entries: string) => `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">${entries}</DIDL-Lite>`;
+const album = `<container id="A:ALBUM/A&amp;B"><dc:title>A &amp; B</dc:title><upnp:artist>The Artist</upnp:artist></container>`;
+const resource = (file: string) => `x-file-cifs://library/${file}.flac`;
+const track = (id: string, title: string, disc: number, position: number, file = id) =>
+  `<item id="${id}"><dc:title>${title}</dc:title><upnp:originalDiscNumber>${disc}</upnp:originalDiscNumber><upnp:originalTrackNumber>${position}</upnp:originalTrackNumber><res>${resource(file)}</res></item>`;
+const browse = (entries: string, count: number, total = count, update = 10) =>
+  `<Result>${escape(didl(entries))}</Result><NumberReturned>${count}</NumberReturned><TotalMatches>${total}</TotalMatches><UpdateID>${update}</UpdateID>`;
+
+function offline() {
+  const speaker = {
+    grouped: false,
+    actions: [] as string[],
+    writes: [] as string[],
+    queue: ["old1", "old2", "old3", "old4"],
+    update: 10,
+    selected: 1,
+    mode: "SHUFFLE_NOREPEAT",
+    ignorePlayModeWrite: false,
+    source: `x-rincon-queue:${uuid}#0`,
+    status: "STOPPED",
+    addFailure: undefined as "wrong position" | "wrong URI" | "lost reply" | undefined,
+    async fetchFn(url: string, init?: RequestInit) {
+      expect(new URL(url).host).toBe(`${host}:1400`);
+      expect(init?.redirect).toBe("error");
+      const [service, action] = new Headers(init?.headers).get("SOAPAction")!.slice(1, -1).split("#");
+      speaker.actions.push(action!);
+      const body = String(init?.body);
+      const value = (key: string) => body.match(new RegExp(`<${key}>([^<]*)</${key}>`))?.[1];
+      let payload: string;
+      switch (action) {
+        case "GetZoneGroupState":
+          payload = `<ZoneGroupState>${escape(`<ZoneGroups><ZoneGroup Coordinator="${uuid}"><ZoneGroupMember UUID="${uuid}" Location="http://${host}:1400/xml/device_description.xml"/>${speaker.grouped ? '<ZoneGroupMember UUID="other"/>' : ""}</ZoneGroup></ZoneGroups>`)}</ZoneGroupState>`;
+          break;
+        case "Browse": {
+          if (body.includes("<ObjectID>A:ALBUM</ObjectID>")) payload = browse(album, 1);
+          else if (body.includes("<ObjectID>A:ALBUM/A&amp;B</ObjectID>")) {
+            payload = browse(track("t2", "Second on disc one", 1, 2) + track("t1", "First on disc two", 2, 1), 2);
+          } else if (body.includes("<ObjectID>Q:0</ObjectID>")) {
+            const start = Number(value("StartingIndex"));
+            const page = speaker.queue.slice(start, start + Number(value("RequestedCount")));
+            payload = browse(page.map((file, index) => track(`Q:0/${start + index + 1}`, "Current track", 1, 1, file)).join(""),
+              page.length, speaker.queue.length, speaker.update);
+          } else throw new Error("Unexpected browse object");
+          break;
+        }
+        case "GetTransportInfo":
+          payload = `<CurrentTransportState>${speaker.status}</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus>`;
+          break;
+        case "GetTransportSettings":
+          payload = `<PlayMode>${speaker.mode}</PlayMode><RecQualityMode>NOT_IMPLEMENTED</RecQualityMode>`;
+          break;
+        case "GetPositionInfo":
+          payload = `<Track>${speaker.selected}</Track><TrackMetaData>${escape(didl(track("Q:0/1", "Current track", 1, 1)))}</TrackMetaData><TrackURI>${resource(speaker.queue[speaker.selected - 1] ?? "")}</TrackURI>`;
+          break;
+        case "GetMediaInfo":
+          payload = `<CurrentURI>${speaker.source}</CurrentURI>`;
+          break;
+        case "RemoveAllTracksFromQueue":
+          speaker.writes.push(action);
+          speaker.queue = [];
+          speaker.update += 1;
+          payload = "";
+          break;
+        case "AddURIToQueue": {
+          speaker.writes.push(action);
+          const next = speaker.queue.length + 1;
+          expect(value("DesiredFirstTrackNumberEnqueued")).toBe(String(next));
+          expect(value("EnqueueAsNext")).toBe("0");
+          const uri = value("EnqueuedURI")!;
+          expect(value("EnqueuedURIMetaData")).toContain(escape(`<res>${uri}</res>`));
+          speaker.queue.push(speaker.addFailure === "wrong URI" ? "wrong" : uri.split("/").at(-1)!.replace(/\.flac$/, ""));
+          speaker.update += 1;
+          if (speaker.addFailure === "lost reply") throw new Error("connection lost after write");
+          payload = `<FirstTrackNumberEnqueued>${speaker.addFailure === "wrong position" ? 1 : next}</FirstTrackNumberEnqueued><NumTracksAdded>1</NumTracksAdded><NewQueueLength>${next}</NewQueueLength>`;
+          break;
+        }
+        case "SetAVTransportURI":
+          speaker.writes.push(action);
+          expect(value("CurrentURI")).toBe(`x-rincon-queue:${uuid}#0`);
+          speaker.source = value("CurrentURI")!;
+          speaker.mode = "SHUFFLE_NOREPEAT";
+          payload = "";
+          break;
+        case "SetPlayMode":
+          speaker.writes.push(action);
+          if (!speaker.ignorePlayModeWrite) speaker.mode = value("NewPlayMode")!;
+          payload = "";
+          break;
+        case "Seek":
+          speaker.writes.push(action);
+          expect(value("Unit")).toBe("TRACK_NR");
+          speaker.selected = Number(value("Target"));
+          payload = "";
+          break;
+        case "Play":
+        case "Pause":
+        case "Stop":
+          speaker.writes.push(action);
+          speaker.status = { Play: "PLAYING", Pause: "PAUSED_PLAYBACK", Stop: "STOPPED" }[action];
+          payload = "";
+          break;
+        default: throw new Error(`Unexpected action ${action}`);
+      }
+      return new Response(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:${action}Response xmlns:u="${service}">${payload}</u:${action}Response></s:Body></s:Envelope>`);
+    },
+  };
+  return speaker;
+}
+
+describe("createDemoAlbumSession", () => {
+  it("browses albums, returns tracks in disc/position order, and starts from a selected track", async () => {
+    const session = createDemoAlbumSession();
+    const page = await session.listAlbums(null);
+    expect(page.albums.length).toBeGreaterThan(0);
+    const album = await session.getAlbum(page.albums[0]!.id);
+    expect(album.tracks).toEqual([...album.tracks].sort((a, b) => a.disc - b.disc || a.position - b.position));
+
+    await session.playAlbum(album.id, album.tracks[1]!.id);
+    expect(await session.getState()).toMatchObject({ status: "playing", title: album.tracks[1]!.title, queueCount: album.tracks.length });
+  });
+
+  it("appends without interrupting playback and rejects a track outside the selected album", async () => {
+    const session = createDemoAlbumSession();
+    const page = await session.listAlbums(null);
+    const first = await session.getAlbum(page.albums[0]!.id);
+    const second = await session.getAlbum(page.albums[1]!.id);
+    await session.playAlbum(first.id);
+    await session.appendAlbum(second.id);
+    expect(await session.getState()).toMatchObject({ status: "playing", title: first.tracks[0]!.title, queueCount: first.tracks.length + second.tracks.length });
+    await expect(session.playAlbum(first.id, second.tracks[0]!.id)).rejects.toThrow(/not in this album/);
+  });
+
+  it("validates pagination cursors and exposes transport controls", async () => {
+    const session = createDemoAlbumSession();
+    await expect(session.listAlbums("bad")).rejects.toThrow(/cursor/);
+    const albums = await session.listAlbums(null);
+    const album = await session.getAlbum(albums.albums[0]!.id);
+    await session.appendAlbum(album.id);
+    await session.control("play");
+    expect((await session.getState()).status).toBe("playing");
+    await session.control("pause");
+    expect((await session.getState()).status).toBe("paused");
+    await session.control("stop");
+    expect((await session.getState()).status).toBe("stopped");
+  });
+});

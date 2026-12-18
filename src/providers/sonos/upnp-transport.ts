@@ -2,6 +2,7 @@ import {
   isValidSpeakerIPv4,
   type Result,
 } from "./upnp-read-probe";
+import { postSonosSoap, type SonosFetch } from "./upnp-soap";
 
 export type SonosTransportState =
   | "playing"
@@ -11,65 +12,29 @@ export type SonosTransportState =
   | "no-media";
 
 type SonosTransportCommand = "Play" | "Pause" | "Stop";
+export type SonosPlayMode =
+  | "NORMAL"
+  | "REPEAT_ALL"
+  | "REPEAT_ONE"
+  | "SHUFFLE_NOREPEAT"
+  | "SHUFFLE"
+  | "SHUFFLE_REPEAT_ONE";
 
 interface TransportOptions {
-  fetchFn?: (
-    input: string,
-    init?: RequestInit,
-  ) => Promise<Pick<Response, "ok" | "status" | "text">>;
+  fetchFn?: SonosFetch;
   timeoutMs?: number;
 }
 
 const SERVICE = "urn:schemas-upnp-org:service:AVTransport:1";
 const CONTROL_URL = "/MediaRenderer/AVTransport/Control";
 
-function soapBody(action: string, args: Record<string, string> = {}): string {
-  const parameters = Object.entries(args)
-    .map(([name, value]) => `<${name}>${value}</${name}>`)
-    .join("");
-  return `<?xml version="1.0" encoding="utf-8"?>
-<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-<s:Body><u:${action} xmlns:u="${SERVICE}"><InstanceID>0</InstanceID>${parameters}</u:${action}></s:Body></s:Envelope>`;
-}
-
-async function postAction(
+function postAction(
   host: string,
   action: string,
   args: Record<string, string>,
   options: TransportOptions,
 ): Promise<string> {
-  const fetchFn = options.fetchFn ?? fetch;
-  const controller = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(
-    () => {
-      timedOut = true;
-      controller.abort();
-    },
-    options.timeoutMs ?? 6000,
-  );
-  try {
-    const response = await fetchFn(`http://${host}:1400${CONTROL_URL}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "text/xml; charset=utf-8",
-        SOAPAction: `"${SERVICE}#${action}"`,
-      },
-      body: soapBody(action, args),
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      throw new Error(`Sonos returned HTTP ${response.status}`);
-    }
-    return await response.text();
-  } catch (error) {
-    if (timedOut) {
-      throw new Error("Sonos transport request timed out.");
-    }
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
+  return postSonosSoap(host, CONTROL_URL, SERVICE, action, { InstanceID: "0", ...args }, options.fetchFn ?? fetch, options.timeoutMs);
 }
 
 function parseTransportState(xml: string): SonosTransportState {
@@ -88,6 +53,35 @@ function parseTransportState(xml: string): SonosTransportState {
     throw new Error("Sonos response did not contain a valid transport state");
   }
   return states[state]!;
+}
+
+function parsePlayMode(xml: string): SonosPlayMode {
+  const match = xml.match(/<(?:[\w.-]+:)?CurrentPlayMode>\s*([^<]+)\s*<\/(?:[\w.-]+:)?CurrentPlayMode>/);
+  const modes: readonly SonosPlayMode[] = ["NORMAL", "REPEAT_ALL", "REPEAT_ONE", "SHUFFLE_NOREPEAT", "SHUFFLE", "SHUFFLE_REPEAT_ONE"];
+  if (!match || !modes.includes(match[1] as SonosPlayMode)) {
+    throw new Error("Sonos response did not contain a valid play mode");
+  }
+  return match[1] as SonosPlayMode;
+}
+
+export async function getSonosPlayMode(host: string, options: TransportOptions = {}): Promise<Result<SonosPlayMode>> {
+  if (!isValidSpeakerIPv4(host)) return { success: false, error: "Enter a valid speaker IPv4 address." };
+  try {
+    const xml = await postAction(host, "GetTransportSettings", {}, options);
+    return { success: true, data: parsePlayMode(xml) };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "Sonos play mode read failed." };
+  }
+}
+
+export async function setSonosPlayMode(host: string, mode: SonosPlayMode, options: TransportOptions = {}): Promise<Result<void>> {
+  if (!isValidSpeakerIPv4(host)) return { success: false, error: "Enter a valid speaker IPv4 address." };
+  try {
+    await postAction(host, "SetPlayMode", { NewPlayMode: mode }, options);
+    return { success: true, data: undefined };
+  } catch (error) {
+    return { success: false, error: error instanceof Error ? error.message : "Sonos play mode update failed." };
+  }
 }
 
 export async function getSonosTransportState(
