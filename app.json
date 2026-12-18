@@ -5,6 +5,20 @@
     "version": "0.1.0",
     "scheme": "revolve",
     "plugins": ["expo-router"],
+    "ios": {
+      "bundleIdentifier": "com.rickroche.revolve",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Revolve connects to Sonos speakers on your local Wi-Fi network to browse your local music library and control playback.",
+        "NSBonjourServices": ["_sonos._tcp"],
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "package": "com.rickroche.revolve"
+    },
     "experiments": {
       "typedRoutes": true
     }
