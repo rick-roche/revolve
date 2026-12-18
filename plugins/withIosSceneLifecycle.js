@@ -79,14 +79,53 @@ public class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let window = UIWindow(windowScene: windowScene)
     self.window = window
     appDelegate.window = window
-    factory.startReactNative(withModuleName: "main", in: window, launchOptions: nil)
+
+    // Prime Expo Linking before Expo Router reads the initial URL at startup.
+    var launchOptions: [UIApplication.LaunchOptionsKey: Any] = [:]
+    for activity in connectionOptions.userActivities {
+      forward(activity, to: appDelegate)
+      if activity.activityType == NSUserActivityTypeBrowsingWeb, let url = activity.webpageURL {
+        launchOptions[.url] = url
+      }
+    }
+    for context in connectionOptions.urlContexts {
+      forward(context, to: appDelegate)
+      launchOptions[.url] = context.url
+    }
+    factory.startReactNative(withModuleName: "main", in: window, launchOptions: launchOptions)
     window.makeKeyAndVisible()
+  }
+
+  public func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    for context in contexts {
+      forward(context, to: appDelegate)
+    }
+  }
+
+  public func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    guard let appDelegate = UIApplication.shared.delegate as? AppDelegate else { return }
+    forward(userActivity, to: appDelegate)
+  }
+
+  private func forward(_ context: UIOpenURLContext, to appDelegate: AppDelegate) {
+    var options: [UIApplication.OpenURLOptionsKey: Any] = [.openInPlace: context.options.openInPlace]
+    options[.sourceApplication] = context.options.sourceApplication
+    options[.annotation] = context.options.annotation
+    _ = appDelegate.application(UIApplication.shared, open: context.url, options: options)
+  }
+
+  private func forward(_ activity: NSUserActivity, to appDelegate: AppDelegate) {
+    _ = appDelegate.application(UIApplication.shared, continue: activity, restorationHandler: { _ in })
   }
 }
 `;
 
 module.exports = (config) => {
   config = withAppDelegate(config, (config) => {
+    if (config.modResults.language !== 'swift') {
+      throw new Error('withIosSceneLifecycle requires a Swift AppDelegate.');
+    }
     config.modResults.contents = appDelegate;
     return config;
   });

@@ -14,6 +14,7 @@ Backlog: M2.1–M2.5. Requirements: P01, P02, P05, P06, P14, P16.
 
 - `pnpm verify`: lint and typecheck passed; 95 tests passed, including 13 contract and 27 database tests, which also passed in their dedicated runs.
 - Target: iPhone 18 Pro simulator, iOS 27.3, Xcode 27.3. After `pnpm exec expo prebuild --platform ios --clean`, the scene-enabled iOS Release build passed `RevolveCheck.testOfflineLibrary` (`RevolveOfflineLibraryDurable.xcresult`): open the empty Sonos cache, switch to demo, browse the 24-track album, filter by genre, search, then terminate and reopen the app. The result bundle includes screenshots of the import screen, cached albums, multidisc album and search.
+- `RevolveCheck.testLibraryDeepLink` reproduced a cold-launch failure in `RevolveLinkBaseline.xcresult`. The Release build with scene URL forwarding passed cold and warm `revolve:///library` opens in `RevolveSceneAndPlayback.xcresult`. The app has no associated domain configured, so HTTPS universal links were not exercised.
 
 ## Outstanding physical acceptance
 
