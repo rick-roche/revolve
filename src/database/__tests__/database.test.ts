@@ -10,7 +10,7 @@ describe("SQLite catalog and durable data", () => {
     migrate(db);
     migrate(db);
     expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-    expect(db.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 2 });
+    expect(db.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 3 });
     expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 2").get()).toEqual({ name: "002_query_stats_and_edition_dates" });
     for (const table of ["albums", "staging_albums"]) {
       const columns = db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);
@@ -44,6 +44,51 @@ describe("SQLite catalog and durable data", () => {
     publishCatalogue(db, { providerId: "provider", revision: "r3", snapshot }, deps);
     expect(db.prepare("SELECT identity_id FROM tracks WHERE title = ?").get("Hidden Place")).toEqual(trackId);
     expect(repo.getListeningHistory()).toHaveLength(1);
+    db.close();
+  });
+
+  it("preserves source track order and explicit track artist and genre relationships", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    const deps = { clock: { now: () => new Date("2026-01-01T00:00:00.000Z") }, idGenerator: () => crypto.randomUUID() };
+    const snapshot = {
+      artists: [{ sourceKey: "album-artist", name: "Album Artist" }, { sourceKey: "track-artist", name: "Track Artist" }],
+      genres: [{ sourceKey: "g", name: "Shoegaze" }],
+      albums: [{ sourceKey: "al", title: "Record", albumArtistKey: "album-artist", genreKeys: ["g"] }],
+      tracks: [
+        { sourceKey: "second", albumKey: "al", title: "Second", sourceOrder: 1, artistKeys: ["track-artist"], genreKeys: ["g"], playableRef: "2" },
+        { sourceKey: "first", albumKey: "al", title: "First", sourceOrder: 0, playableRef: "1" },
+      ],
+    };
+    publishCatalogue(db, { providerId: "p", revision: "one", snapshot }, deps);
+    expect(db.prepare("SELECT title, source_order FROM tracks ORDER BY source_order").all()).toEqual([
+      { title: "First", source_order: 0 }, { title: "Second", source_order: 1 },
+    ]);
+    const second = db.prepare("SELECT identity_id FROM tracks WHERE title='Second'").get() as { identity_id: string };
+    const first = db.prepare("SELECT identity_id FROM tracks WHERE title='First'").get() as { identity_id: string };
+    expect(db.prepare("SELECT artist_id FROM track_artists WHERE track_id=?").get(second.identity_id)).not.toEqual({ artist_id: "album-artist" });
+    expect(db.prepare("SELECT count(*) AS count FROM track_genres WHERE track_id=?").get(second.identity_id)).toEqual({ count: 1 });
+    expect(db.prepare("SELECT count(*) AS count FROM track_genres WHERE track_id=?").get(first.identity_id)).toEqual({ count: 0 });
+    const repo = createRepositories(db);
+    expect(repo.search("Shoegaze")).toHaveLength(1);
+    publishCatalogue(db, { providerId: "p", revision: "two", snapshot }, deps);
+    expect(db.prepare("SELECT count(*) AS count FROM track_genres").get()).toEqual({ count: 1 });
+    db.close();
+  });
+
+  it("rejects duplicate supplied source order and keeps the published revision", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    const deps = { clock: { now: () => new Date() }, idGenerator: () => crypto.randomUUID() };
+    publishCatalogue(db, { providerId: "p", revision: "one", snapshot: { artists: [], genres: [], albums: [], tracks: [] } }, deps);
+    expect(() => publishCatalogue(db, {
+      providerId: "p", revision: "two",
+      snapshot: { artists: [], genres: [], albums: [{ sourceKey: "al", title: "A" }], tracks: [
+        { sourceKey: "t1", albumKey: "al", title: "1", sourceOrder: 0, playableRef: "1" },
+        { sourceKey: "t2", albumKey: "al", title: "2", sourceOrder: 0, playableRef: "2" },
+      ] },
+    }, deps)).toThrow(/source order/i);
+    expect(db.prepare("SELECT revision FROM catalogue_revisions WHERE status='published'").get()).toEqual({ revision: "one" });
     db.close();
   });
 

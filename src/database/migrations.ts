@@ -47,6 +47,15 @@ const migrations = [{
     CREATE INDEX tracks_album_disc_track_idx ON tracks(album_id, disc_number, track_number);
     CREATE INDEX tracks_duration_seconds_idx ON tracks(duration_seconds);
   `,
+}, {
+  version: 3,
+  name: "003_track_order_and_search_genres",
+  sql: `
+    ALTER TABLE tracks ADD COLUMN source_order INTEGER;
+    CREATE INDEX tracks_album_source_order_idx ON tracks(album_id, source_order);
+    INSERT INTO catalogue_fts (identity_id, entity_type, title, artist)
+      SELECT identity_id, 'genre', name, '' FROM genres;
+  `,
 }];
 
 export function migrate(db: SqlDatabase): void {
