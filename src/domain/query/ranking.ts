@@ -1,5 +1,12 @@
 import type { SeededRandom } from "../../contracts/common";
 import { createSeededRandom } from "../random";
+
+/** FNV-1a over the complete stable ID's UTF-16 code units. */
+export function hashQueryIdentity(id: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+  return hash >>> 0;
+}
 export type RediscoverInput = { daysSinceLast: number; plays: number; trackCount?: number; favourite: boolean; entity?: "album" | "artist" | "track" };
 export function computeRediscoverScore(input: RediscoverInput, seed: number): number {
   const recency = Math.min(input.daysSinceLast / 365, 1);

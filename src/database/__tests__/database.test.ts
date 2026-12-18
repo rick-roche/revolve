@@ -10,7 +10,7 @@ describe("SQLite catalog and durable data", () => {
     migrate(db);
     migrate(db);
     expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-    expect(db.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 4 });
+    expect(db.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 5 });
     expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 2").get()).toEqual({ name: "002_query_stats_and_edition_dates" });
     for (const table of ["albums", "staging_albums"]) {
       const columns = db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);

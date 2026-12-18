@@ -10,7 +10,7 @@ describe("pure music query domain", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.sql).not.toContain("' OR 1=1");
-    expect(result.value.params).toContain("%' or 1=1 --%");
+    expect(result.value.params).toContain("' or 1=1 --");
     expect(result.value.countSql).toContain("COUNT");
   });
   it("treats LIKE wildcard characters in contains values literally", () => {
@@ -20,8 +20,8 @@ describe("pure music query domain", () => {
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.params).toContain("%100\\%\\_real%");
-    expect(result.value.sql).toContain("ESCAPE '\\'");
+    expect(result.value.params).toContain("100%_real");
+    expect(result.value.sql).toContain("INSTR(");
   });
   it("excludes unknown values from negative comparisons and uses interval dates", () => {
     const result = compileMusicQuery({ version: 1, entity: "album", filter: { field: "releaseDate", operator: "before", value: "2000-01-01" } }, { nowIso: "2025-01-01T00:00:00Z", seed: 12, catalogueRevision: "r1" });

@@ -47,6 +47,9 @@ importers:
       react-native-screens:
         specifier: ~4.16.0
         version: 4.16.0(react-native@0.81.5(@babel/core@7.29.20)(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      unicode-case-folding:
+        specifier: 2.1.0
+        version: 2.1.0
       zod:
         specifier: 4.3.5
         version: 4.3.5
@@ -4308,6 +4311,9 @@ packages:
   unicode-canonical-property-names-ecmascript@2.0.1:
     resolution: {integrity: sha512-dA8WbNeb2a6oQzAQ55YlT5vQAWGV9WXOsi3SskE3bcCdM0P4SDd+24zS/OCacdRq5BkdsRj9q3Pg6YyQoxIGqg==}
     engines: {node: '>=4'}
+
+  unicode-case-folding@2.1.0:
+    resolution: {integrity: sha512-2eASTy6/kWvKIQbh4QSbfDN7yoT9QhV083XaOg1Yn7jFCX81R1OnuAr13G2nNYC/BOzeIDCfjj0uC39P/R5Sxw==}
 
   unicode-match-property-ecmascript@2.0.0:
     resolution: {integrity: sha512-5kaZCrbp5mmbz5ulBkDkbY0SsPOjKqVS35VpL9ulMPfSl0J0Xsm+9Evphv9CoIZFwre7aJoa94AY6seMKGVN5Q==}
@@ -9652,6 +9658,8 @@ snapshots:
   undici@6.29.2: {}
 
   unicode-canonical-property-names-ecmascript@2.0.1: {}
+
+  unicode-case-folding@2.1.0: {}
 
   unicode-match-property-ecmascript@2.0.0:
     dependencies:

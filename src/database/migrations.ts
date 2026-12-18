@@ -1,6 +1,8 @@
 import type { SqlDatabase } from "./driver";
+import { normalizeQueryText } from "../domain/query/normalize-text";
+import { hashQueryIdentity } from "../domain/query/ranking";
 
-const migrations = [{
+const migrations: { version: number; name: string; sql: string; backfill?(db: SqlDatabase): void }[] = [{
   version: 1,
   name: "001_initial_schema",
   sql: `
@@ -70,6 +72,32 @@ const migrations = [{
       SET added_at = existing_dates.added_at, added_at_source = 'imported'
       FROM existing_dates WHERE identities.identity_id = existing_dates.identity_id;
   `,
+}, {
+  version: 5,
+  name: "005_query_text_and_relationship_index",
+  sql: `
+    ALTER TABLE artists ADD COLUMN query_title TEXT;
+    ALTER TABLE albums ADD COLUMN query_title TEXT;
+    ALTER TABLE tracks ADD COLUMN query_title TEXT;
+    ALTER TABLE identities ADD COLUMN query_rank INTEGER;
+    CREATE INDEX track_artists_artist_idx ON track_artists(artist_id, track_id);
+  `,
+  backfill(db) {
+    const updateRank = db.prepare("UPDATE identities SET query_rank = ? WHERE identity_id = ?");
+    for (const { identity_id: id } of db.prepare("SELECT identity_id FROM identities").all()) {
+      if (typeof id !== "string") throw new Error("Invalid catalogue identity during query rank backfill");
+      updateRank.run(hashQueryIdentity(id), id);
+    }
+    for (const [table, titleColumn] of [["artists", "name"], ["albums", "title"], ["tracks", "title"]]) {
+      const update = db.prepare(`UPDATE ${table} SET query_title = ? WHERE identity_id = ?`);
+      for (const row of db.prepare(`SELECT identity_id, ${titleColumn} AS title FROM ${table}`).all()) {
+        if (typeof row.identity_id !== "string" || typeof row.title !== "string") {
+          throw new Error(`Invalid catalogue row while normalizing ${table} titles`);
+        }
+        update.run(normalizeQueryText(row.title), row.identity_id);
+      }
+    }
+  },
 }];
 
 export function migrate(db: SqlDatabase): void {
@@ -80,6 +108,7 @@ export function migrate(db: SqlDatabase): void {
     if (db.prepare("SELECT version FROM schema_migrations WHERE version = ?").get(migration.version)) continue;
     db.transaction(() => {
       db.exec(migration.sql);
+      migration.backfill?.(db);
       db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)").run(migration.version, migration.name, new Date().toISOString());
     });
   }
