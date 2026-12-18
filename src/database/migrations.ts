@@ -27,6 +27,26 @@ const migrations = [{
     CREATE VIRTUAL TABLE catalogue_fts USING fts5(identity_id UNINDEXED, entity_type UNINDEXED, title, artist, tokenize='unicode61 remove_diacritics 2');
     CREATE INDEX source_references_identity_idx ON source_references(identity_id);
   `,
+}, {
+  version: 2,
+  name: "002_query_stats_and_edition_dates",
+  sql: `
+    ALTER TABLE albums ADD COLUMN edition_release_date_start TEXT;
+    ALTER TABLE albums ADD COLUMN edition_release_date_end TEXT;
+    ALTER TABLE albums ADD COLUMN edition_release_date_precision TEXT;
+    ALTER TABLE staging_albums ADD COLUMN edition_release_date_start TEXT;
+    ALTER TABLE staging_albums ADD COLUMN edition_release_date_end TEXT;
+    ALTER TABLE staging_albums ADD COLUMN edition_release_date_precision TEXT;
+    CREATE TABLE listening_stats (identity_id TEXT PRIMARY KEY REFERENCES identities(identity_id) ON DELETE CASCADE, play_count INTEGER NOT NULL DEFAULT 0, last_played_at TEXT);
+    CREATE INDEX listening_stats_play_count_idx ON listening_stats(play_count);
+    CREATE INDEX listening_stats_last_played_at_idx ON listening_stats(last_played_at);
+    CREATE TABLE track_genres (track_id TEXT NOT NULL REFERENCES tracks(identity_id) ON DELETE CASCADE, genre_id TEXT NOT NULL REFERENCES genres(identity_id) ON DELETE CASCADE, PRIMARY KEY (track_id, genre_id));
+    CREATE INDEX albums_added_at_idx ON albums(added_at);
+    CREATE INDEX albums_release_year_idx ON albums(release_year);
+    CREATE INDEX albums_release_date_idx ON albums(release_date_start, release_date_end);
+    CREATE INDEX tracks_album_disc_track_idx ON tracks(album_id, disc_number, track_number);
+    CREATE INDEX tracks_duration_seconds_idx ON tracks(duration_seconds);
+  `,
 }];
 
 export function migrate(db: SqlDatabase): void {

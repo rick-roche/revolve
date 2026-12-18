@@ -33,7 +33,12 @@ export function createRepositories(db: SqlDatabase) {
       });
     },
     appendListeningHistory(entry: HistoryEntry): void {
-      db.prepare("INSERT INTO listening_history VALUES (?, ?, ?, ?, ?) ON CONFLICT(dedupe_key) DO NOTHING").run(entry.id, entry.identityId, entry.source, entry.playedAt, entry.dedupeKey);
+      db.transaction(() => {
+        const result = db.prepare("INSERT INTO listening_history VALUES (?, ?, ?, ?, ?) ON CONFLICT(dedupe_key) DO NOTHING").run(entry.id, entry.identityId, entry.source, entry.playedAt, entry.dedupeKey);
+        if (result.changes > 0) {
+          db.prepare("INSERT INTO listening_stats (identity_id, play_count, last_played_at) VALUES (?, 1, ?) ON CONFLICT(identity_id) DO UPDATE SET play_count = play_count + 1, last_played_at = MAX(COALESCE(last_played_at, excluded.last_played_at), excluded.last_played_at)").run(entry.identityId, entry.playedAt);
+        }
+      });
     },
     getListeningHistory(): Record<string, unknown>[] {
       return db.prepare("SELECT * FROM listening_history ORDER BY played_at DESC, id").all();

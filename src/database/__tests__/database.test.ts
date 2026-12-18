@@ -10,7 +10,15 @@ describe("SQLite catalog and durable data", () => {
     migrate(db);
     migrate(db);
     expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-    expect(db.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 1 });
+    expect(db.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 2 });
+    expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 2").get()).toEqual({ name: "002_query_stats_and_edition_dates" });
+    for (const table of ["albums", "staging_albums"]) {
+      const columns = db.prepare(`PRAGMA table_info(${table})`).all().map(row => row.name);
+      expect(columns).toEqual(expect.arrayContaining(["edition_release_date_start", "edition_release_date_end", "edition_release_date_precision"]));
+    }
+    for (const index of ["albums_added_at_idx", "albums_release_year_idx", "albums_release_date_idx", "tracks_album_disc_track_idx", "tracks_duration_seconds_idx", "listening_stats_play_count_idx", "listening_stats_last_played_at_idx"]) {
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name=?").get(index)).toEqual({ name: index });
+    }
     db.close();
   });
 
@@ -68,12 +76,16 @@ describe("SQLite catalog and durable data", () => {
     repo.appendListeningHistory({ id: "h1", identityId: identity, source: "observed", playedAt: "2026-01-01T00:00:00.000Z", dedupeKey: "same" });
     repo.appendListeningHistory({ id: "h2", identityId: identity, source: "observed", playedAt: "2026-01-01T00:00:00.000Z", dedupeKey: "same" });
     expect(repo.getListeningHistory()).toHaveLength(1);
+    repo.appendListeningHistory({ id: "h3", identityId: identity, source: "lastfm", playedAt: "2026-02-01T00:00:00.000Z", dedupeKey: "later" });
+    repo.appendListeningHistory({ id: "h4", identityId: identity, source: "observed", playedAt: "2025-12-01T00:00:00.000Z", dedupeKey: "earlier" });
+    repo.appendListeningHistory({ id: "h5", identityId: identity, source: "observed", playedAt: "2026-03-01T00:00:00.000Z", dedupeKey: "later" });
+    expect(db.prepare("SELECT play_count, last_played_at FROM listening_stats WHERE identity_id = ?").get(identity)).toEqual({ play_count: 3, last_played_at: "2026-02-01T00:00:00.000Z" });
     const backup = repo.exportPersonalState();
     db.close();
     const restored = new NodeSqliteDatabase(":memory:");
     migrate(restored);
     createRepositories(restored).restorePersonalState(backup);
-    expect(createRepositories(restored).getListeningHistory()).toHaveLength(1);
+    expect(createRepositories(restored).getListeningHistory()).toHaveLength(3);
     restored.close();
     await rm(dir, { recursive: true, force: true });
   });

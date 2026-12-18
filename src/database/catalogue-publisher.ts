@@ -49,7 +49,7 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
     for (const g of snapshot.genres) db.prepare("INSERT INTO genres VALUES (?, ?, ?)").run(required(genres, g.sourceKey, "genre"), g.name, revision);
     for (const a of snapshot.albums) {
       const id = required(albums, a.sourceKey, "album");
-      db.prepare("INSERT INTO albums VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, a.title, a.title, a.albumArtistKey ? required(artists, a.albumArtistKey, "artist") : null, a.releaseYear ?? null, a.releaseYear ? String(a.releaseYear) : null, a.releaseYear ? `${a.releaseYear}-12-31` : null, a.releaseYear ? "year" : null, a.addedAt ?? null, a.artworkUri ?? null, snapshot.tracks.filter(t => t.albumKey === a.sourceKey).length, revision);
+      db.prepare("INSERT INTO albums (identity_id, title, sort_title, album_artist_id, release_year, release_date_start, release_date_end, release_date_precision, added_at, artwork_uri, track_count, catalogue_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, a.title, a.title, a.albumArtistKey ? required(artists, a.albumArtistKey, "artist") : null, a.releaseYear ?? null, a.releaseYear ? String(a.releaseYear) : null, a.releaseYear ? `${a.releaseYear}-12-31` : null, a.releaseYear ? "year" : null, a.addedAt ?? null, a.artworkUri ?? null, snapshot.tracks.filter(t => t.albumKey === a.sourceKey).length, revision);
       for (const genreKey of a.genreKeys ?? []) db.prepare("INSERT INTO album_genres VALUES (?, ?)").run(id, required(genres, genreKey, "genre"));
       db.prepare("INSERT INTO catalogue_fts VALUES (?, 'album', ?, ?)").run(id, a.title, a.albumArtistKey ? snapshot.artists.find(x => x.sourceKey === a.albumArtistKey)?.name ?? "" : "");
     }
