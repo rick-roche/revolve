@@ -21,7 +21,7 @@ function fixtureFetch(overrides: Record<string, string> = {}) {
 }
 
 describe("complete Sonos catalogue acquisition", () => {
-  it("preserves album and track order and maps artist and genre membership", async () => {
+  it("preserves album and track order without publishing unverified genres", async () => {
     const albums = didl(
       container("A:ALBUM/a", "Album A", "<r:albumArtist>Artist A</r:albumArtist><upnp:albumArtURI>http://unsafe.invalid/a</upnp:albumArtURI>") +
       container("A:ALBUM/b", "Album B", "<r:albumArtist>Artist B</r:albumArtist>"),
@@ -43,19 +43,28 @@ describe("complete Sonos catalogue acquisition", () => {
     expect(result.albums[0]?.tracks[0]).toMatchObject({ artist: "Track Artist", uri: "x-file-cifs://nas/music/2" });
     expect(result.albums[0]?.tracks[0]).not.toHaveProperty("disc");
     expect(result.albums[0]?.tracks[0]).not.toHaveProperty("position");
-    expect(result.genres).toEqual([{ id: "A:GENRE/g", name: "Jazz", albumIds: ["A:ALBUM/b"] }]);
+    expect(result.genres).toEqual([]);
     expect(result.albums[0]).not.toHaveProperty("artwork");
     expect(result.albums[1]).not.toHaveProperty("artwork");
   });
 
-  it("rejects a genre link that cannot resolve to a known album", async () => {
+  it("does not browse unverified genre hierarchies", async () => {
     const data = {
       "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1),
       "A:ALBUM/a:0": browseResponse(didl('<item id="a1"><dc:title>Track</dc:title><res>x-file-cifs://nas/music/a</res></item>'), 1),
       "A:GENRE:0": browseResponse(didl(container("A:GENRE/g", "Jazz", "<upnp:class>object.container.genre.musicGenre</upnp:class>")), 1),
       "A:GENRE/g:0": browseResponse(didl(container("A:ALBUM/missing", "Missing", "<upnp:class>object.container.album.musicAlbum</upnp:class>")), 1),
     };
-    await expect(createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue()).rejects.toThrow(/album/i);
+    const calls: string[] = [];
+    const fetchFn = async (url: string, init: { body: string }) => {
+      const id = init.body.match(/<ObjectID>(.*?)<\/ObjectID>/)?.[1];
+      if (id) calls.push(id);
+      return fixtureFetch(data)(url, init);
+    };
+    const result = await createSonosAlbums(personalSonosHost, fetchFn).getCompleteCatalogue();
+    expect(result.genres).toEqual([]);
+    expect(calls).not.toContain("A:GENRE");
+    expect(calls).not.toContain("A:GENRE/g");
   });
 
   it("rejects catalogue pages whose UpdateID changes", async () => {
@@ -66,12 +75,13 @@ describe("complete Sonos catalogue acquisition", () => {
     await expect(createSonosAlbums(personalSonosHost, fixtureFetch(pages)).getCompleteCatalogue()).rejects.toThrow(/changed/i);
   });
 
-  it("rejects an interrupted catalogue read", async () => {
+  it("rejects an aborted catalogue read", async () => {
     const data = {
       "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1),
       "A:ALBUM/a:0": browseResponse(didl('<item id="a1"><dc:title>Track</dc:title><res>x-file-cifs://nas/music/a</res></item>'), 1),
-      "A:GENRE:0": browseResponse(didl(container("A:GENRE/g", "Jazz", "<upnp:class>object.container.genre.musicGenre</upnp:class>")), 1),
     };
-    await expect(createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue()).rejects.toThrow(/missing synthetic response/i);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue(controller.signal)).rejects.toThrow(/cancelled/i);
   });
 });

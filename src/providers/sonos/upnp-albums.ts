@@ -54,14 +54,6 @@ function readEntryId(entry: Element, kind: "container" | "item"): string {
   return id;
 }
 
-function requiredClass(entry: Element): string {
-  const value = required(entry, "class");
-  if (!/^object\.container\.[A-Za-z0-9._-]+$/.test(value)) {
-    throw new Error("Sonos returned an unsupported catalogue classification.");
-  }
-  return value;
-}
-
 type Summary = { id: string; title: string; artist: string };
 type Queue = { uris: string[]; updateId: string };
 
@@ -124,10 +116,11 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
     return { total, entries, updateId };
   }
 
-  async function readAll(id: string, limit: number) {
+  async function readAll(id: string, limit: number, signal?: AbortSignal) {
     const entries: Element[] = [];
     let firstPage: { total: number; updateId: string } | undefined;
     do {
+      if (signal?.aborted) throw new DOMException("Catalogue acquisition cancelled.", "AbortError");
       const page = await browse(id, entries.length, 100);
       firstPage ??= page;
       if (page.total > limit || page.total !== firstPage.total || page.updateId !== firstPage.updateId) {
@@ -135,7 +128,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       }
       entries.push(...page.entries);
     } while (entries.length < firstPage.total);
-    return { entries, updateId: firstPage.updateId };
+    return { entries, updateId: firstPage.updateId, total: firstPage.total };
   }
 
   /**
@@ -149,7 +142,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
     };
     checkCancelled();
     await soloCoordinator();
-    const albumsPage = await readAll("A:ALBUM", 100_000);
+    const albumsPage = await readAll("A:ALBUM", 100_000, signal);
     const snapshot = [];
     for (const albumElement of albumsPage.entries) {
       checkCancelled();
@@ -159,7 +152,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       const artist = field(albumElement, "albumArtist") || field(albumElement, "creator") || field(albumElement, "artist");
       const artworkValue = field(albumElement, "albumArtURI");
       const artwork = artworkValue && /^\/[^/\\\s][^\s]*$/.test(artworkValue) ? artworkValue : undefined;
-      const tracksPage = await readAll(id, maxAlbumTracks);
+      const tracksPage = await readAll(id, maxAlbumTracks, signal);
       const tracks = tracksPage.entries.map(entry => {
         const disc = field(entry, "originalDiscNumber");
         const position = field(entry, "originalTrackNumber");
@@ -183,31 +176,14 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
         tracks,
       });
     }
-    const genreRoots = (await readAll("A:GENRE", 100_000)).entries;
-    const genres = [];
-    const seenGenres = new Set<string>();
-    for (const genre of genreRoots) {
-      const genreId = readEntryId(genre, "container");
-      if (!genreId.startsWith("A:GENRE/") || seenGenres.has(genreId)) {
-        throw new Error("Sonos returned an invalid or duplicate genre container.");
-      }
-      seenGenres.add(genreId);
-      if (requiredClass(genre) !== "object.container.genre.musicGenre") {
-        throw new Error("Sonos returned an unexpected genre classification.");
-      }
-      const albumIds = new Set<string>();
-      for (const entry of (await readAll(genreId, 100_000)).entries) {
-        const albumId = readEntryId(entry, "container");
-        if (requiredClass(entry) !== "object.container.album.musicAlbum" ||
-            !albumId.startsWith("A:ALBUM/") || !snapshot.some(album => album.id === albumId)) {
-          throw new Error("Sonos returned an unresolved or misclassified genre album.");
-        }
-        albumIds.add(albumId);
-      }
-      genres.push({ id: genreId, name: required(genre, "title"), albumIds: [...albumIds] });
+    // Genre children have not been proven to identify canonical A:ALBUM entries.
+    // Do not publish speculative links or make catalogue refresh depend on them.
+    const rootCheck = await browse("A:ALBUM", 0, 100);
+    if (rootCheck.total !== albumsPage.total || rootCheck.updateId !== albumsPage.updateId) {
+      throw new Error("The Sonos catalogue changed during acquisition.");
     }
     checkCancelled();
-    return { albums: snapshot, genres };
+    return { albums: snapshot, genres: [] as { id: string; name: string; albumIds: string[] }[], updateId: albumsPage.updateId };
   }
 
   async function transportState() {
