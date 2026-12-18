@@ -27,12 +27,19 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
   const bind = (v: unknown) => { params.push(v); return "?"; };
   const compare = (field: string, op: string, value: unknown): string => {
     const col = fieldSql[field];
-    if (op === "isUnknown") return `${col} IS NULL`;
+    if (op === "isUnknown") {
+      if (field === "genre") {
+        return entity === "track"
+          ? "(NOT EXISTS (SELECT 1 FROM track_genres tg WHERE tg.track_id=e.identity_id) AND NOT EXISTS (SELECT 1 FROM album_genres ag WHERE ag.album_id=e.album_id))"
+          : "NOT EXISTS (SELECT 1 FROM album_genres ag WHERE ag.album_id=e.identity_id)";
+      }
+      return `${col} IS NULL`;
+    }
     if (field === "genre") {
       const values = value as string[], placeholders = values.map(bind).join(",");
       const matching = entity === "track"
         ? `(EXISTS (SELECT 1 FROM track_genres tg WHERE tg.track_id=e.identity_id AND tg.genre_id IN (${placeholders})) OR EXISTS (SELECT 1 FROM album_genres ag JOIN tracks t ON t.album_id=ag.album_id WHERE t.identity_id=e.identity_id AND ag.genre_id IN (${values.map(bind).join(",")})))`
-        : `${col}${placeholders})`;
+        : `${col}${placeholders}))`;
       return op === "notIn" ? `(${entity === "track" ? "EXISTS (SELECT 1 FROM track_genres tg WHERE tg.track_id=e.identity_id) OR EXISTS (SELECT 1 FROM album_genres ag WHERE ag.album_id=e.album_id)" : "EXISTS (SELECT 1 FROM album_genres ag WHERE ag.album_id=e.identity_id)"} AND NOT ${matching})` : matching;
     }
     if (field === "title" || field === "albumTitle") {
@@ -40,7 +47,10 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
       if (op === "contains") return `${text} LIKE ${bind(`%${String(value).normalize("NFKC").toLowerCase()}%`)} AND ${col} IS NOT NULL`;
       return `${text} ${op === "notEquals" ? "<>" : "="} ${bind(String(value).normalize("NFKC").toLowerCase())} AND ${col} IS NOT NULL`;
     }
-    if (op === "eq") return `${col} = ${bind(value)} AND ${col} IS NOT NULL`;
+    if (op === "eq") {
+      const bound = typeof value === "boolean" ? (value ? 1 : 0) : value;
+      return `${col} = ${bind(bound)} AND ${col} IS NOT NULL`;
+    }
     if (op === "between") {
       const range = value as [unknown, unknown];
       if (field.includes("Date")) {
@@ -73,7 +83,12 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
   };
   const where = [`e.catalogue_revision = ${bind(context.catalogueRevision)}`, ...(query.filter ? [compileNode(query.filter)] : [])].join(" AND ");
   const order = (query.orderBy ?? []).map((item) => {
-    if (item.field === "random") { params.push(context.seed, context.catalogueRevision); return `((e.identity_id || ?) || ?) ${item.direction.toUpperCase()}`; }
+    if (item.field === "random") {
+      const mix = Math.abs((Math.imul(context.seed | 0, 2654435761) ^ 0x9e3779b9) >>> 0) % 999983 + 1;
+      const revHash = [...context.catalogueRevision].reduce((acc, ch) => (Math.imul(acc, 31) + ch.charCodeAt(0)) >>> 0, 7) % 999983 + 1;
+      params.push(mix, revHash);
+      return `(((UNICODE(SUBSTR(e.identity_id, 1, 1)) * 131 + UNICODE(SUBSTR(e.identity_id, LENGTH(e.identity_id), 1)) * 17 + UNICODE(SUBSTR(e.identity_id, (LENGTH(e.identity_id) / 2) + 1, 1)) * 53 + LENGTH(e.identity_id) * 7) * ? + ?) % 1000003) ${item.direction.toUpperCase()}`;
+    }
     const col = fieldSql[item.field] ?? "e.identity_id";
     return `(${col} IS NULL) ASC, ${col} ${item.direction.toUpperCase()}`;
   });

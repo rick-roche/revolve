@@ -8,7 +8,7 @@ const limits: Record<string, readonly string[]> = {
   addedAt: ["withinDays", "olderThanDays", "isUnknown"], lastPlayedAt: ["withinDays", "olderThanDays", "isUnknown"], playCount: ["lt", "gt", "eq", "between"],
   favourite: ["eq"], durationSeconds: ["lt", "gt", "eq", "between", "isUnknown"],
 };
-const baseValue = z.union([z.string().max(256), z.number().finite(), z.boolean(), z.array(z.string().min(1).max(256)).min(1).max(100)]);
+const baseValue = z.union([z.string().max(256), z.number().finite(), z.boolean(), z.array(z.string().min(1).max(256)).min(1).max(100), z.tuple([z.number().finite(), z.number().finite()])]);
 const recordSchema = z.record(z.string(), z.unknown());
 const node = z.union([
   z.object({ all: z.array(z.unknown()).min(1).max(100) }).strict(),
