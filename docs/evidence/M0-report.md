@@ -1,34 +1,33 @@
 # M0 Feasibility Evidence Report
 
-- **Date:** 17 December 2026
-- **Revision:** `a4afa9e` (M1.1–M1.4 complete; live read-only Sonos LAN Control API probe executed on owner's S2 speakers)
-- **Scope executed:** M0.1 primary-source verification + M0 Step 2 environment inventory + passive Bonjour `_sonos._tcp` discovery + **live read-only Sonos LAN Control API (`wss://:1443/websocket/api`) probe** against owner's 4 S2 speakers (`softwareVersion: 98.1-83231`, `apiVersion: 1.55.0`). Zero playback/queue/volume mutations performed; zero secrets or private identifiers committed.
-- **Parallel authorization:** Owner explicitly authorized simulator-only M1 work in parallel while M0 is resolved. Real Sonos production adapters remain gated on G0–G7.
+- **Date:** 18 December 2026
+- **Revision:** `d02ff43` (M1.1–M1.4 + migration 002 complete; live LAN Control API + live UPnP port `1400` probes executed; ADR-005 Option A approved by owner; Xcode `27.3` installed)
+- **Scope executed:** M0.1 primary-source verification + M0 Step 2 environment inventory + passive Bonjour `_sonos._tcp` discovery + live read-only Sonos LAN Control API (`wss://:1443`) probe + **live read-only Sonos UPnP `ContentDirectory:1` (`port 1400`) probe** on owner's S2 speakers (`98.1-83231`). Zero playback/queue/volume mutations performed; zero secrets or private identifiers committed.
+- **Parallel authorization:** Owner explicitly authorized simulator-only M1/M4 work in parallel, and on 18 Dec 2026 approved **Option A (personal-use local Sonos UPnP on port 1400)** in `docs/adr/0005-sonos-local-upnp-adapter.md`.
 
 ## Overall Gate Verdict
 
-**`PARTIAL PASS (LAN Control) / BLOCKED ON G2 & G4 (Local NAS Catalogue & Local Queue)` — needs owner architecture decision**
+**`IN PROGRESS — G0/G2/G4 UNBLOCKED VIA ADR-005 (Option A); G1, G3, G6, G7 PENDING PHYSICAL iPHONE / SPEAKER TESTS`**
 
-Live read-only testing on owner's S2 speakers (`98.1-83231`, `apiVersion: 1.55.0`) proved two decisive facts:
-1. **Sonos LAN Control API works directly with a standard Sonos Developer `X-Sonos-Api-Key`**: Bonjour `_sonos._tcp` resolves to port `1443`, `GET /api/v1/players/local/info` returns `200`, and `wss://:1443/websocket/api` (`v1.api.smartspeaker.audio`) accepts `groups`, `playback`, `playbackMetadata`, `groupVolume`, `favorites`, and `playlists` directly on LAN with no cloud server or OAuth backend. (Speaker TLS uses `Sonos Device Authentication Root CA`, requiring Sonos CA pinning/handling on iOS rather than default system roots.)
-2. **Sonos LAN Control API v1 does NOT expose local NAS Music Library browsing (G2) or direct local-queue inspection/editing (G4)**: Probing `localLibrary`, `library`, `contentDirectory`, `playbackQueue`, and `queue` all returned `ERROR_UNSUPPORTED_NAMESPACE`. Sonos Control API v1 has no local NAS catalog browse endpoint.
-
-Per `docs/00-feasibility.md` and `AGENTS.md`, we **stop here for an explicit owner decision** before writing any real Sonos adapter or changing architecture.
+Live read-only testing on owner's S2 speakers (`98.1-83231`, `apiVersion: 1.55.0`) proved:
+1. **LAN Control API v1 (`wss://:1443`)** works for `groups`, `playback`, `playbackMetadata`, `groupVolume`, `favorites`, and `playlists`, **but does NOT expose local NAS catalog browse or local queue** (`ERROR_UNSUPPORTED_NAMESPACE`).
+2. **Local UPnP `ContentDirectory:1` (`http://<speaker>:1400`)** returned HTTP `200` for the entire local NAS catalog (`525` albums, `7,561` tracks with `x-file-cifs:` playable URIs and `upnp:originalTrackNumber`, `238` album artists, `906` artists, `67` genres) and the live Sonos queue (`Q:0`, `62` items with `updateId` and `res_duration`).
+3. **Owner Decision (ADR-005)**: Accepted Option A (personal-use local UPnP + Bonjour `_sonos._tcp`), preserving the zero-server A+ Native architecture. Xcode `27.3` (`Build 27C47`) is now installed for M0.2 physical iPhone 13 mini verification.
 
 ## Capability Matrix
 
 | ID | Capability | Status | Summary / Evidence |
 |---|---|---|---|
-| G0 | Permissible integration and credentials | **PARTIAL / BLOCKED FOR G2** | Standard Sonos Developer `X-Sonos-Api-Key` accepted on LAN `wss://:1443/websocket/api` for control (`groups`, `playback`, `playbackMetadata`, `groupVolume`, `favorites`, `playlists`). **However**, Sonos Control API v1 exposes **no local NAS catalog browse namespace** and **no direct local queue API**. |
-| G1 | Local network connection on physical iPhone | **NOT RUN** | macOS Bonjour `_sonos._tcp` discovered all 4 speakers on port `1443` (no SSDP multicast entitlement needed). Physical iPhone 13 mini build (M0.2) pending full `Xcode.app` install + Sonos Root CA TLS handling. |
-| G2 | Full paginated local catalogue, playable refs | **FAIL (on LAN Control API v1)** | Verified on firmware `98.1-83231` (`apiVersion: 1.55.0`): `localLibrary`, `library`, `contentDirectory` all return `ERROR_UNSUPPORTED_NAMESPACE`. Only Sonos `favorites` (10) and `playlists` (8) exist in Control API v1. |
-| G3 | Play selected track / complete ordered album | **BLOCKED (on G2)** | `playback` namespace works read-only (`getPlaybackStatus` succeeded), but without G2 playable local-library references, local album playback via Control API v1 is blocked. |
-| G4 | Bounded ordered queue replacement/append | **FAIL (on LAN Control API v1)** | `playbackQueue` and `queue` return `ERROR_UNSUPPORTED_NAMESPACE`. Control API v1 queue playback requires `playbackSession` + an HTTP Cloud Queue server rather than direct local-queue editing. |
-| G5 | Read confirmed playback/queue/target state | **PARTIAL PASS (playback/groups/volume)** | Read-only `groups.getGroups`, `playback.getPlaybackStatus`, `playbackMetadata.getMetadataStatus`, and `groupVolume.getVolume` all returned `success: true` on live S2 hardware. Direct queue read is unavailable on Control API v1. |
-| G6 | Track ordering reliable for multidisc | **BLOCKED (on G2)** | Cannot verify multidisc track ordering without a local catalog source. |
-| G7 | Queue survives app termination | **NOT RUN** | Blocked on G2/G4 decision + M0.4 physical test. |
-| G8 | Play next, seek, grouping, per-room volume, queue editing | **NOT RUN** | Transport/volume/grouping exist in Control API v1; queue editing does not. |
-| G9 | Date/genre/artwork coverage | **BLOCKED (on G2)** | Depends on chosen catalog source. |
+| G0 | Permissible integration and credentials | **PASS (Personal Use — ADR-005)** | Owner explicitly accepted Option A (personal-use local Sonos UPnP on port `1400` + Bonjour `_sonos._tcp`) in `docs/adr/0005-sonos-local-upnp-adapter.md` after proving LAN Control API v1 lacks G2/G4. Not for public App Store distribution. |
+| G1 | Local network connection on physical iPhone | **NOT RUN (Ready for M0.2)** | macOS Bonjour `_sonos._tcp` discovered all 4 speakers (no SSDP multicast entitlement needed). Xcode `27.3` (`27C47`) is installed; physical iPhone 13 mini (iOS 27) build & grant/deny/reconnect test is next. |
+| G2 | Full paginated local catalogue, playable refs | **PARTIAL PASS (macOS probe; full pagination + multidisc pending)** | Port `1400` `ContentDirectory:1 Browse` returned HTTP `200`: `A:ALBUM` (525), `A:TRACKS` (7,561 with `x-file-cifs:` refs, `upnp:originalTrackNumber`, `upnp:albumArtURI`, `r:albumArtist`), `A:ALBUMARTIST` (238), `A:ARTIST` (906), `A:GENRE` (67). Full pagination & multidisc verification pending. |
+| G3 | Play selected track / complete ordered album | **NOT RUN** | Pending M0.4 owner-authorized speaker test via UPnP `AVTransport:1`. |
+| G4 | Bounded ordered queue replacement/append | **PARTIAL PASS (read verified; write pending M0.4)** | `Q:0` read returned HTTP `200` (`62` items, `updateId: 1`, `res_duration`). Write/replace/append/reorder pending M0.4 owner-authorized speaker test. |
+| G5 | Read confirmed playback/queue/target state | **PARTIAL PASS** | Read-only LAN Control API (`groups`, `playback`, `playbackMetadata`, `groupVolume`) and UPnP `Q:0` succeeded on live S2 hardware. External-change + timeout + reconnect test pending M0.4. |
+| G6 | Track ordering reliable for multidisc | **NOT RUN** | Pending M0.3 read-only multidisc album sample inspection from `A:ALBUM/*`. |
+| G7 | Queue survives app termination | **NOT RUN** | Pending M0.4 physical iPhone 13 mini force-quit test. |
+| G8 | Play next, seek, grouping, per-room volume, queue editing | **NOT RUN** | Pending M0.4 / M3 capability-by-capability verification. |
+| G9 | Date/genre/artwork coverage | **PARTIAL PASS (Gaps identified)** | `upnp:albumArtURI` present on albums/tracks; `dc:date` and `res_duration` absent on `A:TRACKS` (MusicBrainz enrichment needed for dates; duration nullable); genres live under `A:GENRE/*` (67 genres) rather than inline on `A:TRACKS`. |
 | G10 | Android platform permissions and playback | **NOT RUN** | Android release gate; separate physical Android test. |
 | G11 | Native installation/update persistence | **NOT RUN** | Release gate; requires signed build upgrade test. |
 

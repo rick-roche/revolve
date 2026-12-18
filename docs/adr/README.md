@@ -6,7 +6,7 @@
 | 002 | Accepted | Sonos catalogue + playback, no filesystem scanning or streaming |
 | 003 | Accepted | Shared query engine and device-local personalisation |
 | 004 | Proposed | React Native/Expo stack and native lifecycle constraints |
-| 005 | Accepted direction / gate pending | Permissible Sonos adapter, M0 before implementation |
+| 005 | Accepted (Owner Decision, 18 Dec 2026) | Personal-use local Sonos UPnP on port 1400 + Bonjour discovery ([ADR-005](0005-sonos-local-upnp-adapter.md)) |
 | 006 | Proposed | Durable identities, optional enrichment and portable backup |
 
 ## 001 — Native, no runtime server
@@ -21,8 +21,8 @@ Context: six discovery rails, custom filters, smart playlists and shuffle. Decis
 ## 004 — Expo development builds
 Context: TypeScript familiarity and iOS/Android ambition. Proposed: React Native/Expo, native module only if required, Expo SQLite/FTS, OS secure credentials, no background hacks. Alternatives SwiftUI (iOS only), Flutter (new language). Consequence: validate native build, networking and SDK versions; iOS first, Android test before claim.
 
-## 005 — Integration gate
-Context: vendor terms and LAN API availability are material risk. Decision: M0 documented permission + hardware catalogue/queue proof before real adapter. No unsupported interface or weakened security. Simulator does not prove viability. Status: NOT RUN. Attach evidence and owner decision before marking accepted integration route.
+## 005 — Integration gate (Accepted: Personal-use local Sonos UPnP)
+Context: live probe on S2 firmware `98.1-83231` proved LAN Control API v1 lacks local NAS catalog browse (G2) and local queue (G4), while local UPnP port `1400` exposes the full local NAS library and queue. Decision: owner explicitly approved Option A — personal-use local Sonos UPnP (`ContentDirectory:1` / `AVTransport:1`) discovered via Bonjour `_sonos._tcp`, preserving the zero-server A+ Native architecture. Not for public App Store distribution. See [0005-sonos-local-upnp-adapter.md](0005-sonos-local-upnp-adapter.md) and `docs/evidence/M0-report.md`. Remaining physical-iPhone gates (G1, G3, G6, G7) still required.
 
 ## 006 — Durable local data
 Context: cached catalogue disposable, personalisation irreplaceable. Proposed: durable internal identities, tombstones, staged sync, optional Last.fm/MusicBrainz with provenance, versioned export/restore. Consequence: conservative matching; no cross-device sync or guaranteed background imports; unknown dates remain unknown.
