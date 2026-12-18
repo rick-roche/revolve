@@ -44,7 +44,10 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
     }
     if (field === "title" || field === "albumTitle") {
       const text = `LOWER(${col})`;
-      if (op === "contains") return `${text} LIKE ${bind(`%${String(value).normalize("NFKC").toLowerCase()}%`)} AND ${col} IS NOT NULL`;
+      if (op === "contains") {
+        const literal = String(value).normalize("NFKC").toLowerCase().replace(/[\\%_]/g, "\\$&");
+        return `${text} LIKE ${bind(`%${literal}%`)} ESCAPE '\\' AND ${col} IS NOT NULL`;
+      }
       return `${text} ${op === "notEquals" ? "<>" : "="} ${bind(String(value).normalize("NFKC").toLowerCase())} AND ${col} IS NOT NULL`;
     }
     if (op === "eq") {

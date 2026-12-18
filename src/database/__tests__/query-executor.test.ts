@@ -17,6 +17,44 @@ function createTestDb() {
 }
 
 describe("SQLite music query executor", () => {
+  it("treats LIKE wildcard characters in contains values literally", () => {
+    const db = createTestDb();
+    try {
+      let seq = 0;
+      publishCatalogue(
+        db,
+        {
+          providerId: "fixture",
+          revision: "r1",
+          snapshot: {
+            artists: [{ sourceKey: "a1", name: "Artist One" }],
+            genres: [],
+            albums: [
+              { sourceKey: "literal", title: "100%_Real Album", albumArtistKey: "a1" },
+              { sourceKey: "wildcard", title: "100xxYreal Album", albumArtistKey: "a1" },
+            ],
+            tracks: [],
+          },
+        },
+        { clock: { now: () => new Date("2026-12-18T00:00:00.000Z") }, idGenerator: () => `id-${++seq}` },
+      );
+
+      const result = executeMusicQuery(
+        db,
+        { version: 1, entity: "album", filter: { field: "title", operator: "contains", value: "100%_real" } },
+        { nowIso: "2026-12-18T00:00:00.000Z", seed: 42, catalogueRevision: "r1" },
+      );
+
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.value.totalCount).toBe(1);
+        expect(result.value.items[0]?.title).toBe("100%_Real Album");
+      }
+    } finally {
+      db.close();
+    }
+  });
+
   it("executes contracts/example-query.json and all six default rails end-to-end", () => {
     const db = createTestDb();
     try {
