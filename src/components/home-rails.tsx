@@ -1,0 +1,114 @@
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { createMobileArtwork } from "../application/mobile-artwork";
+import { openMobileLibrary, type LibraryMode } from "../application/mobile-library";
+import { AlbumArtwork, CachedAlbumArtwork } from "./AlbumArtwork";
+
+type Rails = NonNullable<ReturnType<ReturnType<typeof openMobileLibrary>["getHomeRails"]>>;
+const emptyCopy: Record<Rails[number]["id"], string> = {
+  "recently-added": "No known addition dates yet. Albums detected after your first import can appear here as First seen.",
+  new: "No albums with a known original release date on or before today.",
+  rediscover: "No albums with a last recorded play more than 90 days ago. Try Random albums below.",
+  "random-albums": "No albums in this library.",
+  "random-artists": "No artists in this library.",
+  "favourite-albums": "No favourite albums yet.",
+};
+
+function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void }) {
+  const router = useRouter();
+  const resolveArtwork = useMemo(() => createMobileArtwork(false), []);
+  const [rails, setRails] = useState<Rails | null>();
+  const [failed, setFailed] = useState(false);
+
+  useFocusEffect(useCallback(() => {
+    const request = new AbortController();
+    async function load() {
+      try {
+        const library = openMobileLibrary(mode);
+        try {
+          let preview = library.getHomeRails();
+          if (preview === null && mode === "demo") {
+            await library.refresh(request.signal);
+            if (request.signal.aborted) return;
+            preview = library.getHomeRails();
+          }
+          if (!request.signal.aborted) {
+            setRails(preview);
+            setFailed(false);
+          }
+        } finally {
+          library.close();
+        }
+      } catch {
+        if (!request.signal.aborted) setFailed(true);
+      }
+    }
+    void load();
+    return () => request.abort();
+  }, [mode]));
+
+  return (
+    <>
+      {failed && (
+        <View style={styles.section}>
+          <Text accessibilityRole="alert" style={styles.copy}>Couldn’t open the Home previews.</Text>
+          <Pressable accessibilityRole="button" onPress={retry} style={styles.button}>
+            <Text style={styles.buttonText}>Retry Home previews</Text>
+          </Pressable>
+        </View>
+      )}
+      {!failed && rails === undefined && <ActivityIndicator accessibilityLabel="Loading Home previews" />}
+      {!failed && rails === null && (
+        <Text style={styles.copy}>No catalogue is saved yet. Open the offline library to import from Sonos.</Text>
+      )}
+      {rails?.map(rail => (
+        <View key={rail.id} style={styles.section}>
+          <Text accessibilityRole="header" style={styles.heading}>{rail.title}</Text>
+          {rail.items.length === 0 ? <Text style={styles.copy}>{emptyCopy[rail.id]}</Text> : (
+            <ScrollView horizontal contentContainerStyle={styles.cards}>
+              {rail.items.map(item => (
+                <Pressable key={item.id} accessibilityRole="button" style={styles.card}
+                  accessibilityLabel={[item.title, item.subtitle, item.detail].filter(Boolean).join(", ")}
+                  onPress={() => router.push({
+                    pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : "artistId"]: item.id },
+                  })}>
+                  {mode === "demo"
+                    ? <AlbumArtwork label={item.title} uri={null} size={96} />
+                    : <CachedAlbumArtwork path={item.artworkUri} label={item.title} resolve={resolveArtwork} size={96} />}
+                  <Text style={styles.buttonText}>{item.title}</Text>
+                  {item.subtitle && <Text style={styles.copy}>{item.subtitle}</Text>}
+                  {item.detail && <Text style={styles.copy}>{item.detail}</Text>}
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
+        </View>
+      ))}
+    </>
+  );
+}
+
+export function HomeRails() {
+  const [mode, setMode] = useState<LibraryMode>("sonos");
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <View style={styles.section}>
+      <Pressable accessibilityRole="button" onPress={() => setMode(mode === "demo" ? "sonos" : "demo")} style={styles.button}>
+        <Text style={styles.buttonText}>{mode === "demo" ? "Show saved Sonos previews" : "Show demo previews"}</Text>
+      </Pressable>
+      {mode === "demo" && <Text style={styles.copy}>Demo library · No speaker connected</Text>}
+      <RailsForLibrary key={`${mode}:${attempt}`} mode={mode} retry={() => setAttempt(value => value + 1)} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { gap: 12 },
+  heading: { color: "#202b45", fontSize: 22, fontWeight: "700" },
+  copy: { color: "#515a6d", fontSize: 15 },
+  button: { minHeight: 48, justifyContent: "center", padding: 12, borderRadius: 10, backgroundColor: "#eef0f5" },
+  buttonText: { color: "#202b45", fontSize: 16, fontWeight: "600" },
+  cards: { gap: 10, paddingBottom: 8 },
+  card: { width: 156, padding: 12, borderRadius: 12, backgroundColor: "white", gap: 5 },
+});

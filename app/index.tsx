@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { createAlbumSession, createDemoAlbumSession, personalSonosHost as speakerAddress, type AlbumSession, type AlbumSessionAlbum } from "../src/application/album-session";
+import { HomeRails } from "../src/components/home-rails";
 
 type AlbumDetails = Awaited<ReturnType<AlbumSession["getAlbum"]>>;
 type PlayerState = Awaited<ReturnType<AlbumSession["getState"]>>;
@@ -216,6 +217,7 @@ export default function HomeScreen() {
         </View>
         <ActionButton label="Open offline library" onPress={() => router.push("/library")} disabled={loading} />
         <ActionButton label="Open playback demo" onPress={() => router.push("/playback-demo")} disabled={loading} />
+        {!mode && <HomeRails />}
 
         {!mode && (
           <View style={{ gap: 10 }}>

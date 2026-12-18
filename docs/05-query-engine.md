@@ -14,15 +14,17 @@ Entity = album, artist, track. Recursively nested ALL/ANY groups, typed fields/o
 | title | all | equals/contains/notEquals; normalised text |
 | albumTitle | track | equals/contains; parent album |
 | releaseYear | album, track | equals/between/before/after/isUnknown; original release of parent album |
-| releaseDate | album, track | before/after/between/isUnknown; original release precision-aware |
-| editionReleaseDate | album, track | same date operators where known |
-| addedAt | album, track | withinDays/olderThanDays/isUnknown; confirmed or explicitly inferred addition |
+| releaseDate | album, track | before/after/between/startedBy/isUnknown; original release precision-aware |
+| editionReleaseDate | album, track | before/after/between/isUnknown; edition release precision-aware |
+| addedAt | album, track | withinDays/olderThanDays/isKnown/isUnknown; confirmed or explicitly inferred addition |
 | lastPlayedAt | all | withinDays/olderThanDays/isUnknown; matched canonical history |
 | playCount | all | lt/gt/eq/between; recorded qualifying track plays, 0 if no matched history |
 | favourite | all | eq boolean; explicit favourite of selected entity, no inherited favourite |
 | durationSeconds | album, track | lt/gt/eq/between/isUnknown; album total only if complete durations |
 
 Artist genres are union of linked available tracks; album genres likewise. Album artist and track artist are distinct. Use stable IDs for genre/artist selection; text fallback for legacy migration only. Normalise Unicode NFKC + casefold for search, not identity certainty. Unknown metadata does not satisfy positive or negative comparisons; only isUnknown does. No recorded play = `lastPlayedAt isUnknown`, not proof of never listened. Relative days = rolling 24-hour intervals against UTC instant; withinDays includes boundary, olderThanDays strict before boundary. Release date partial precision is interval [first possible day, last possible day]; before/after/between require entire interval to satisfy comparison, exclude indeterminate; release year uses known year directly. Date sorting uses year/month/day lexicographic precision with known values before unknown at same prefix; never show invented dates. Exclude known future release dates from New albums (partial uncertain dates remain eligible only when interval has started, labelled with known precision).
+
+`startedBy` compares the first possible day of a known original release interval with the supplied calendar date, inclusively. Home supplies the local calendar date.
 
 ## Home defaults
 | Section | Definition |

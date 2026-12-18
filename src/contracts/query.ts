@@ -4,8 +4,8 @@ import { EntitySchema } from "./common";
 const fields = ["genre", "artist", "albumArtist", "title", "albumTitle", "releaseYear", "releaseDate", "editionReleaseDate", "addedAt", "lastPlayedAt", "playCount", "favourite", "durationSeconds"] as const;
 const limits: Record<string, readonly string[]> = {
   genre: ["in", "notIn"], artist: ["in", "notIn"], albumArtist: ["in", "notIn"], title: ["equals", "contains", "notEquals"], albumTitle: ["equals", "contains"],
-  releaseYear: ["equals", "between", "before", "after", "isUnknown"], releaseDate: ["before", "after", "between", "isUnknown"], editionReleaseDate: ["before", "after", "between", "isUnknown"],
-  addedAt: ["withinDays", "olderThanDays", "isUnknown"], lastPlayedAt: ["withinDays", "olderThanDays", "isUnknown"], playCount: ["lt", "gt", "eq", "between"],
+  releaseYear: ["equals", "between", "before", "after", "isUnknown"], releaseDate: ["before", "after", "between", "startedBy", "isUnknown"], editionReleaseDate: ["before", "after", "between", "isUnknown"],
+  addedAt: ["withinDays", "olderThanDays", "isKnown", "isUnknown"], lastPlayedAt: ["withinDays", "olderThanDays", "isUnknown"], playCount: ["lt", "gt", "eq", "between"],
   favourite: ["eq"], durationSeconds: ["lt", "gt", "eq", "between", "isUnknown"],
 };
 const baseValue = z.union([z.string().max(256), z.number().finite(), z.boolean(), z.array(z.string().min(1).max(256)).min(1).max(100), z.tuple([z.number().finite(), z.number().finite()])]);
@@ -27,7 +27,7 @@ function supportsField(entity: Entity, field: Predicate["field"]): boolean {
 }
 
 function validOperand({ field, operator, value }: Predicate): boolean {
-  if (operator === "isUnknown") return value === undefined;
+  if (operator === "isUnknown" || operator === "isKnown") return value === undefined;
   if (operator === "withinDays" || operator === "olderThanDays") {
     // Day ranges cannot exceed the full four-digit ISO calendar.
     return typeof value === "number" && value > 0 && value <= 3_652_425;

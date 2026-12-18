@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compileMusicQuery } from "../sql-compiler";
 import { computeRediscoverScore, seededShuffle } from "../ranking";
-import { DEFAULT_RAILS } from "../default-rails";
+import { createDefaultRails } from "../default-rails";
 import { createSeededRandom } from "../../random";
 
 describe("pure music query domain", () => {
@@ -31,8 +31,9 @@ describe("pure music query domain", () => {
   it("compiles the public example and validates all defaults", () => {
     const sample = { version: 1, entity: "album", filter: { all: [{ field: "genre", operator: "in", value: ["genre-post-punk", "genre-new-wave"] }, { any: [{ field: "lastPlayedAt", operator: "olderThanDays", value: 180 }, { field: "lastPlayedAt", operator: "isUnknown" }] }] }, orderBy: [{ field: "random", direction: "asc" }], limit: 25 };
     expect(compileMusicQuery(sample, { nowIso: "2025-01-01T00:00:00Z", seed: 1, catalogueRevision: "r" }).ok).toBe(true);
-    expect(DEFAULT_RAILS).toHaveLength(6);
-    expect(DEFAULT_RAILS.every((rail) => rail.limit === 12)).toBe(true);
+    const rails = createDefaultRails("2026-12-18");
+    expect(rails).toHaveLength(6);
+    expect(rails.every((rail) => rail.limit === 12 && rail.query.limit === undefined)).toBe(true);
   });
   it("ranks and shuffles deterministically", () => {
     const input = { daysSinceLast: 100, plays: 5, trackCount: 10, favourite: true };

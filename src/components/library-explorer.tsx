@@ -5,6 +5,8 @@ import type { createLibraryQueries, AlbumDto, TrackDto } from "../application/li
 type Queries = ReturnType<typeof createLibraryQueries>;
 type Props = {
   queries: Queries;
+  initialAlbumId?: string | undefined;
+  initialArtistId?: string | undefined;
   loading?: boolean;
   renderArtwork?: (album: { title: string; artworkUri: string | null }) => ReactNode;
   onPlayTrack?: (trackId: string) => void;
@@ -16,9 +18,11 @@ const size = 50;
 const card = { padding: 14, marginVertical: 4, backgroundColor: "white", borderRadius: 10 } as const;
 
 /** Cached, local-only library explorer. The composition root supplies query and playback dependencies. */
-export function LibraryExplorer({ queries, loading = false, renderArtwork, onPlayTrack, onPlayAlbum }: Props) {
-  const [page, setPage] = useState<PageState>({ entity: "albums", offset: 0 });
-  const [albumId, setAlbumId] = useState<string>();
+export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum }: Props) {
+  const [page, setPage] = useState<PageState>({
+    entity: "albums", offset: 0, ...(initialArtistId ? { artistId: initialArtistId } : {}),
+  });
+  const [albumId, setAlbumId] = useState<string | undefined>(initialAlbumId);
   const [detailOffset, setDetailOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [searchMode, setSearchMode] = useState(false);
@@ -90,7 +94,7 @@ export function LibraryExplorer({ queries, loading = false, renderArtwork, onPla
     {albumId || searchMode ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text>{albumId && searchOrigin ? "Back to search results" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text>{entity[0]!.toUpperCase() + entity.slice(1)}</Text></Pressable>)}</View>}
     {albumId && detail && <View>{renderArtwork?.({ title: detail.title, artworkUri: detail.artworkUri })}</View>}
     {loading && <ActivityIndicator accessibilityLabel="Loading library" />}
-    {!loading && rows.length === 0 && <Text>{searchMode ? "No results found" : albumId ? "No tracks in this album" : "No items in this library"}</Text>}
+    {!loading && rows.length === 0 && <Text>{searchMode ? "No results found" : albumId ? "This album is no longer available in the local library" : "No items in this library"}</Text>}
     <FlatList data={rows} keyExtractor={row => row.key} renderItem={({ item }) => item.heading
       ? <Text accessibilityRole="header" style={{ fontWeight: "700", fontSize: 18, paddingVertical: 8 }}>{item.label}</Text>
       : <View style={card}>{item.album && renderArtwork?.({ title: item.album.title, artworkUri: item.album.artworkUri })}{item.action

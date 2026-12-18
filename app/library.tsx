@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -29,7 +29,9 @@ function LibraryButton({ title, onPress, disabled = false }: {
   );
 }
 
-function LibraryContent({ mode, toggleMode }: { mode: LibraryMode; toggleMode: () => void }) {
+function LibraryContent({ mode, toggleMode, albumId, artistId }: {
+  mode: LibraryMode; toggleMode: () => void; albumId: string | undefined; artistId: string | undefined;
+}) {
   const [library, setLibrary] = useState<MobileLibrary>();
   const [revision, setRevision] = useState<string | null>(null);
   const [opening, setOpening] = useState(true);
@@ -118,7 +120,7 @@ function LibraryContent({ mode, toggleMode }: { mode: LibraryMode; toggleMode: (
         <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} />
       </View>
       {library && revision && (
-        <LibraryExplorer key={revision} queries={library.queries} renderArtwork={({ title, artworkUri }) => (
+        <LibraryExplorer key={revision} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} renderArtwork={({ title, artworkUri }) => (
           demo
             ? <AlbumArtwork label={title} uri={null} />
             : <CachedAlbumArtwork label={title} path={artworkUri} resolve={resolveArtwork} />
@@ -130,7 +132,10 @@ function LibraryContent({ mode, toggleMode }: { mode: LibraryMode; toggleMode: (
 
 export default function LibraryScreen() {
   const router = useRouter();
-  const [mode, setMode] = useState<LibraryMode>("sonos");
+  const params = useLocalSearchParams();
+  const initialMode = params.mode === "demo" ? "demo" : "sonos";
+  const [mode, setMode] = useState<LibraryMode>(initialMode);
+  const [showSelection, setShowSelection] = useState(true);
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.navigation}>
@@ -139,7 +144,13 @@ export default function LibraryScreen() {
           else router.replace("/");
         }} />
       </View>
-      <LibraryContent key={mode} mode={mode} toggleMode={() => setMode(mode === "demo" ? "sonos" : "demo")} />
+      <LibraryContent key={mode} mode={mode}
+        albumId={showSelection && typeof params.albumId === "string" ? params.albumId : undefined}
+        artistId={showSelection && typeof params.artistId === "string" ? params.artistId : undefined}
+        toggleMode={() => {
+          setShowSelection(false);
+          setMode(mode === "demo" ? "sonos" : "demo");
+        }} />
     </SafeAreaView>
   );
 }

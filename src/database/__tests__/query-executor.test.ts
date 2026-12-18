@@ -6,7 +6,7 @@ import { NodeSqliteDatabase } from "../node-driver";
 import { migrate } from "../migrations";
 import { publishCatalogue } from "../catalogue-publisher";
 import { createRepositories } from "../repositories";
-import { DEFAULT_RAILS } from "../../domain/query/default-rails";
+import { createDefaultRails } from "../../domain/query/default-rails";
 import { generateCatalogue } from "../../providers/simulator/fixtures";
 import { createSeededRandom } from "../../domain/random";
 
@@ -85,7 +85,7 @@ describe("SQLite music query executor", () => {
     try {
       const clock = { now: () => new Date("2026-12-18T00:00:00.000Z") };
       let seq = 0;
-      const ids = ["artist-1", "genre-post-punk", "album-1", "track-1"];
+      const ids = ["artist-1", "genre-post-punk", "album-1", "album-today", "album-future", "album-undated", "track-1"];
       publishCatalogue(
         db,
         {
@@ -103,6 +103,9 @@ describe("SQLite music query executor", () => {
                 releaseYear: 1979,
                 addedAt: "2026-12-01T00:00:00.000Z",
               },
+              { sourceKey: "today", title: "Current Year", releaseYear: 2026, addedAt: "2026-12-18T00:00:00.000Z" },
+              { sourceKey: "future", title: "Future Release", releaseYear: 2027 },
+              { sourceKey: "undated", title: "Undated Release" },
             ],
             tracks: [{ sourceKey: "t1", albumKey: "al1", title: "Track One", playableRef: "sim://t1" }],
           },
@@ -121,10 +124,19 @@ describe("SQLite music query executor", () => {
         expect(result.value.returnedCount).toBe(1);
       }
 
-      for (const rail of DEFAULT_RAILS) {
-        const railRes = executeMusicQuery(db, rail.query, context);
-        expect(railRes.ok).toBe(true);
-      }
+      const rails = createDefaultRails("2026-12-18").map(rail => {
+        const result = executeMusicQuery(db, rail.query, { ...context, pageSize: rail.limit });
+        if (!result.ok) throw new Error(result.message);
+        return [rail.id, result.value.items.map(row => row.identity_id)];
+      });
+      expect(rails).toEqual([
+        ["recently-added", ["album-today", "album-1"]],
+        ["new", ["album-today", "album-1"]],
+        ["rediscover", []],
+        ["random-albums", expect.arrayContaining(["album-today", "album-1", "album-future", "album-undated"])],
+        ["random-artists", ["artist-1"]],
+        ["favourite-albums", []],
+      ]);
     } finally {
       db.close();
     }

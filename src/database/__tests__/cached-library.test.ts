@@ -16,6 +16,7 @@ it("reopens the published library without contacting the source and retains it a
   try {
     const library = createCachedLibrary(db, "speaker", deps);
     expect(library.getRevision()).toBeNull();
+    expect(library.getHomeRails()).toBeNull();
     const revision = await library.refresh({
       fetchPage: async () => ({
         consistencyToken: "fixture",
@@ -35,13 +36,87 @@ it("reopens the published library without contacting the source and retains it a
     const reopened = createCachedLibrary(db, "speaker", deps);
     expect(reopened.getRevision()).toBe(revision);
     expect(reopened.queries.search("window").tracks).toEqual(published);
+    const rails = reopened.getHomeRails();
+    expect(rails?.map(({ id, items }) => [id, items.map(item => item.title)])).toEqual([
+      ["recently-added", []],
+      ["new", []],
+      ["rediscover", []],
+      ["random-albums", ["First Light"]],
+      ["random-artists", []],
+      ["favourite-albums", []],
+    ]);
 
     await expect(reopened.refresh({ fetchPage: async () => { throw new Error("Offline"); } })).rejects.toThrow("Offline");
     expect(reopened.getRevision()).toBe(revision);
     expect(reopened.queries.search("window").tracks).toEqual(published);
+    expect(reopened.getHomeRails()).toEqual(rails);
   } finally {
     db.close();
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("keeps addition provenance, original release precision, and recorded history separate on Home", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", {
+      ...deps, clock: { now: () => new Date("2026-06-15T12:00:00Z") },
+    });
+    const original = [
+      { sourceKey: "known", title: "Known", releaseYear: 2025, addedAt: "2025-11-02T00:00:00Z", albumArtistKey: "artist" },
+      { sourceKey: "unknown", title: "Unknown" },
+      { sourceKey: "future", title: "Future", releaseYear: 2027 },
+    ];
+    const sync = (albums: typeof original) => library.refresh({
+      fetchPage: async () => ({
+        consistencyToken: "fixture",
+        nextCursor: null,
+        counts: { albums: albums.length, tracks: 0, genres: 0, artists: 1 },
+        snapshot: { albums, artists: [{ sourceKey: "artist", name: "Fixture Artist" }], tracks: [], genres: [] },
+      }),
+    });
+    await sync(original);
+    await sync([...original, { sourceKey: "inferred", title: "Inferred", releaseYear: 2026 }]);
+    const [known] = library.queries.search("Known").albums.filter(album => album.title === "Known");
+    if (!known) throw new Error("Missing fixture album");
+    db.prepare("INSERT INTO listening_stats VALUES (?, ?, ?)").run(known.id, 2, "2025-01-01T00:00:00.000Z");
+    db.prepare("INSERT INTO favourites VALUES (?, ?)").run(known.id, "2025-01-01T00:00:00.000Z");
+    const rails = library.getHomeRails();
+    expect(rails?.find(rail => rail.id === "recently-added")?.items).toMatchObject([
+      { title: "Inferred", detail: "First seen 2026-06-15" },
+      { title: "Known", subtitle: "Fixture Artist", detail: "Added 2025-11-02" },
+    ]);
+    expect(rails?.find(rail => rail.id === "new")?.items).toMatchObject([
+      { title: "Inferred", detail: "Released 2026" },
+      { title: "Known", detail: "Released 2025" },
+    ]);
+    expect(rails?.find(rail => rail.id === "rediscover")?.items).toMatchObject([
+      { title: "Known", detail: "Last recorded play 2025-01-01" },
+    ]);
+    expect(rails?.find(rail => rail.id === "favourite-albums")?.items.map(item => item.id)).toEqual([known.id]);
+  } finally {
+    db.close();
+  }
+});
+
+it("caps a Home preview at 12 and preserves explicit browsing beyond it", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", deps);
+    const albums = Array.from({ length: 15 }, (_, index) => ({ sourceKey: `album-${index}`, title: `Fixture ${index}` }));
+    await library.refresh({
+      fetchPage: async () => ({
+        consistencyToken: "fixture",
+        nextCursor: null,
+        counts: { albums: albums.length, tracks: 0, genres: 0, artists: 0 },
+        snapshot: { albums, artists: [], tracks: [], genres: [] },
+      }),
+    });
+    const preview = library.getHomeRails()?.find(rail => rail.id === "random-albums");
+    expect(new Set(preview?.items.map(item => item.id)).size).toBe(12);
+    expect(library.queries.listAlbums().items).toHaveLength(15);
+  } finally {
+    db.close();
   }
 });
 

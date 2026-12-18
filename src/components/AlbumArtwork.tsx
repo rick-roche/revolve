@@ -19,10 +19,11 @@ export function AlbumArtwork({ uri, label, size = 56, onError }: {
   );
 }
 
-export function CachedAlbumArtwork({ path, label, resolve }: {
+export function CachedAlbumArtwork({ path, label, resolve, size = 56 }: {
   path: string | null;
   label: string;
   resolve: (path: string, signal: AbortSignal) => Promise<string | null>;
+  size?: number;
 }) {
   const [result, setResult] = useState<{ path: string; uri: string }>();
   const [failedUri, setFailedUri] = useState<string>();
@@ -37,7 +38,7 @@ export function CachedAlbumArtwork({ path, label, resolve }: {
   }, [path, resolve]);
 
   const uri = result?.path === path && result.uri !== failedUri ? result.uri : null;
-  return <AlbumArtwork uri={uri} label={label} onError={() => {
+  return <AlbumArtwork uri={uri} label={label} size={size} onError={() => {
     if (uri) setFailedUri(uri);
   }} />;
 }

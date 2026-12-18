@@ -21,6 +21,7 @@ export function openMobileLibrary(mode: LibraryMode) {
     return {
       queries: library.queries,
       getRevision: library.getRevision,
+      getHomeRails: library.getHomeRails,
       refresh: (signal: AbortSignal) => library.refresh(source, signal),
       close: () => db.close(),
     };

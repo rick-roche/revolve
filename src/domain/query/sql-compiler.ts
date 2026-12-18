@@ -56,6 +56,7 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
       return op === "notIn" ? `(EXISTS (${genres}) AND NOT ${matching})` : matching;
     }
     if (op === "isUnknown") return `${col} IS NULL`;
+    if (op === "isKnown") return `${col} IS NOT NULL`;
     if (field === "artist" || field === "albumArtist") {
       // The query schema validates these operands as lists of stable IDs.
       const placeholders = (value as string[]).map(bind).join(",");
@@ -85,6 +86,7 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
       const end = albumColumn(`${dateColumns[field]}_end`);
       if (op === "before") return `${end} < ${bind(value)}`;
       if (op === "after") return `(${start}) > ${bind(value)}`;
+      if (op === "startedBy") return `(${start}) <= ${bind(value)}`;
       const range = value as string[];
       return `(${start}) >= ${bind(range[0])} AND ${end} <= ${bind(range[1])}`;
     }
