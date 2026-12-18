@@ -12,7 +12,7 @@ describe("Sonos catalogue source mapping", () => {
   it("maps a complete read-only snapshot into the catalogue source page", async () => {
     const data: Record<string, string> = {
       "A:ALBUM:0": response(didl(
-        container("A:ALBUM/a", "Record A", "<r:albumArtist>  Same Artist </r:albumArtist>") +
+        container("A:ALBUM/a", "Record A", "<r:albumArtist>  Same Artist </r:albumArtist><upnp:albumArtURI>/getaa?id=7</upnp:albumArtURI>") +
         container("A:ALBUM/b", "Record B", "<r:albumArtist>same artist</r:albumArtist>"),
       ), 2),
       "A:ALBUM/a:0": response(didl(
@@ -46,13 +46,13 @@ describe("Sonos catalogue source mapping", () => {
     expect(objects).not.toContain("A:GENRE");
     expect(objects).not.toContain("A:GENRE/g");
     expect(page.snapshot.albums).toEqual([
-      { sourceKey: "sonos:album:A%3AALBUM%2Fa", title: "Record A", albumArtistKey: "sonos:artist:same%20artist" },
+       { sourceKey: "sonos:album:A%3AALBUM%2Fa", title: "Record A", albumArtistKey: "sonos:artist:same%20artist", artworkUri: "/getaa?id=7" },
       { sourceKey: "sonos:album:A%3AALBUM%2Fb", title: "Record B", albumArtistKey: "sonos:artist:same%20artist" },
     ]);
     expect(page.snapshot.tracks).toEqual([
-      { sourceKey: "sonos:track:A%3AALBUM%2Fa%2Ftrack%2Fa", albumKey: "sonos:album:A%3AALBUM%2Fa", title: "First", playableRef: "x-file-cifs://nas/music/first.flac" },
-      { sourceKey: "sonos:track:A%3AALBUM%2Fa%2Ftrack%2Fb", albumKey: "sonos:album:A%3AALBUM%2Fa", title: "Second", trackNumber: 8, playableRef: "x-file-cifs://nas/music/second.flac" },
-      { sourceKey: "sonos:track:A%3AALBUM%2Fb%2Ftrack%2Fc", albumKey: "sonos:album:A%3AALBUM%2Fb", title: "Third", playableRef: "x-file-cifs://nas/music/third.flac" },
+       { sourceKey: "sonos:track:A%3AALBUM%2Fa%2Ftrack%2Fa", albumKey: "sonos:album:A%3AALBUM%2Fa", title: "First", sourceOrder: 0, artistKeys: ["sonos:artist:same%20artist"], playableRef: "x-file-cifs://nas/music/first.flac" },
+       { sourceKey: "sonos:track:A%3AALBUM%2Fa%2Ftrack%2Fb", albumKey: "sonos:album:A%3AALBUM%2Fa", title: "Second", sourceOrder: 1, trackNumber: 8, playableRef: "x-file-cifs://nas/music/second.flac" },
+       { sourceKey: "sonos:track:A%3AALBUM%2Fb%2Ftrack%2Fc", albumKey: "sonos:album:A%3AALBUM%2Fb", title: "Third", sourceOrder: 0, playableRef: "x-file-cifs://nas/music/third.flac" },
     ]);
     expect(actions).not.toContain("SetAVTransportURI");
     expect(actions).not.toContain("AddURIToQueue");

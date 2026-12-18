@@ -1,21 +1,9 @@
+import type { CatalogueSource } from "../database/catalogue-sync";
 import { createSonosAlbums, type personalSonosHost } from "../providers/sonos/upnp-albums";
 import type { SonosFetch } from "../providers/sonos/upnp-soap";
 
-type CatalogueSourcePage = {
-  consistencyToken: string;
-  counts: { artists: number; genres: number; albums: number; tracks: number };
-  snapshot: {
-    artists: { sourceKey: string; name: string }[];
-    genres: { sourceKey: string; name: string }[];
-    albums: { sourceKey: string; title: string; albumArtistKey?: string }[];
-    tracks: { sourceKey: string; albumKey: string; title: string; discNumber?: number; trackNumber?: number; playableRef: string }[];
-  };
-  nextCursor: string | null;
-};
-
-type CatalogueSourceWithCoverage = {
+type CatalogueSourceWithCoverage = CatalogueSource & {
   readonly genreCoverage: "unverified";
-  fetchPage(cursor: string | null, signal?: AbortSignal): Promise<CatalogueSourcePage>;
 };
 
 const artistKey = (name: string) => `sonos:artist:${encodeURIComponent(name.trim().toLocaleLowerCase())}`;
@@ -30,26 +18,34 @@ export function createSonosCatalogueSource(
   const provider = createSonosAlbums(host, fetchFn);
   return {
     genreCoverage: "unverified",
-    async fetchPage(cursor, signal): Promise<CatalogueSourcePage> {
+    async fetchPage(cursor, signal) {
       if (cursor !== null) throw new Error("The Sonos catalogue source has no additional pages.");
       const acquired = await provider.getCompleteCatalogue(signal);
       const artists = new Map<string, { sourceKey: string; name: string }>();
+      const registerArtist = (name: string | undefined) => {
+        const trimmed = name?.trim();
+        if (!trimmed) return undefined;
+        const key = artistKey(trimmed);
+        if (!artists.has(key)) artists.set(key, { sourceKey: key, name: trimmed });
+        return key;
+      };
       const albums = acquired.albums.map(album => {
-        const key = album.artist ? artistKey(album.artist) : undefined;
-        if (key && album.artist && !artists.has(key)) {
-          artists.set(key, { sourceKey: key, name: album.artist.trim() });
-        }
+        const key = registerArtist(album.artist);
         return {
           sourceKey: albumKey(album.id),
           title: album.title,
           ...(key ? { albumArtistKey: key } : {}),
+          ...(album.artwork ? { artworkUri: album.artwork } : {}),
         };
       });
-      const tracks = acquired.albums.flatMap(album => album.tracks.map(track => {
+      const tracks = acquired.albums.flatMap(album => album.tracks.map((track, sourceOrder) => {
+        const key = registerArtist(track.artist);
         return {
           sourceKey: trackKey(album.id, track.id),
           albumKey: albumKey(album.id),
           title: track.title,
+          sourceOrder,
+          ...(key ? { artistKeys: [key] } : {}),
           ...(track.disc !== undefined ? { discNumber: track.disc } : {}),
           ...(track.position !== undefined ? { trackNumber: track.position } : {}),
           playableRef: track.uri,
