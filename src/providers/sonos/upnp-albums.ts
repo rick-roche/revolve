@@ -130,6 +130,57 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
     return { entries, updateId: firstPage.updateId };
   }
 
+  /**
+   * Acquires one complete, read-only snapshot. Per-container UpdateIDs are
+   * compared only within that container; UPnP does not define them as global
+   * catalogue revisions.
+   */
+  async function getCompleteCatalogue(signal?: AbortSignal) {
+    const checkCancelled = () => {
+      if (signal?.aborted) throw new DOMException("Catalogue acquisition cancelled.", "AbortError");
+    };
+    checkCancelled();
+    await soloCoordinator();
+    const albumsPage = await readAll("A:ALBUM", 100_000);
+    const snapshot = [];
+    for (const albumElement of albumsPage.entries) {
+      checkCancelled();
+      const id = readEntryId(albumElement, "container");
+      if (!id.startsWith("A:ALBUM/")) throw new Error("Sonos returned an unexpected album ID.");
+      const title = required(albumElement, "title");
+      const artist = field(albumElement, "albumArtist") || field(albumElement, "creator") || field(albumElement, "artist");
+      const tracksPage = await readAll(id, maxAlbumTracks);
+      const tracks = tracksPage.entries.map((entry, index) => {
+        const disc = field(entry, "originalDiscNumber");
+        const position = field(entry, "originalTrackNumber");
+        const uri = localTrackUri(entry);
+        const artwork = field(albumElement, "albumArtURI");
+        if (artwork && !/^\/[^/\\\s][^\s]*$/.test(artwork)) {
+          throw new Error("Sonos returned an unsafe artwork reference.");
+        }
+        return {
+          id: readEntryId(entry, "item"),
+          title: required(entry, "title"),
+          uri,
+          disc: disc ? readNumber(disc, "disc number") : 1,
+          position: position ? readNumber(position, "track number") : index + 1,
+          ...(field(entry, "artist") ? { artist: field(entry, "artist") } : {}),
+        };
+      });
+      if (tracks.length === 0 || new Set(tracks.map(track => track.id)).size !== tracks.length) {
+        throw new Error("Sonos returned an empty or ambiguous album track list.");
+      }
+      snapshot.push({
+        id, title,
+        ...(artist ? { artist } : {}),
+        ...(field(albumElement, "albumArtURI") ? { artwork: field(albumElement, "albumArtURI") } : {}),
+        tracks,
+      });
+    }
+    checkCancelled();
+    return { albums: snapshot };
+  }
+
   async function transportState() {
     const response = await av("GetTransportInfo");
     const state = required(response, "CurrentTransportState");
@@ -317,6 +368,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       }
       return { ...album, tracks };
     },
+    getCompleteCatalogue,
     async getState() {
       await soloCoordinator();
       const [status, mode, queue, position] = await Promise.all([
