@@ -7,10 +7,10 @@ export const AvailabilitySchema = z.discriminatedUnion("available", [
   z.object({ available: z.literal(false), trackId: IDSchema, reason: z.string() }),
 ]);
 export type Availability = z.infer<typeof AvailabilitySchema>;
-export const PlaybackStateSchema = z.object({ targetId: IDSchema, status: z.enum(["playing", "paused", "stopped", "transitioning", "unavailable", "reconnecting", "unknown"]), observedAt: z.string().datetime(), positionSeconds: z.number().nonnegative().optional(), durationSeconds: z.number().nonnegative().optional(), source: z.enum(["local", "external", "tv", "unknown"]), trackId: IDSchema.optional(), title: z.string().optional() });
+export const PlaybackStateSchema = z.object({ targetId: IDSchema, status: z.enum(["playing", "paused", "stopped", "transitioning", "unavailable", "reconnecting", "unknown"]), observedAt: z.string().datetime(), positionSeconds: z.number().nonnegative().optional(), durationSeconds: z.number().nonnegative().optional(), volume: z.number().min(0).max(100).optional(), source: z.enum(["local", "external", "tv", "unknown"]), trackId: IDSchema.optional(), title: z.string().optional() });
 export const PlaybackCommandSchema = z.union([
-  ...(["play", "pause", "stop", "next", "previous"] as const).map(type => z.object({ type: z.literal(type), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema })),
-  z.object({ type: z.literal("seek"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, seconds: z.number().finite().nonnegative() }),
+  ...(["play", "pause", "stop", "next", "previous"] as const).map(type => z.object({ type: z.literal(type), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, expectedRoomIds: z.array(IDSchema).optional(), expectedQueueRevision: z.string().optional(), expectedOccurrenceId: IDSchema.optional(), expectedPlayback: PlaybackStateSchema.pick({ status: true, source: true, trackId: true }).optional() })),
+  z.object({ type: z.literal("seek"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, seconds: z.number().finite().nonnegative(), expectedRoomIds: z.array(IDSchema).optional(), expectedQueueRevision: z.string().optional(), expectedOccurrenceId: IDSchema.optional(), expectedPlayback: PlaybackStateSchema.pick({ status: true, source: true, trackId: true }).optional(), expectedPositionSeconds: z.number().nonnegative().optional() }),
   z.object({
     type: z.literal("replaceQueueAndPlay"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema,
     items: z.array(PlayableItemSchema).min(1), expectedQueueRevision: z.string().min(1),
@@ -21,7 +21,7 @@ export const PlaybackCommandSchema = z.union([
   z.object({ type: z.literal("reorderQueueItem"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, occurrenceId: IDSchema, expectedQueueRevision: z.string().min(1), toIndex: z.number().int().nonnegative() }),
   z.object({ type: z.literal("removeQueueItem"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, occurrenceId: IDSchema, expectedQueueRevision: z.string().min(1) }),
   z.object({ type: z.literal("clearQueue"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, expectedQueueRevision: z.string().min(1) }),
-  z.object({ type: z.literal("setVolume"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, volume: z.number().min(0).max(100) }),
+  z.object({ type: z.literal("setVolume"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, volume: z.number().min(0).max(100), expectedRoomIds: z.array(IDSchema).optional(), expectedQueueRevision: z.string().optional(), expectedOccurrenceId: IDSchema.optional(), expectedPlayback: PlaybackStateSchema.pick({ status: true, source: true, trackId: true }).optional(), expectedVolume: z.number().min(0).max(100).optional() }),
   z.object({ type: z.literal("setMute"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, muted: z.boolean() }),
   z.object({ type: z.literal("setRepeat"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, mode: z.enum(["off", "one", "all"]) }),
   z.object({ type: z.literal("setShuffle"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, enabled: z.boolean() }),

@@ -5,6 +5,7 @@ import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { playAlbumNow } from "../src/application/album-play";
+import { createNowPlayingModel, performNowPlayingAction } from "../src/application/now-playing";
 import { readPlaybackStatus, type PlaybackStatus } from "../src/application/playback-status";
 import type { Target } from "../src/contracts/providers";
 import { SimulatorProvider } from "../src/providers/simulator/simulator-provider";
@@ -20,6 +21,8 @@ export default function PlaybackDemoScreen() {
   const [status, setStatus] = useState<PlaybackStatus | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [command, setCommand] = useState<PlayOutcome | { status: "pending"; message: string } | null>(null);
+  const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
+  const [nowPlayingMessage, setNowPlayingMessage] = useState<string | null>(null);
   const commandController = useRef<AbortController | null>(null);
   const [demoAlbum] = useState(() => {
     const album = provider.catalogue.albums[0];
@@ -115,10 +118,72 @@ export default function PlaybackDemoScreen() {
     : status?.kind === "unavailable" ? "Playback state is unavailable. Try refreshing."
     : status?.kind === "choose-room" ? (targets.length ? "Select a room to see its playback state." : "No rooms are available.")
     : "Checking playback state…";
+  const nowPlayingModel = createNowPlayingModel(confirmed, roomId);
+  const act = async (action: "play" | "pause" | "next" | "previous" | "seekForward" | "volumeUp" | "volumeDown") => {
+    if (!roomId || commandController.current || command?.status === "unknown" ||
+        nowPlayingModel.kind !== "available" || !nowPlayingModel.controls[action].enabled) return;
+    const controller = new AbortController();
+    commandController.current = controller;
+    setCommand({ status: "pending", message: "Sending simulator control…" });
+    try {
+      const result = await performNowPlayingAction(provider, roomId, action, randomUUID, controller.signal);
+      setNowPlayingMessage(result.kind === "confirmed" ? `${result.state.status} confirmed.` : result.message);
+      setCommand(result.kind === "unknown" ? { status: "unknown", message: result.message } : null);
+    } catch {
+      const message = "Could not confirm the command outcome. Refresh before acting again.";
+      setNowPlayingMessage(message);
+      setCommand({ status: "unknown", message });
+    } finally {
+      commandController.current = null;
+      refresh();
+    }
+  };
+  const nowControls = nowPlayingModel?.kind === "available" ? nowPlayingModel.controls : null;
+  const nowButton = (label: string, action: "play" | "pause" | "next" | "previous" | "seekForward" | "volumeUp" | "volumeDown", accessibleLabel = label) => {
+    const control = nowControls?.[action];
+    return <Pressable key={action} accessibilityRole="button" accessibilityLabel={accessibleLabel}
+      accessibilityState={{ disabled: !control?.enabled || pending || command?.status === "unknown" }} disabled={!control?.enabled || pending || command?.status === "unknown"}
+      style={[styles.button, (!control?.enabled || pending || command?.status === "unknown") && styles.disabled]} onPress={() => void act(action)}>
+      <Text style={styles.label}>{label}</Text>
+      {!control?.enabled && <Text style={styles.copy}>{control?.reason ?? "Playback confirmation required."}</Text>}
+    </Pressable>;
+  };
 
   return (
     <SafeAreaView style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
+        {nowPlayingOpen ? (
+          <>
+            <Pressable accessibilityRole="button" style={styles.button} onPress={() => {
+              commandController.current?.abort();
+              setNowPlayingOpen(false);
+            }}><Text style={styles.label}>Back to playback demo</Text></Pressable>
+            <Text accessibilityRole="header" style={styles.heading}>Now Playing</Text>
+            <Text style={styles.copy}>Simulator · No speaker connected</Text>
+            <Text style={styles.label}>Target: {nowPlayingModel?.kind === "available" ? nowPlayingModel.target.name : roomName ?? "Unknown"}</Text>
+            <Text style={styles.copy}>Track: {(nowPlayingModel.kind === "available" && nowPlayingModel.trackTitle) || "Unknown"}</Text>
+            <Text style={styles.copy}>State: {nowPlayingModel?.kind === "available" ? nowPlayingModel.state.status : "Unknown"}</Text>
+            <Text style={styles.copy}>Queue: {confirmed?.queue.items.length ?? "Unknown"} tracks</Text>
+            <Text style={styles.copy}>Seek: {confirmed?.state.positionSeconds ?? "Unknown"} / {confirmed?.state.durationSeconds ?? "Unknown"} seconds</Text>
+            <Text style={styles.copy}>Volume: {confirmed?.state.volume ?? "Unknown"}%</Text>
+            <Pressable accessibilityRole="button" disabled={pending} style={styles.button} onPress={() => {
+              setCommand(null);
+              setNowPlayingMessage(null);
+              refresh();
+            }}>
+              <Text style={styles.label}>Refresh playback</Text>
+            </Pressable>
+            {nowPlayingMessage && <Text accessibilityLiveRegion="polite" style={styles.copy}>{nowPlayingMessage}</Text>}
+            {nowButton("Play", "play")}
+            {nowButton("Pause", "pause")}
+            {nowButton("Next track", "next")}
+            {nowButton("Previous track", "previous")}
+            {nowButton("Seek forward 10 seconds", "seekForward", "Seek forward")}
+            {nowButton("Volume up", "volumeUp")}
+            {nowButton("Volume down", "volumeDown")}
+            {nowPlayingModel?.kind === "unknown" && <Text style={styles.copy}>{nowPlayingModel.message}</Text>}
+          </>
+        ) : <>
         <Pressable accessibilityRole="button" disabled={pending} style={styles.button} onPress={() => {
           if (commandController.current) return;
           if (router.canGoBack()) router.back();
@@ -162,8 +227,12 @@ export default function PlaybackDemoScreen() {
             <Text style={styles.label}>Disc {track.disc}, track {track.position} · {track.title}</Text>
           </Pressable>
         ))}
+        </>}
       </ScrollView>
       <View accessibilityLiveRegion="polite" style={styles.player}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Open Now Playing" disabled={!roomId} accessibilityState={{ disabled: !roomId }} style={[styles.button, !roomId && styles.disabled]} onPress={() => setNowPlayingOpen(true)}>
+          <Text style={styles.label}>Open Now Playing</Text>
+        </Pressable>
         <Text style={styles.label}>{roomName ?? "Playback"}</Text>
         {command && <Text style={styles.copy}>{command.message}</Text>}
         {confirmed && !pending ? (

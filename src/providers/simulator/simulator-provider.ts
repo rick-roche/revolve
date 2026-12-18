@@ -24,10 +24,11 @@ export class SimulatorProvider implements MusicLibraryProvider, PlaybackProvider
   private waiters = new Set<() => void>();
   constructor(options: { random: SeededRandom; count?: number } ) {
     this.catalogue = generateCatalogue(options);
-    this.targets = ["Living Room", "Kitchen", "Study", "Bedroom"].map((name, i) => ({ id: `sim-room-${i}`, name, coordinatorId: `sim-room-${i}`, roomIds: [`sim-room-${i}`], capabilities: {} }));
+    this.targets = ["Living Room", "Kitchen", "Study", "Bedroom"].map((name, i) => ({ id: `sim-room-${i}`, name, coordinatorId: `sim-room-${i}`, roomIds: [`sim-room-${i}`], capabilities: Object.fromEntries(["play", "pause", "seek", "skip", "volume"].map(capability => [capability, { status: "supported" as const }])) }));
     this.targets.forEach(target => {
       this.queues.set(target.id, { targetId: target.id, revision: "0", items: [], observedAt: new Date(0).toISOString() });
-      this.states.set(target.id, { targetId: target.id, status: "stopped", observedAt: new Date(0).toISOString(), source: "unknown" });
+      this.volumes.set(target.id, 35);
+      this.states.set(target.id, { targetId: target.id, status: "stopped", observedAt: new Date(0).toISOString(), source: "unknown", volume: 35 });
     });
   }
   injectFault(fault: Fault): void { this.faults.add(fault); }
@@ -39,7 +40,11 @@ export class SimulatorProvider implements MusicLibraryProvider, PlaybackProvider
     if (change.type === "skip" && queue.items.length) this.queues.set(targetId, { ...queue, currentOccurrenceId: queue.items[1]?.occurrenceId ?? queue.items[0]!.occurrenceId });
     if (change.type === "queue") this.queues.set(targetId, { ...queue, revision: String(Number(queue.revision) + 1) });
     if (change.type === "skip") this.states.set(targetId, { ...this.states.get(targetId)!, status: "playing", source: "external" });
-    if (change.type === "volume" && change.value !== undefined) this.volumes.set(targetId, change.value);
+    if (change.type === "volume" && change.value !== undefined) {
+      const volume = Math.max(0, Math.min(100, change.value));
+      this.volumes.set(targetId, volume);
+      this.states.set(targetId, { ...this.states.get(targetId)!, volume });
+    }
     if (change.type === "coordinator" && change.value !== undefined) {
       const group = this.targets.find(t => t.id === targetId)?.roomIds ?? [targetId];
       for (const id of group) {
@@ -107,6 +112,22 @@ export class SimulatorProvider implements MusicLibraryProvider, PlaybackProvider
         return err("QUEUE_CONFLICT", "Playback changed before queue replacement");
       }
     }
+    if ("expectedRoomIds" in command && command.expectedRoomIds &&
+        (target.roomIds.length !== command.expectedRoomIds.length ||
+         target.roomIds.some(id => !command.expectedRoomIds!.includes(id)))) return err("TARGET_CHANGED", "Target room membership changed");
+    if ("expectedPlayback" in command && command.expectedPlayback) {
+      const state = this.states.get(target.id);
+      if (state?.source !== command.expectedPlayback.source || state.status !== command.expectedPlayback.status ||
+          state.trackId !== command.expectedPlayback.trackId) return err("QUEUE_CONFLICT", "Playback changed");
+    }
+    if ("expectedQueueRevision" in command && command.expectedQueueRevision !== undefined &&
+        command.expectedQueueRevision !== this.queues.get(target.id)?.revision) return err("QUEUE_CONFLICT", "Queue changed");
+    if ("expectedOccurrenceId" in command && command.expectedOccurrenceId !== undefined &&
+        command.expectedOccurrenceId !== this.queues.get(target.id)?.currentOccurrenceId) return err("QUEUE_CONFLICT", "Queue occurrence changed");
+    if (command.type === "seek" && command.expectedPositionSeconds !== undefined &&
+        command.expectedPositionSeconds !== this.states.get(target.id)?.positionSeconds) return err("QUEUE_CONFLICT", "Seek position changed");
+    if (command.type === "setVolume" && command.expectedVolume !== undefined &&
+        command.expectedVolume !== this.states.get(target.id)?.volume) return err("QUEUE_CONFLICT", "Volume changed");
     const old = this.queues.get(target.id)!;
     if ("expectedQueueRevision" in command && command.expectedQueueRevision !== old.revision) return err("QUEUE_CONFLICT", "Stale queue revision");
     const bump = (items = old.items, currentOccurrenceId = old.currentOccurrenceId) => this.queues.set(target.id, { targetId: target.id, revision: String(Number(old.revision) + 1), items, ...(currentOccurrenceId ? { currentOccurrenceId } : {}), observedAt: new Date().toISOString() });
@@ -114,7 +135,7 @@ export class SimulatorProvider implements MusicLibraryProvider, PlaybackProvider
       const added = command.items.map(item => ({ occurrenceId: `sim-occurrence-${++this.occurrence}`, trackId: item.trackId, title: this.catalogue.tracks.find(t => t.sourceKey === item.trackId)?.title ?? item.trackId }));
       const items = command.type === "replaceQueueAndPlay" ? added : command.type === "playNext" ? [...old.items.slice(0, 1), ...added, ...old.items.slice(1)] : [...old.items, ...added];
       bump(items, command.type === "replaceQueueAndPlay" ? added[0]?.occurrenceId : old.currentOccurrenceId);
-      if (command.type === "replaceQueueAndPlay") this.states.set(target.id, { ...this.states.get(target.id)!, status: "playing", source: "local", trackId: added[0]?.trackId, title: added[0]?.title });
+      if (command.type === "replaceQueueAndPlay") this.states.set(target.id, { ...this.states.get(target.id)!, status: "playing", source: "local", trackId: added[0]?.trackId, title: added[0]?.title, positionSeconds: 0, durationSeconds: this.catalogue.tracks.find(track => track.sourceKey === added[0]?.trackId)?.durationSeconds });
     } else if (command.type === "clearQueue") bump([]);
     else if (command.type === "removeQueueItem") bump(old.items.filter(item => item.occurrenceId !== command.occurrenceId));
     else if (command.type === "reorderQueueItem") {
@@ -130,11 +151,14 @@ export class SimulatorProvider implements MusicLibraryProvider, PlaybackProvider
       const current = queue.items[nextIndex];
       if (current) {
         this.queues.set(target.id, { ...queue, currentOccurrenceId: current.occurrenceId });
-        this.states.set(target.id, { ...this.states.get(target.id)!, status: "playing", source: "local", trackId: current.trackId, title: current.title });
+        this.states.set(target.id, { ...this.states.get(target.id)!, status: "playing", source: "local", trackId: current.trackId, title: current.title, positionSeconds: 0, durationSeconds: this.catalogue.tracks.find(track => track.sourceKey === current.trackId)?.durationSeconds });
       }
     } else if (command.type === "seek") {
       this.states.set(target.id, { ...this.states.get(target.id)!, positionSeconds: command.seconds, source: "local" });
-    } else if (command.type === "setVolume") this.volumes.set(target.id, command.volume);
+    } else if (command.type === "setVolume") {
+      this.volumes.set(target.id, command.volume);
+      this.states.set(target.id, { ...this.states.get(target.id)!, volume: command.volume });
+    }
     else if (command.type === "setMute") this.muted.set(target.id, command.muted);
     else if (command.type === "setRepeat") this.repeat.set(target.id, command.mode);
     else if (command.type === "setShuffle") this.shuffle.set(target.id, command.enabled);
