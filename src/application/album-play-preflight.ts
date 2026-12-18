@@ -1,4 +1,4 @@
-import type { Availability, PlayableItemSchema } from "../contracts/providers";
+import { AvailabilitySchema, type Availability, type PlayableItemSchema } from "../contracts/providers";
 type PlayableItem = import("zod").infer<typeof PlayableItemSchema>;
 
 /** Queue bound shared with the documented complete-album mix limit. */
@@ -42,14 +42,17 @@ export function preflightAlbumPlay(
   const start = startTrackId === undefined ? 0 : tracks.findIndex(track => track.trackId === startTrackId);
   if (start < 0) return { ok: false, reason: "Selected track is not in this album." };
   const suffix = tracks.slice(start);
+  if (availability.length !== tracks.length) return { ok: false, reason: "Availability response does not match the album." };
   const resolved = new Map<string, PlayableItem>();
   for (const result of availability) {
-    const id = result.available ? result.item.trackId : result.trackId;
-    if (resolved.has(id)) return { ok: false, reason: "Availability response is ambiguous." };
-    if (result.available) resolved.set(id, result.item);
-  }
-  if (resolved.size !== tracks.length || tracks.some(track => !resolved.has(track.trackId))) {
-    return { ok: false, reason: "One or more album tracks are unavailable." };
+    const parsed = AvailabilitySchema.safeParse(result);
+    if (!parsed.success) return { ok: false, reason: "Availability response is invalid." };
+    if (!parsed.data.available) return { ok: false, reason: "One or more album tracks are unavailable." };
+    const item = parsed.data.item;
+    if (!ids.has(item.trackId) || resolved.has(item.trackId)) {
+      return { ok: false, reason: "Availability response does not match the album." };
+    }
+    resolved.set(item.trackId, item);
   }
   return {
     ok: true,

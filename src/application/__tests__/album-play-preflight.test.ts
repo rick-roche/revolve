@@ -41,4 +41,16 @@ describe("preflightAlbumPlay", () => {
     expect(preflightAlbumPlay(album, [{ ...available[0]!, item: { ...available[0]!.item, trackId: "other" } }, ...available.slice(1)]).ok).toBe(false);
     expect(preflightAlbumPlay(album, available.slice(0, 2)).ok).toBe(false);
   });
+
+  it("rejects a provider response that marks an album track unavailable even when a duplicate says available", () => {
+    const unavailable = { available: false as const, trackId: "track-1", reason: "missing" };
+    expect(preflightAlbumPlay(album, [unavailable, ...available]).ok).toBe(false);
+    expect(preflightAlbumPlay(album, [...available, unavailable]).ok).toBe(false);
+  });
+
+  it("rejects malformed or duplicate provider responses", () => {
+    expect(preflightAlbumPlay(album, [...available, { available: true, item: { trackId: "track-4", providerRef: "ref" } }]).ok).toBe(false);
+    expect(preflightAlbumPlay(album, [available[0]!, available[0]!, available[2]!]).ok).toBe(false);
+    expect(preflightAlbumPlay(album, [{ available: true, item: { trackId: "track-1", providerRef: "" } }, ...available.slice(1)]).ok).toBe(false);
+  });
 });
