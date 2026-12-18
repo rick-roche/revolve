@@ -71,6 +71,42 @@ describe("SQLite catalog and durable data", () => {
     db.close();
   });
 
+  it("can reconcile a second move using the sole active alias and unambiguous disc-track order", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    const deps = { clock: { now: () => new Date("2026-01-01T00:00:00.000Z") }, idGenerator: () => crypto.randomUUID() };
+    const make = (key: string, trackKeys: string[]): CatalogueSnapshot => ({
+      artists: [{ sourceKey: "artist", name: "Artist" }], genres: [],
+      albums: [{ sourceKey: key, title: "Record", albumArtistKey: "artist" }],
+      tracks: trackKeys.map((sourceKey, index) => ({ sourceKey, albumKey: key, title: `Song ${index + 1}`, discNumber: 1, trackNumber: index + 1, durationSeconds: 180, playableRef: sourceKey })),
+    });
+    publishCatalogue(db, { providerId: "p", revision: "one", snapshot: make("old", ["t1", "t2"]) }, deps);
+    const original = db.prepare("SELECT identity_id FROM albums").get();
+    publishCatalogue(db, { providerId: "p", revision: "two", snapshot: make("middle", ["u1", "u2"]) }, deps);
+    publishCatalogue(db, { providerId: "p", revision: "three", snapshot: make("latest", ["v1", "v2"]) }, deps);
+    expect(db.prepare("SELECT identity_id FROM albums").get()).toEqual(original);
+    expect(db.prepare("SELECT identity_id FROM source_references WHERE provider_id='p' AND source_key='latest'").get()).toEqual(original);
+    db.close();
+  });
+
+  it("does not reconcile when an exact incoming alias already claims the old identity", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    const deps = { clock: { now: () => new Date("2026-01-01T00:00:00.000Z") }, idGenerator: () => crypto.randomUUID() };
+    const snapshot = (albumKeys: string[], trackPrefix: string): CatalogueSnapshot => ({
+      artists: [{ sourceKey: "artist", name: "Artist" }], genres: [],
+      albums: albumKeys.map(sourceKey => ({ sourceKey, title: "Record", albumArtistKey: "artist" })),
+      tracks: albumKeys.map((albumKey, index) => ({ sourceKey: `${trackPrefix}${index}`, albumKey, title: "Song", discNumber: 1, trackNumber: 1, durationSeconds: 180, playableRef: "ref" })),
+    });
+    publishCatalogue(db, { providerId: "p", revision: "one", snapshot: snapshot(["old"], "t") }, deps);
+    const old = db.prepare("SELECT identity_id FROM albums").get() as { identity_id: string };
+    publishCatalogue(db, { providerId: "p", revision: "two", snapshot: snapshot(["old", "new"], "u") }, deps);
+    expect(db.prepare("SELECT identity_id FROM albums WHERE title='Record' ORDER BY identity_id").all()).toHaveLength(2);
+    expect(db.prepare("SELECT identity_id FROM source_references WHERE provider_id='p' AND source_key='old'").get()).toEqual(old);
+    expect(db.prepare("SELECT identity_id FROM source_references WHERE provider_id='p' AND source_key='new'").get()).not.toEqual(old);
+    db.close();
+  });
+
   it("preserves source track order and explicit track artist and genre relationships", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);
