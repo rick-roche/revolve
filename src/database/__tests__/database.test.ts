@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NodeSqliteDatabase } from "../node-driver";
 import { migrate } from "../migrations";
-import { publishCatalogue } from "../catalogue-publisher";
+import { publishCatalogue, type CatalogueSnapshot } from "../catalogue-publisher";
 import { createRepositories } from "../repositories";
 
 describe("SQLite catalog and durable data", () => {
@@ -44,6 +44,30 @@ describe("SQLite catalog and durable data", () => {
     publishCatalogue(db, { providerId: "provider", revision: "r3", snapshot }, deps);
     expect(db.prepare("SELECT identity_id FROM tracks WHERE title = ?").get("Hidden Place")).toEqual(trackId);
     expect(repo.getListeningHistory()).toHaveLength(1);
+    db.close();
+  });
+
+  it("reconciles an unambiguous exact album move and preserves its favourite", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    const deps = { clock: { now: () => new Date("2026-01-01T00:00:00.000Z") }, idGenerator: () => crypto.randomUUID() };
+    const before: CatalogueSnapshot = {
+      artists: [{ sourceKey: "artist", name: "Artist" }], genres: [],
+      albums: [{ sourceKey: "old-album", title: "Record", albumArtistKey: "artist" }],
+      tracks: [{ sourceKey: "old-track", albumKey: "old-album", title: "Song", discNumber: 1, trackNumber: 1, durationSeconds: 180, playableRef: "old" }],
+    };
+    publishCatalogue(db, { providerId: "p", revision: "one", snapshot: before }, deps);
+    const old = db.prepare("SELECT identity_id FROM albums").get() as { identity_id: string };
+    createRepositories(db).setFavourite(old.identity_id, true);
+    const after: CatalogueSnapshot = {
+      artists: before.artists, genres: before.genres,
+      albums: [{ sourceKey: "new-album", title: "Record", albumArtistKey: "artist" }],
+      tracks: [{ sourceKey: "new-track", albumKey: "new-album", title: "Song", discNumber: 1, trackNumber: 1, durationSeconds: 180, playableRef: "new" }],
+    };
+    publishCatalogue(db, { providerId: "p", revision: "two", snapshot: after }, deps);
+    expect(db.prepare("SELECT identity_id FROM albums").get()).toEqual(old);
+    expect(createRepositories(db).isFavourite(old.identity_id)).toBe(true);
+    expect(db.prepare("SELECT identity_id FROM source_references WHERE source_key='new-album'").get()).toEqual(old);
     db.close();
   });
 

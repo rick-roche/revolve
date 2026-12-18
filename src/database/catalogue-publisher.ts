@@ -33,19 +33,67 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
   const tracksPerAlbum = new Map<string, number>();
   for (const track of snapshot.tracks) tracksPerAlbum.set(track.albumKey, (tracksPerAlbum.get(track.albumKey) ?? 0) + 1);
   db.transaction(() => {
+    const albumIdentityByKey = new Map<string, string>();
+    const newSignatures = new Map<string, string[]>();
+    const signatureForNew = (album: CatalogueSnapshot["albums"][number]): string | undefined => {
+      const artistName = album.albumArtistKey ? artistsByKey.get(album.albumArtistKey) : undefined;
+      const tracks = snapshot.tracks.filter(track => track.albumKey === album.sourceKey).slice().sort((a, b) => (a.sourceOrder ?? a.trackNumber ?? 0) - (b.sourceOrder ?? b.trackNumber ?? 0));
+      if (!artistName || tracks.length === 0 || tracks.some(track => track.discNumber == null || track.trackNumber == null || track.durationSeconds == null)) return undefined;
+      return JSON.stringify([artistName, album.title, tracks.map(track => [track.title, track.discNumber, track.trackNumber, track.durationSeconds])]);
+    };
+    for (const album of snapshot.albums) {
+      const signature = signatureForNew(album);
+      if (signature) newSignatures.set(signature, [...(newSignatures.get(signature) ?? []), album.sourceKey]);
+    }
+    const priorAlbums = db.prepare(`SELECT a.identity_id, a.title, aa.name AS artist_name, sr.source_key,
+      t.title AS track_title, t.disc_number, t.track_number, t.duration_seconds, t.source_order
+      FROM albums a JOIN identities i ON i.identity_id=a.identity_id
+      JOIN artists aa ON aa.identity_id=a.album_artist_id
+      JOIN source_references sr ON sr.identity_id=a.identity_id AND sr.provider_id=? AND sr.status IN ('active','missing')
+      JOIN tracks t ON t.album_id=a.identity_id
+      ORDER BY a.identity_id, t.source_order, t.disc_number, t.track_number`).all(providerId);
+    const oldByIdentity = new Map<string, { identity: string; artist: string; title: string; sourceKey: string; tracks: unknown[][] }>();
+    for (const row of priorAlbums) {
+      const id = String(row.identity_id);
+      const previous = oldByIdentity.get(id);
+      const details = [row.track_title, row.disc_number, row.track_number, row.duration_seconds];
+      if (!previous) oldByIdentity.set(id, { identity: id, artist: String(row.artist_name), title: String(row.title), sourceKey: String(row.source_key), tracks: [details] });
+      else previous.tracks.push(details);
+    }
+    const oldSignatures = new Map<string, { identity: string; artist: string; title: string; sourceKey: string; tracks: unknown[][] }[]>();
+    for (const old of oldByIdentity.values()) {
+      const signature = JSON.stringify([old.artist, old.title, old.tracks]);
+      const entries = oldSignatures.get(signature) ?? [];
+      entries.push(old);
+      oldSignatures.set(signature, entries);
+    }
+    const matchedOld = new Set<string>();
+    for (const [signature, keys] of newSignatures) {
+      const candidates = oldSignatures.get(signature) ?? [];
+      if (keys.length === 1 && candidates.length === 1) {
+        const key = keys[0];
+        const candidate = candidates[0];
+        const existing = key === undefined ? undefined : db.prepare("SELECT identity_id FROM source_references WHERE provider_id=? AND source_key=?").get(providerId, key);
+        if (key !== undefined && candidate && !existing && !matchedOld.has(candidate.identity)) {
+          albumIdentityByKey.set(key, candidate.identity);
+          matchedOld.add(candidate.identity);
+          db.prepare("INSERT INTO source_references (provider_id, source_key, identity_id, last_seen_revision, status) VALUES (?, ?, ?, ?, 'active')").run(providerId, key, candidate.identity, revision);
+        }
+      }
+    }
     const tables = ["staging_artists", "staging_genres", "staging_albums", "staging_tracks", "staging_album_genres"] as const;
     for (const table of tables) db.prepare(`DELETE FROM ${table} WHERE provider_id = ? AND revision = ?`).run(providerId, revision);
     db.prepare("INSERT INTO catalogue_revisions VALUES (?, ?, ?, ?, ?, ?, ?)").run(revision, providerId, deps.clock.now().toISOString(), snapshot.tracks.length, snapshot.albums.length, snapshot.artists.length, "staging");
-    const identity = (type: string, key: string, name: string): string => {
+    const identity = (type: string, key: string, name: string, forcedId?: string): string => {
       const prior = db.prepare("SELECT identity_id FROM source_references WHERE provider_id = ? AND source_key = ?").get(providerId, key);
-      const id = typeof prior?.identity_id === "string" ? prior.identity_id : deps.idGenerator();
+      const id = typeof prior?.identity_id === "string" ? prior.identity_id : forcedId ?? deps.idGenerator();
       db.prepare("INSERT OR IGNORE INTO identities (identity_id, entity_type, created_at, canonical_name) VALUES (?, ?, ?, ?)").run(id, type, deps.clock.now().toISOString(), name);
       db.prepare("INSERT INTO source_references (provider_id, source_key, identity_id, last_seen_revision, status) VALUES (?, ?, ?, ?, 'active') ON CONFLICT(provider_id, source_key) DO UPDATE SET last_seen_revision=excluded.last_seen_revision, status='active'").run(providerId, key, id, revision);
       return id;
     };
     const artists = new Map(snapshot.artists.map(x => [x.sourceKey, identity("artist", x.sourceKey, x.name)]));
     const genres = new Map(snapshot.genres.map(x => [x.sourceKey, identity("genre", x.sourceKey, x.name)]));
-    const albums = new Map(snapshot.albums.map(x => [x.sourceKey, identity("album", x.sourceKey, x.title)]));
+    const albums = new Map(snapshot.albums.map(x => [x.sourceKey, identity("album", x.sourceKey, x.title, albumIdentityByKey.get(x.sourceKey))]));
     const tracks = new Map(snapshot.tracks.map(x => [x.sourceKey, identity("track", x.sourceKey, x.title)]));
     db.prepare("DELETE FROM catalogue_fts").run();
     db.prepare("DELETE FROM track_artists").run();
