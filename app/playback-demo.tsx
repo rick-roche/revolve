@@ -1,11 +1,15 @@
+import { randomUUID } from "expo-crypto";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { playAlbumNow } from "../src/application/album-play";
 import { readPlaybackStatus, type PlaybackStatus } from "../src/application/playback-status";
 import type { Target } from "../src/contracts/providers";
 import { SimulatorProvider } from "../src/providers/simulator/simulator-provider";
+
+type PlayOutcome = Awaited<ReturnType<typeof playAlbumNow>>;
 
 export default function PlaybackDemoScreen() {
   const router = useRouter();
@@ -15,14 +19,30 @@ export default function PlaybackDemoScreen() {
   const [targets, setTargets] = useState<Target[]>([]);
   const [status, setStatus] = useState<PlaybackStatus | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [command, setCommand] = useState<PlayOutcome | { status: "pending"; message: string } | null>(null);
+  const commandController = useRef<AbortController | null>(null);
+  const [demoAlbum] = useState(() => {
+    const album = provider.catalogue.albums[0];
+    if (!album) throw new Error("Playback demo requires a synthetic album.");
+    return {
+      id: album.sourceKey, title: album.title, complete: true, orderVerified: true,
+      tracks: provider.catalogue.tracks.filter(track => track.albumKey === album.sourceKey).map(track => ({
+        trackId: track.sourceKey, disc: track.discNumber, position: track.trackNumber, title: track.title,
+      })),
+    };
+  });
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       setStatus(null);
       if (state === "active") setRefreshVersion((previous) => previous + 1);
+      else commandController.current?.abort();
       setForeground(state === "active");
     });
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      commandController.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -57,6 +77,40 @@ export default function PlaybackDemoScreen() {
 
   const confirmed = foreground && status?.kind === "confirmed" && status.target.id === roomId ? status : null;
   const roomName = targets.find(({ id }) => id === roomId)?.name;
+  const pending = command?.status === "pending";
+  const canPlay = confirmed !== null && confirmed.target.coordinatorId === roomId &&
+    confirmed.target.roomIds.length === 1 && !pending && command?.status !== "unknown";
+  const refresh = () => {
+    setStatus(null);
+    setRefreshVersion(previous => previous + 1);
+  };
+  const play = async (startTrackId?: string) => {
+    if (!confirmed || !canPlay || commandController.current) return;
+    const controller = new AbortController();
+    commandController.current = controller;
+    setCommand({ status: "pending", message: `Starting playback in ${confirmed.target.name}…` });
+    try {
+      const availability = await provider.resolvePlayable(demoAlbum.tracks.map(track => track.trackId))
+        .catch(() => undefined);
+      if (!availability?.ok) {
+        setCommand({ status: "failed", message: "Could not check album availability." });
+      } else if (controller.signal.aborted || AppState.currentState !== "active") {
+        setCommand({ status: "failed", message: "Playback was cancelled when the app left the foreground." });
+      } else {
+        const outcome = await playAlbumNow({
+          provider, album: demoAlbum, availability: availability.value, observed: confirmed,
+          targetId: confirmed.target.id, ...(startTrackId === undefined ? {} : { startTrackId }),
+          commandId: randomUUID(), signal: controller.signal,
+        });
+        setCommand(outcome);
+      }
+    } catch {
+      setCommand({ status: "unknown", message: "Could not confirm playback. Refresh playback before acting again." });
+    } finally {
+      commandController.current = null;
+      refresh();
+    }
+  };
   const message = status?.kind === "room-missing" ? "Selected room is missing. Choose another room."
     : status?.kind === "unavailable" ? "Playback state is unavailable. Try refreshing."
     : status?.kind === "choose-room" ? (targets.length ? "Select a room to see its playback state." : "No rooms are available.")
@@ -65,7 +119,8 @@ export default function PlaybackDemoScreen() {
   return (
     <SafeAreaView style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" style={styles.button} onPress={() => {
+        <Pressable accessibilityRole="button" disabled={pending} style={styles.button} onPress={() => {
+          if (commandController.current) return;
           if (router.canGoBack()) router.back();
           else router.replace("/");
         }}>
@@ -75,30 +130,48 @@ export default function PlaybackDemoScreen() {
         <Text style={styles.copy}>Simulator · No speaker connected</Text>
         <Text accessibilityRole="header" style={styles.label}>Rooms</Text>
         {targets.map(({ id, name }) => (
-          <Pressable key={id} accessibilityRole="radio" accessibilityState={{ checked: id === roomId }}
+          <Pressable key={id} accessibilityRole="radio" disabled={pending}
+            accessibilityState={{ checked: id === roomId, disabled: pending }}
             style={[styles.button, id === roomId && styles.selected]} onPress={() => {
-              if (id === roomId) return;
+              if (id === roomId || commandController.current) return;
+              setCommand(null);
               setStatus(null);
               setRoomId(id);
             }}>
             <Text style={styles.label}>{name}</Text>
           </Pressable>
         ))}
-        <Pressable accessibilityRole="button" style={styles.button} onPress={() => {
-          setStatus(null);
-          setRefreshVersion((previous) => previous + 1);
+        <Pressable accessibilityRole="button" disabled={pending} style={styles.button} onPress={() => {
+          if (commandController.current) return;
+          setCommand(null);
+          refresh();
         }}>
           <Text style={styles.label}>Refresh playback</Text>
         </Pressable>
+        <Text accessibilityRole="header" style={styles.label}>{demoAlbum.title}</Text>
+        <Text style={styles.copy}>{roomName ? `Replace the simulator queue in ${roomName}.` : "Select a room to play this demo album."}</Text>
+        <Pressable accessibilityRole="button" disabled={!canPlay} accessibilityState={{ disabled: !canPlay }}
+          style={[styles.button, !canPlay && styles.disabled]} onPress={() => void play()}>
+          <Text style={styles.label}>Play album</Text>
+        </Pressable>
+        <Text accessibilityRole="header" style={styles.label}>Play from here</Text>
+        {demoAlbum.tracks.map(track => (
+          <Pressable key={track.trackId} accessibilityRole="button" disabled={!canPlay} accessibilityState={{ disabled: !canPlay }}
+            accessibilityLabel={`Play from disc ${track.disc}, track ${track.position}: ${track.title}`}
+            style={[styles.button, !canPlay && styles.disabled]} onPress={() => void play(track.trackId)}>
+            <Text style={styles.label}>Disc {track.disc}, track {track.position} · {track.title}</Text>
+          </Pressable>
+        ))}
       </ScrollView>
       <View accessibilityLiveRegion="polite" style={styles.player}>
         <Text style={styles.label}>{roomName ?? "Playback"}</Text>
-        {confirmed ? (
+        {command && <Text style={styles.copy}>{command.message}</Text>}
+        {confirmed && !pending ? (
           <>
             <Text style={styles.copy}>{confirmed.state.title ?? "No track reported"} · {confirmed.state.status}</Text>
             <Text style={styles.copy}>Queue: {confirmed.queue.items.length} tracks</Text>
           </>
-        ) : <Text style={styles.copy}>{message}</Text>}
+        ) : !pending && <Text style={styles.copy}>{message}</Text>}
       </View>
     </SafeAreaView>
   );
@@ -109,6 +182,7 @@ const styles = StyleSheet.create({
   content: { padding: 22, gap: 12 },
   button: { minHeight: 48, justifyContent: "center", backgroundColor: "#eef0f5", borderRadius: 10, paddingHorizontal: 16 },
   selected: { backgroundColor: "#dce3f2" },
+  disabled: { opacity: 0.55 },
   heading: { color: "#202b45", fontSize: 28, fontWeight: "800" },
   label: { color: "#202b45", fontSize: 16, fontWeight: "600" },
   copy: { color: "#515a6d", fontSize: 16 },
