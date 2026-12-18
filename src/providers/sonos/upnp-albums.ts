@@ -54,6 +54,14 @@ function readEntryId(entry: Element, kind: "container" | "item"): string {
   return id;
 }
 
+function requiredClass(entry: Element): string {
+  const value = required(entry, "class");
+  if (!/^object\.container\.[A-Za-z0-9._-]+$/.test(value)) {
+    throw new Error("Sonos returned an unsupported catalogue classification.");
+  }
+  return value;
+}
+
 type Summary = { id: string; title: string; artist: string };
 type Queue = { uris: string[]; updateId: string };
 
@@ -149,21 +157,19 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       if (!id.startsWith("A:ALBUM/")) throw new Error("Sonos returned an unexpected album ID.");
       const title = required(albumElement, "title");
       const artist = field(albumElement, "albumArtist") || field(albumElement, "creator") || field(albumElement, "artist");
+      const artworkValue = field(albumElement, "albumArtURI");
+      const artwork = artworkValue && /^\/[^/\\\s][^\s]*$/.test(artworkValue) ? artworkValue : undefined;
       const tracksPage = await readAll(id, maxAlbumTracks);
-      const tracks = tracksPage.entries.map((entry, index) => {
+      const tracks = tracksPage.entries.map(entry => {
         const disc = field(entry, "originalDiscNumber");
         const position = field(entry, "originalTrackNumber");
         const uri = localTrackUri(entry);
-        const artwork = field(albumElement, "albumArtURI");
-        if (artwork && !/^\/[^/\\\s][^\s]*$/.test(artwork)) {
-          throw new Error("Sonos returned an unsafe artwork reference.");
-        }
         return {
           id: readEntryId(entry, "item"),
           title: required(entry, "title"),
           uri,
-          disc: disc ? readNumber(disc, "disc number") : 1,
-          position: position ? readNumber(position, "track number") : index + 1,
+          ...(disc ? { disc: readNumber(disc, "disc number") } : {}),
+          ...(position ? { position: readNumber(position, "track number") } : {}),
           ...(field(entry, "artist") ? { artist: field(entry, "artist") } : {}),
         };
       });
@@ -173,12 +179,35 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       snapshot.push({
         id, title,
         ...(artist ? { artist } : {}),
-        ...(field(albumElement, "albumArtURI") ? { artwork: field(albumElement, "albumArtURI") } : {}),
+        ...(artwork ? { artwork } : {}),
         tracks,
       });
     }
+    const genreRoots = (await readAll("A:GENRE", 100_000)).entries;
+    const genres = [];
+    const seenGenres = new Set<string>();
+    for (const genre of genreRoots) {
+      const genreId = readEntryId(genre, "container");
+      if (!genreId.startsWith("A:GENRE/") || seenGenres.has(genreId)) {
+        throw new Error("Sonos returned an invalid or duplicate genre container.");
+      }
+      seenGenres.add(genreId);
+      if (requiredClass(genre) !== "object.container.genre.musicGenre") {
+        throw new Error("Sonos returned an unexpected genre classification.");
+      }
+      const albumIds = new Set<string>();
+      for (const entry of (await readAll(genreId, 100_000)).entries) {
+        const albumId = readEntryId(entry, "container");
+        if (requiredClass(entry) !== "object.container.album.musicAlbum" ||
+            !albumId.startsWith("A:ALBUM/") || !snapshot.some(album => album.id === albumId)) {
+          throw new Error("Sonos returned an unresolved or misclassified genre album.");
+        }
+        albumIds.add(albumId);
+      }
+      genres.push({ id: genreId, name: required(genre, "title"), albumIds: [...albumIds] });
+    }
     checkCancelled();
-    return { albums: snapshot };
+    return { albums: snapshot, genres };
   }
 
   async function transportState() {

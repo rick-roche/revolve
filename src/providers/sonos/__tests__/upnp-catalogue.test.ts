@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { createSonosAlbums, personalSonosHost } from "../upnp-albums";
+
+const didl = (entries: string) => `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/">${entries}</DIDL-Lite>`;
+const container = (id: string, title: string, extra = "") => `<container id="${id}"><dc:title>${title}</dc:title>${extra}</container>`;
+const browseResponse = (result: string, returned: number, total = returned, updateId = 4) =>
+  `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:BrowseResponse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><Result>${result.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</Result><NumberReturned>${returned}</NumberReturned><TotalMatches>${total}</TotalMatches><UpdateID>${updateId}</UpdateID></u:BrowseResponse></s:Body></s:Envelope>`;
+const topology = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetZoneGroupStateResponse xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"><ZoneGroupState>&lt;ZoneGroups&gt;&lt;ZoneGroup Coordinator="RINCON_0123456789AB01400"&gt;&lt;ZoneGroupMember UUID="RINCON_0123456789AB01400" Location="http://${personalSonosHost}:1400/xml/device_description.xml"/&gt;&lt;/ZoneGroup&gt;&lt;/ZoneGroups&gt;</ZoneGroupState></u:GetZoneGroupStateResponse></s:Body></s:Envelope>`;
+
+function fixtureFetch(overrides: Record<string, string> = {}) {
+  return async (_url: string, init: { body: string }) => {
+    const body = init.body;
+    if (body.includes("<u:GetZoneGroupState")) return { ok: true, status: 200, text: async () => topology };
+    const match = body.match(/<ObjectID>(.*?)<\/ObjectID>.*?<StartingIndex>(\d+)<\/StartingIndex>/s);
+    if (!match) throw new Error("Unexpected synthetic request");
+    const id = match[1]!;
+    const response = overrides[`${id}:${match[2]}`];
+    if (!response) throw new Error(`Missing synthetic response for ${id}`);
+    return { ok: true, status: 200, text: async () => response };
+  };
+}
+
+describe("complete Sonos catalogue acquisition", () => {
+  it("preserves album and track order and maps artist and genre membership", async () => {
+    const albums = didl(
+      container("A:ALBUM/a", "Album A", "<r:albumArtist>Artist A</r:albumArtist><upnp:albumArtURI>http://unsafe.invalid/a</upnp:albumArtURI>") +
+      container("A:ALBUM/b", "Album B", "<r:albumArtist>Artist B</r:albumArtist>"),
+    );
+    const genres = didl(container("A:GENRE/g", "Jazz", "<upnp:class>object.container.genre.musicGenre</upnp:class>"));
+    const track = (id: string, title: string, uri: string) =>
+      `<item id="${id}"><dc:title>${title}</dc:title><upnp:artist>Track Artist</upnp:artist><res>${uri}</res></item>`;
+    const data: Record<string, string> = {
+      "A:ALBUM:0": browseResponse(albums, 2),
+      "A:ALBUM/a:0": browseResponse(didl(track("a1", "Two", "x-file-cifs://nas/music/2") + track("a2", "One", "x-file-cifs://nas/music/1")), 2),
+      "A:ALBUM/b:0": browseResponse(didl(track("b1", "B", "x-file-cifs://nas/music/b")), 1),
+      "A:GENRE:0": browseResponse(genres, 1),
+      "A:GENRE/g:0": browseResponse(didl(container("A:ALBUM/b", "Album B", "<upnp:class>object.container.album.musicAlbum</upnp:class>")), 1),
+    };
+    const result = await createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue();
+    expect(result.albums.map(album => album.id)).toEqual(["A:ALBUM/a", "A:ALBUM/b"]);
+    expect(result.albums[0]?.artist).toBe("Artist A");
+    expect(result.albums[0]?.tracks.map(track => track.title)).toEqual(["Two", "One"]);
+    expect(result.albums[0]?.tracks[0]).toMatchObject({ artist: "Track Artist", uri: "x-file-cifs://nas/music/2" });
+    expect(result.albums[0]?.tracks[0]).not.toHaveProperty("disc");
+    expect(result.albums[0]?.tracks[0]).not.toHaveProperty("position");
+    expect(result.genres).toEqual([{ id: "A:GENRE/g", name: "Jazz", albumIds: ["A:ALBUM/b"] }]);
+    expect(result.albums[0]).not.toHaveProperty("artwork");
+    expect(result.albums[1]).not.toHaveProperty("artwork");
+  });
+
+  it("rejects a genre link that cannot resolve to a known album", async () => {
+    const data = {
+      "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1),
+      "A:ALBUM/a:0": browseResponse(didl('<item id="a1"><dc:title>Track</dc:title><res>x-file-cifs://nas/music/a</res></item>'), 1),
+      "A:GENRE:0": browseResponse(didl(container("A:GENRE/g", "Jazz", "<upnp:class>object.container.genre.musicGenre</upnp:class>")), 1),
+      "A:GENRE/g:0": browseResponse(didl(container("A:ALBUM/missing", "Missing", "<upnp:class>object.container.album.musicAlbum</upnp:class>")), 1),
+    };
+    await expect(createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue()).rejects.toThrow(/album/i);
+  });
+
+  it("rejects catalogue pages whose UpdateID changes", async () => {
+    const pages = {
+      "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1, 2, 4),
+      "A:ALBUM:1": browseResponse(didl(container("A:ALBUM/b", "Album B")), 1, 2, 5),
+    };
+    await expect(createSonosAlbums(personalSonosHost, fixtureFetch(pages)).getCompleteCatalogue()).rejects.toThrow(/changed/i);
+  });
+
+  it("rejects an interrupted catalogue read", async () => {
+    const data = {
+      "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1),
+      "A:ALBUM/a:0": browseResponse(didl('<item id="a1"><dc:title>Track</dc:title><res>x-file-cifs://nas/music/a</res></item>'), 1),
+      "A:GENRE:0": browseResponse(didl(container("A:GENRE/g", "Jazz", "<upnp:class>object.container.genre.musicGenre</upnp:class>")), 1),
+    };
+    await expect(createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue()).rejects.toThrow(/missing synthetic response/i);
+  });
+});
