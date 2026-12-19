@@ -10,6 +10,7 @@ export function createPersonalRestore(deps: {
   shareSafetyCopy(copy: SafetyCopy): Promise<void>;
   confirmSaved(copy: SafetyCopy, state: PersonalState): Promise<boolean>;
   restore(state: PersonalState): void;
+  onStatus(message: string): void;
   onError(message: string): void;
 }) {
   let busy = false;
@@ -23,7 +24,11 @@ export function createPersonalRestore(deps: {
       const active = () => generation === current;
       try {
         const selected = await deps.pick();
-        if (!active() || selected.canceled) return;
+        if (!active()) return;
+        if (selected.canceled) {
+          deps.onStatus("Restore canceled. No data was changed.");
+          return;
+        }
         if (!selected.uri) throw new Error("No backup file was selected.");
         if (selected.size !== undefined && selected.size > 10_000_000) {
           throw new Error("The selected backup exceeds the 10 MB limit.");
@@ -34,8 +39,14 @@ export function createPersonalRestore(deps: {
         if (!active()) return;
         await deps.shareSafetyCopy(copy);
         if (!active()) return;
-        if (!await deps.confirmSaved(copy, state) || !active()) return;
+        const confirmed = await deps.confirmSaved(copy, state);
+        if (!active()) return;
+        if (!confirmed) {
+          deps.onStatus("Restore canceled. No data was changed.");
+          return;
+        }
         deps.restore(state);
+        deps.onStatus("Restore complete. Your local personal data was replaced.");
       } catch (error) {
         if (active()) deps.onError(error instanceof Error ? `Restore failed: ${error.message}` : "Restore failed.");
       } finally {

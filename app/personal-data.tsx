@@ -60,6 +60,7 @@ export default function PersonalData() {
       );
     }),
     restore: state => library.restorePersonalState(state),
+    onStatus: message => setStatus(message),
     onError: message => setStatus(message),
   }) : undefined, [library]);
   useEffect(() => () => restoreFlow?.cancel(), [restoreFlow]);

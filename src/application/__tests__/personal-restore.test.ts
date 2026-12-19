@@ -10,6 +10,7 @@ const state: PersonalState = {
 function harness(overrides: Partial<Parameters<typeof createPersonalRestore>[0]> = {}) {
   const restored: unknown[] = [];
   const messages: string[] = [];
+  const statuses: string[] = [];
   const flow = createPersonalRestore({
     pick: async () => ({ canceled: false, uri: "synthetic://backup", size: 12 }),
     parse: async () => state,
@@ -17,17 +18,33 @@ function harness(overrides: Partial<Parameters<typeof createPersonalRestore>[0]>
     shareSafetyCopy: async () => undefined,
     confirmSaved: async () => true,
     restore: value => { restored.push(value); },
+    onStatus: message => { statuses.push(message); },
     onError: message => { messages.push(message); },
     ...overrides,
   });
-  return { flow, restored, messages };
+  return { flow, restored, messages, statuses };
 }
 
 describe("personal restore confirmation", () => {
   it("does not restore when share resolves but the owner does not confirm saving", async () => {
-    const { flow, restored } = harness({ confirmSaved: async () => false });
+    const { flow, restored, statuses } = harness({ confirmSaved: async () => false });
     await flow.run();
     expect(restored).toEqual([]);
+    expect(statuses).toEqual(["Restore canceled. No data was changed."]);
+  });
+
+  it("reports completion after a successful restore", async () => {
+    const { flow, restored, statuses } = harness();
+    await flow.run();
+    expect(restored).toEqual([state]);
+    expect(statuses).toEqual(["Restore complete. Your local personal data was replaced."]);
+  });
+
+  it("reports picker cancellation without implying a backup was saved", async () => {
+    const { flow, restored, statuses } = harness({ pick: async () => ({ canceled: true }) });
+    await flow.run();
+    expect(restored).toEqual([]);
+    expect(statuses).toEqual(["Restore canceled. No data was changed."]);
   });
 
   it("requires a successful safety-copy share before asking for final confirmation", async () => {
