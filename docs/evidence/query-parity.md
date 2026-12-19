@@ -8,6 +8,6 @@ Requirement: P07 (T15, T16, T17). All inputs are synthetic.
 
 Seeded SQL rank multiplies the FNV-1a hash of the full stable ID's UTF-16 code units by a seed-derived positive integer and reduces modulo 4,294,967,291. Stable ID breaks ties.
 
-Desktop SQLite benchmark (macOS arm64, Node 26.12.0): at 65,000 tracks, release-year range plus addition-date sort, count and a page of 50 took **73.6 ms p95** over 20 warm samples. Reproduce with `REVOLVE_BENCHMARK=1 pnpm test src/database/__tests__/query-executor.test.ts`. Physical iPhone performance was not measured.
+Run `pnpm benchmark:query` to reproduce the deterministic 65,000-track release-year-range plus addition-date-sort query, returning a page of 50. It performs one warmup followed by 30 measured samples and reports p95. This command is a desktop Node/SQLite benchmark only, not a physical-device pass. It invokes the existing query-executor test and does not change ordinary `pnpm test` behavior. Treat any machine result as transient unless recorded with complete environment metadata.
 
 Verification: `pnpm verify` passed lint, typecheck, 146 tests, and dedicated reruns of 13 contract and 45 database tests. `pnpm exec expo export --platform ios` bundled the current app successfully.

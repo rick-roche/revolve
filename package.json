@@ -12,6 +12,7 @@
     "test:components": "jest --config jest.config.js",
     "test:contracts": "vitest run src/contracts",
     "test:db": "vitest run src/database",
+    "benchmark:query": "node scripts/benchmark-query.mjs",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:contracts && pnpm test:db && pnpm test:components",
     "android": "expo run:android",
     "ios": "expo run:ios"

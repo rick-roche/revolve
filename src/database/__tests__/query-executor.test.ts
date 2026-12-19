@@ -427,12 +427,12 @@ describe("SQLite music query executor", () => {
       };
       measure();
       if (process.env.REVOLVE_BENCHMARK === "1") {
-        const samples = Array.from({ length: 20 }, measure).sort((a, b) => a - b);
+        const samples = Array.from({ length: 30 }, measure).sort((a, b) => a - b);
         const p95 = samples[Math.ceil(samples.length * 0.95) - 1]!;
-        console.info(`65,000-track release-year range + addition-date sort, page of 50: p95 ${p95.toFixed(1)} ms (n=${samples.length})`);
+        console.info(`Desktop Node/SQLite (not physical-device validation), 65,000-track release-year range + addition-date sort, page of 50: p95 ${p95.toFixed(1)} ms (n=${samples.length})`);
       }
     } finally {
       db.close();
     }
-  }, 30_000);
+  }, process.env.REVOLVE_BENCHMARK === "1" ? 180_000 : 30_000);
 });
