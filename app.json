@@ -7,7 +7,8 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
-      "./plugins/withIosSceneLifecycle"
+      "./plugins/withIosSceneLifecycle",
+      "./plugins/withIosFmtCompatibility"
     ],
     "ios": {
       "bundleIdentifier": "com.rickroche.revolve",

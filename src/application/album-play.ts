@@ -10,11 +10,11 @@ const locks = new WeakMap<SimulatorProvider, Set<string>>();
 const failure = (message: string): Outcome => ({ status: "failed", message });
 const unknown = (message: string): Outcome => ({ status: "unknown", message });
 const executeResult = ResultSchema(z.object({ accepted: z.boolean() }));
-const isSoloRoom = (target: Target, roomId: string) =>
-  target.id === roomId && target.coordinatorId === roomId &&
-  target.roomIds.length === 1 && target.roomIds[0] === roomId;
+const hasValidGroup = (target: Target, roomId: string) =>
+  target.id === roomId && target.roomIds.includes(roomId) &&
+  target.roomIds.includes(target.coordinatorId);
 
-/** Replaces an album only after verifying the caller's confirmed solo-room observation. */
+/** Replaces an album only after verifying the caller's confirmed room observation. */
 export async function playAlbumNow(input: {
   provider: SimulatorProvider;
   album: OrderedAlbumForPlay;
@@ -26,20 +26,26 @@ export async function playAlbumNow(input: {
   commandId: string;
 }): Promise<Outcome> {
   const { provider, targetId, observed } = input;
-  if (!isSoloRoom(observed.target, targetId) || observed.state.targetId !== targetId || observed.queue.targetId !== targetId) {
-    return failure("A confirmed observation of the selected solo room is required.");
+  if (!hasValidGroup(observed.target, targetId) ||
+    observed.state.targetId !== observed.target.coordinatorId ||
+    observed.queue.targetId !== observed.target.coordinatorId) {
+    return failure("A confirmed observation of the selected room is required.");
   }
   const roomLocks = locks.get(provider) ?? new Set<string>();
   locks.set(provider, roomLocks);
-  if (roomLocks.has(targetId)) return failure("A command is already running for this room.");
-  roomLocks.add(targetId);
+  const coordinatorId = observed.target.coordinatorId;
+  if (roomLocks.has(coordinatorId)) return failure("A command is already running for this room.");
+  roomLocks.add(coordinatorId);
   const read = () => readPlaybackStatus(provider, targetId).catch(() => undefined);
   try {
     const plan = preflightAlbumPlay(input.album, input.availability, input.startTrackId);
     if (!plan.ok) return failure(plan.reason);
     const fresh = await read();
     if (fresh?.kind !== "confirmed") return failure("Could not verify room playback before replacing the queue.");
-    if (!isSoloRoom(fresh.target, targetId) ||
+    if (!hasValidGroup(fresh.target, targetId) ||
+      fresh.target.coordinatorId !== coordinatorId ||
+      fresh.target.roomIds.length !== observed.target.roomIds.length ||
+      fresh.target.roomIds.some(id => !observed.target.roomIds.includes(id)) ||
       fresh.queue.revision !== observed.queue.revision) return failure("Playback or room topology changed since it was observed.");
     const { source, status, trackId } = fresh.state;
     const idle = source === "unknown" && status === "stopped" && fresh.queue.items.length === 0;
@@ -48,8 +54,8 @@ export async function playAlbumNow(input: {
     }
     if (fresh.queue.items.some(item => item.trackId === undefined)) return failure("An unknown queue cannot be replaced in this slice.");
     const command = PlaybackCommandSchema.safeParse({
-      type: "replaceQueueAndPlay", commandId: input.commandId, targetId,
-      expectedCoordinatorId: targetId, expectedRoomIds: [targetId], expectedPlayback: { source, status, trackId },
+      type: "replaceQueueAndPlay", commandId: input.commandId, targetId: coordinatorId,
+      expectedCoordinatorId: coordinatorId, expectedRoomIds: fresh.target.roomIds, expectedPlayback: { source, status, trackId },
       expectedQueueRevision: fresh.queue.revision, items: plan.items,
     });
     if (!command.success) return failure("Invalid playback command.");
@@ -64,7 +70,8 @@ export async function playAlbumNow(input: {
 
     const reconciled = await read();
     if (!response.success || !response.data.ok || !response.data.value.accepted ||
-      reconciled?.kind !== "confirmed" || !isSoloRoom(reconciled.target, targetId)) {
+      reconciled?.kind !== "confirmed" || !hasValidGroup(reconciled.target, targetId) ||
+      reconciled.target.coordinatorId !== coordinatorId) {
       return unknown("Could not confirm the command outcome. Refresh playback before acting again.");
     }
     const { queue, state } = reconciled;
@@ -76,6 +83,6 @@ export async function playAlbumNow(input: {
     }
     return { status: "confirmed", message: "Album is playing in the selected room." };
   } finally {
-    roomLocks.delete(targetId);
+    roomLocks.delete(coordinatorId);
   }
 }

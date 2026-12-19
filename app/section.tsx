@@ -57,7 +57,7 @@ export default function SectionScreen() {
     <View style={styles.content}>
       <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.button}><Text style={styles.buttonText}>Back</Text></Pressable>
       <Text accessibilityRole="header" style={styles.heading}>{page?.title ?? "Section"}</Text>
-      {railId && ["random-albums", "random-artists"].includes(railId) && <Pressable accessibilityRole="button" onPress={refresh} style={styles.button}><Text style={styles.buttonText}>Refresh</Text></Pressable>}
+      {railId && ["rediscover", "random-albums", "random-artists"].includes(railId) && <Pressable accessibilityRole="button" onPress={refresh} style={styles.button}><Text style={styles.buttonText}>Refresh</Text></Pressable>}
       {page && <Text style={styles.copy}>{page.totalMatches} matches</Text>}
       {loading && <ActivityIndicator accessibilityLabel="Loading section" />}
       {error && <><Text accessibilityRole="alert" style={styles.copy}>This section changed or could not be loaded.</Text><Pressable accessibilityRole="button" onPress={loadFirst} style={styles.button}><Text style={styles.buttonText}>Reload section</Text></Pressable></>}

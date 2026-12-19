@@ -43,6 +43,31 @@ describe("playAlbumNow", () => {
     expect(queue.ok && queue.value.items.map(item => item.trackId)).toEqual(["sim-track-1", "sim-track-2"]);
   });
 
+  it("plays an album on the coordinator for a selected grouped room", async () => {
+    const provider = make();
+    await provider.execute({
+      type: "setGroup",
+      commandId: "group",
+      targetId: "sim-room-0",
+      expectedCoordinatorId: "sim-room-0",
+      roomIds: ["sim-room-1"],
+    });
+    const snapshot = await observed(provider, "sim-room-1");
+
+    const result = await playAlbumNow({
+      provider,
+      album,
+      availability: await availability(provider),
+      targetId: "sim-room-1",
+      observed: snapshot,
+      commandId: `cmd-${++commandSequence}`,
+    });
+
+    expect(result.status).toBe("confirmed");
+    const queue = await provider.getQueue("sim-room-0");
+    expect(queue.ok && queue.value.items.map(item => item.trackId)).toEqual(album.tracks.map(track => track.trackId));
+  });
+
   it("rejects a stale caller-observed queue revision without sending", async () => {
     const provider = make();
     const snapshot = await observed(provider);
