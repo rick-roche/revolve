@@ -12,6 +12,8 @@ import { executeMusicQuery } from "../database/query-executor";
 import { hashQueryIdentity } from "../domain/query/ranking";
 import { getListeningWindowStats, rebuildListeningStats, recordObservedPlay } from "../database/listening-stats";
 import { getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride } from "../database/enrichment";
+import { importHistoryBatches } from "../database/history-import";
+import { parsePortableHistoryCsv, parsePortableHistoryJson } from "../providers/lastfm/lastfm-client";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies) {
@@ -46,6 +48,21 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
     getReleaseDateCoverage: () => getReleaseDateCoverage(db),
     rebuildListeningStats: () => rebuildListeningStats(db),
     getListeningWindowStats: (identityId: string) => getListeningWindowStats(db, identityId, deps.clock.now()),
+    async importPortableHistory(format: "json" | "csv", text: string) {
+      const entries = format === "json" ? parsePortableHistoryJson(text) : parsePortableHistoryCsv(text);
+      const batchId = deps.idGenerator();
+      const records = entries.map((entry, index) => ({
+        sourceEventKey: `portable:${batchId}:${index}`,
+        artist: entry.artist, album: entry.album ?? null, track: entry.track, mbid: null,
+        startedAt: new Date(entry.playedAt).toISOString(),
+      }));
+      await importHistoryBatches(db, "portable", async () => ({ records, nextCheckpoint: null, hasMore: false }), deps);
+      const counts = db.prepare(`SELECT SUM(CASE WHEN e.status='matched' THEN 1 ELSE 0 END) AS matched,
+        SUM(CASE WHEN e.status!='matched' THEN 1 ELSE 0 END) AS unmatched
+        FROM listening_observations o JOIN event_observations eo ON eo.observation_id=o.id
+        JOIN listening_events e ON e.id=eo.event_id WHERE o.source='file_import' AND o.source_event_key LIKE ?`).get(`portable:${batchId}:%`);
+      return { imported: records.length, matched: Number(counts?.matched ?? 0), unmatched: Number(counts?.unmatched ?? 0) };
+    },
     queries,
     getRevision,
     listPlaylists: playlists.list,

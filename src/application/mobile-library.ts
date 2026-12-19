@@ -26,6 +26,7 @@ export function openMobileLibrary(mode: LibraryMode) {
       getReleaseDateCoverage: library.getReleaseDateCoverage,
       rebuildListeningStats: library.rebuildListeningStats,
       getListeningWindowStats: library.getListeningWindowStats,
+      importPortableHistory: library.importPortableHistory,
       listPlaylists: library.listPlaylists,
       getPlaylist: library.getPlaylist,
       saveStaticPlaylist: library.saveStaticPlaylist,
