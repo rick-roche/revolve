@@ -21,8 +21,7 @@ function retryAfterWait(value: string | null, now: number): number | null {
   if (value === null) return null;
   const trimmed = value.trim();
   if (/^\d+$/.test(trimmed)) {
-    const wait = Number(trimmed) * 1000;
-    return Number.isFinite(wait) ? wait : null;
+    return Number(trimmed) * 1000;
   }
   const date = Date.parse(trimmed);
   return Number.isFinite(date) ? Math.max(0, date - now) : null;

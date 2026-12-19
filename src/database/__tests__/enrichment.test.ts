@@ -108,6 +108,22 @@ it("does not retry before an HTTP-date Retry-After beyond the bounded wait", asy
   expect(requests).toBe(1);
 });
 
+it("does not retry when delta-seconds Retry-After overflows the bounded wait", async () => {
+  let requests = 0;
+  const client = createMusicBrainzClient({
+    userAgent: "test",
+    clock: { now: () => 0 },
+    sleep: async () => {},
+    fetchFn: async () => {
+      requests++;
+      return new Response("", { status: 503, headers: { "Retry-After": "9".repeat(400) } });
+    },
+  });
+
+  await expect(client.lookupAlbum({ artist: "A", album: "overflow retry" })).rejects.toThrow(/Retry-After/);
+  expect(requests).toBe(1);
+});
+
 it("rejects an aborted caller after its queue predecessor releases without taking a slot", async () => {
   let now = 0; let sleeps = 0; const requestTimes: number[] = [];
   let beginSleep!: () => void; let releaseSleep!: () => void;
