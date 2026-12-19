@@ -61,7 +61,7 @@ export class SimulatorProvider implements MusicLibraryProvider, PlaybackProvider
   }
   private failure<T>(): Result<T> | null {
     if (this.faults.delete("permission")) return err("PERMISSION_DENIED", "Simulator permission denied");
-    if (!this.online || this.faults.delete("timeout") || this.faults.delete("unavailable")) return err("SONOS_UNAVAILABLE", "Simulator unavailable");
+    if (!this.online || this.faults.delete("unavailable")) return err("SONOS_UNAVAILABLE", "Simulator unavailable");
     return null;
   }
   async getCapabilities(targetId?: string) {
@@ -95,6 +95,7 @@ export class SimulatorProvider implements MusicLibraryProvider, PlaybackProvider
   async getState(targetId: string) { const failure = this.failure<PlaybackState>(); return failure ?? (this.states.has(targetId) ? ok(this.states.get(targetId)!) : err("ROOM_NOT_FOUND", "Unknown target")); }
   async getQueue(targetId: string) { const failure = this.failure<QueueSnapshot>(); return failure ?? (this.queues.has(targetId) ? ok(this.queues.get(targetId)!) : err("ROOM_NOT_FOUND", "Unknown target")); }
   async execute(command: PlaybackCommand): Promise<Result<{ accepted: boolean }>> {
+    if (this.faults.delete("timeout")) return err("SONOS_UNAVAILABLE", "Simulator command timed out");
     const failure = this.failure<{ accepted: boolean }>();
     if (failure) return failure;
     const target = this.targets.find(t => t.id === command.targetId);
@@ -133,7 +134,9 @@ export class SimulatorProvider implements MusicLibraryProvider, PlaybackProvider
     const bump = (items = old.items, currentOccurrenceId = old.currentOccurrenceId) => this.queues.set(target.id, { targetId: target.id, revision: String(Number(old.revision) + 1), items, ...(currentOccurrenceId ? { currentOccurrenceId } : {}), observedAt: new Date().toISOString() });
     if (command.type === "replaceQueueAndPlay" || command.type === "appendQueue" || command.type === "playNext") {
       const added = command.items.map(item => ({ occurrenceId: `sim-occurrence-${++this.occurrence}`, trackId: item.trackId, title: this.catalogue.tracks.find(t => t.sourceKey === item.trackId)?.title ?? item.trackId }));
-      const items = command.type === "replaceQueueAndPlay" ? added : command.type === "playNext" ? [...old.items.slice(0, 1), ...added, ...old.items.slice(1)] : [...old.items, ...added];
+      const currentIndex = old.items.findIndex(item => item.occurrenceId === old.currentOccurrenceId);
+      const insertionIndex = old.currentOccurrenceId === undefined ? 0 : currentIndex < 0 ? old.items.length : currentIndex + 1;
+      const items = command.type === "replaceQueueAndPlay" ? added : command.type === "playNext" ? [...old.items.slice(0, insertionIndex), ...added, ...old.items.slice(insertionIndex)] : [...old.items, ...added];
       bump(items, command.type === "replaceQueueAndPlay" ? added[0]?.occurrenceId : old.currentOccurrenceId);
       if (command.type === "replaceQueueAndPlay") this.states.set(target.id, { ...this.states.get(target.id)!, status: "playing", source: "local", trackId: added[0]?.trackId, title: added[0]?.title, positionSeconds: 0, durationSeconds: this.catalogue.tracks.find(track => track.sourceKey === added[0]?.trackId)?.durationSeconds });
     } else if (command.type === "clearQueue") bump([]);
