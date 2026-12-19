@@ -25,9 +25,13 @@ const service = "urn:schemas-upnp-org:service:ZoneGroupTopology:1";
 
 export function parseZoneGroupState(xml: string): SonosTopology {
   const root = xmlRoot(xml);
+  const zoneGroupsContainer =
+    root.localName === "ZoneGroups"
+      ? root
+      : children(root).find(element => element.localName === "ZoneGroups") ?? root;
   const groups: SonosGroup[] = [];
   const visibleRooms: SonosMember[] = [];
-  for (const zoneGroup of children(root).filter(element => element.localName === "ZoneGroup")) {
+  for (const zoneGroup of children(zoneGroupsContainer).filter(element => element.localName === "ZoneGroup")) {
     const coordinatorUuid = zoneGroup.getAttribute("Coordinator") ?? "";
     const groupId = zoneGroup.getAttribute("ID") ?? "";
     const members: SonosMember[] = [];

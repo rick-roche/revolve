@@ -47,6 +47,13 @@ describe("Sonos ZoneGroupTopology", () => {
     );
   });
 
+  it("parses real Sonos ZoneGroupState wrapper around ZoneGroups", () => {
+    const wrapped = `<ZoneGroupState>${state}<VanishedDevices/></ZoneGroupState>`;
+    const topology = parseZoneGroupState(wrapped);
+    expect(topology.groups.map(group => group.coordinatorName)).toEqual(["Kitchen", "Living Room"]);
+    expect(topology.visibleRooms.map(room => room.name)).toEqual(["Bedroom", "Kitchen", "Living Room"]);
+  });
+
   it("throws when the selected host is absent", () => {
     expect(() => resolveCoordinatorForHost(parseZoneGroupState(state), "192.168.1.99")).toThrow(
       "Selected Sonos room is not present in the current household topology.",
