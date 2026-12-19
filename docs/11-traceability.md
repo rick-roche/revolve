@@ -15,10 +15,10 @@ Implementation and automated-test status are not hardware acceptance. Real-syste
 | P09 playback modes | 05,07 | M0.4,M3.2,M5.2,M7.1 | T20 seeded permutation, T21 complete albums/caps, T22 play next/append, T23 empty selection no command; gated |
 | P10 controls/rooms | 07,02 | M3.1,3,M7.1–2 | T24 actual state, T25 target/group/volume, T26 queue edit; gated |
 | P11 coexistence | 07,00 | M0.4,M3.1–2,M7.2 | T27 external edits, T28 lock/quit, T29 timeout/unknown/partial, T30 no target switch; gated |
-| P12 history | 06 | M6.1–2 | T31 repeated import, T32 dedup/ambiguous, T33 observed play and group attribution |
-| P13 release dates | 05,06 | M0.3,M6.3 | T34 precision/edition, T35 rate-limit/failure, T36 known date sort |
+| P12 history | 06 | M6.1–2 | T31 repeated import (local tests: `src/database/__tests__/cached-library.test.ts`, `src/database/__tests__/history-import.test.ts`; live/native subcriteria not run), T32 dedup/ambiguous, T33 observed play and group attribution |
+| P13 release dates | 05,06 | M0.3,M6.3 | T34 precision/edition, T35 rate-limit/retry client tests (`src/database/__tests__/enrichment.test.ts`; synthetic responses only, live/UI subcriteria not run), T36 known date sort |
 | P14 identity/sync | 06 | M1.3,M2.2–3,M8.1 | T37 staged rollback, T38 move/rename/tombstone, T39 rebuild preserves data |
-| P15 backup/security | 06,09,10 | M8.1–2,M9.1 | T40 export/restore/migrate, T41 credential/redaction/security, T42 reset/recovery |
+| P15 backup/security | 06,09,10 | M8.1–2,M9.1 | T40 archive and restore-flow tests (`src/database/__tests__/portable-backup.test.ts`, `src/application/__tests__/personal-restore.test.ts`; native restore/upgrade not run), T41 credential/redaction/security, T42 reset/recovery |
 | P16 design/accessibility | 02,03,09 | M1.2,M8.3,M9.2 | T43 visual screenshots, T44 accessibility, T45 65k performance, T46 Android device |
 | P17 settings/health | 02,06 | M8.2 | T47 status/sync/retry/coverage, T48 diagnostics redaction |
 

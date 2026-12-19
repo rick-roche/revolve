@@ -14,4 +14,8 @@ The screen presents local release-date coverage, an opt-in MusicBrainz control, 
 
 ## Verification and remaining evidence
 
-Run `NO_COLOR=1 pnpm verify && git diff --check` and `pnpm exec expo export --platform ios --output-dir /private/var/folders/c5/j425fjqd65957k6kprvdd8xc0000gn/T/opencode/revolve-m63-export` for implementation verification. Live personal Last.fm and MusicBrainz runs remain open, as does physical hardware verification. Simulator/local-cache evidence is not hardware evidence.
+Portable history repeated-import behavior is covered by `src/database/__tests__/cached-library.test.ts` (application-level repeat import) and `src/database/__tests__/history-import.test.ts` (SQLite-backed resume after a failed page and idempotent event reimport). These are deterministic local tests, not a live Last.fm account run. Live personal Last.fm import and credential/foreground acceptance: **NOT RUN**.
+
+MusicBrainz pacing and retry behavior is covered by `src/database/__tests__/enrichment.test.ts` (consecutive and concurrent request spacing, 429/Retry-After handling, bounded retries and abort behavior using synthetic responses and a controlled clock). This establishes client behavior under test, not service acceptance, live provider availability, or foreground UI acceptance. Live MusicBrainz run: **NOT RUN**.
+
+Integrated verification at `a36bf26`: `env -u REVOLVE_BENCHMARK pnpm verify` passed (251 main, 13 contract, 85 database, 4 component tests). This aggregate result is not proof that every traceability subcriterion is complete. In particular T31 repeated-import coverage does not establish personal Last.fm credentials/live import or all import formats at the native UI seam; T35 pacing/retry tests do not establish live provider acceptance or all failure/UI cases. Physical hardware verification remains open; simulator/local-cache evidence is not hardware evidence.
