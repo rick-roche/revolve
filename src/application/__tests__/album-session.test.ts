@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { createAlbumSession, createDemoAlbumSession } from "../album-session";
 
 describe("createAlbumSession", () => {
-  it("only accepts the exact authorized host", () => {
-    expect(() => createAlbumSession("192.168.2.193", offline().fetchFn)).toThrow(/192\.168\.1\.193/);
-    expect(() => createAlbumSession("192.168.1.193", offline().fetchFn)).not.toThrow();
+  it("accepts any valid IPv4 speaker host and rejects invalid addresses", () => {
+    expect(() => createAlbumSession("192.168.2.193", offline().fetchFn)).not.toThrow();
+    expect(() => createAlbumSession("999.168.2.193", offline().fetchFn)).toThrow(/valid IPv4/);
   });
 
   it("browses album details in speaker order and decodes escaped XML fields", async () => {
@@ -27,13 +27,13 @@ describe("createAlbumSession", () => {
     });
   });
 
-  it("rechecks topology on each operation and does not browse a newly grouped room", async () => {
+  it("allows reading state when the room becomes grouped", async () => {
     const speaker = offline();
     const session = createAlbumSession("192.168.1.193", speaker.fetchFn);
     await session.listAlbums(null);
     speaker.grouped = true;
-    await expect(session.getState()).rejects.toThrow(/solo coordinator/);
-    expect(speaker.actions).toEqual(["GetZoneGroupState", "Browse", "GetZoneGroupState"]);
+    await expect(session.getState()).resolves.toMatchObject({ status: "stopped" });
+    expect(speaker.actions).toEqual(["Browse", "GetZoneGroupState", "GetTransportInfo", "GetTransportSettings", "Browse", "GetPositionInfo"]);
   });
 
   it("resumes, pauses, and stops the existing queue without changing it or its mode", async () => {

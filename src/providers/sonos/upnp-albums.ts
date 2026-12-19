@@ -1,5 +1,7 @@
 import { XMLSerializer, type Element } from "@xmldom/xmldom";
 import { children, field, postSonosSoap, readSoapResponse, type SonosFetch, xmlRoot } from "./upnp-soap";
+import { fetchSonosTopology, resolveCoordinatorForHost } from "./upnp-topology";
+import { isValidSpeakerIPv4 } from "./upnp-read-probe";
 
 export const personalSonosHost = "192.168.1.193";
 
@@ -10,7 +12,6 @@ const didlNamespace = "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/";
 const services = {
   ContentDirectory: "/MediaServer/ContentDirectory/Control",
   AVTransport: "/MediaRenderer/AVTransport/Control",
-  ZoneGroupTopology: "/ZoneGroupTopology/Control",
 } as const;
 
 const states = {
@@ -70,32 +71,20 @@ function sameOrder(left: readonly string[], right: readonly string[]): boolean {
 }
 
 export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
-  if (host !== personalSonosHost) throw new Error(`This build only connects to ${personalSonosHost}.`);
+  if (!isValidSpeakerIPv4(host)) throw new Error("Speaker IP address must be a valid IPv4 address.");
   const summaries = new Map<string, Summary>();
   let writing = false;
-  const soap = async (name: keyof typeof services, action: string, args: Record<string, string> = {}) => {
+  let playbackHost = host;
+  const soap = async (name: keyof typeof services, action: string, args: Record<string, string> = {}, targetHost = host) => {
     const service = `urn:schemas-upnp-org:service:${name}:1`;
-    return readSoapResponse(await postSonosSoap(host, services[name], service, action, args, fetchFn), service, action);
+    return readSoapResponse(await postSonosSoap(targetHost, services[name], service, action, args, fetchFn), service, action);
   };
-  const av = (action: string, args: Record<string, string> = {}) => soap("AVTransport", action, { InstanceID: "0", ...args });
-
-  async function soloCoordinator(): Promise<string> {
-    const response = await soap("ZoneGroupTopology", "GetZoneGroupState");
-    const topology = xmlRoot(required(response, "ZoneGroupState"));
-    const groups = Array.from(topology.getElementsByTagName("ZoneGroup"));
-    const matches = groups.flatMap(group => children(group).filter(member =>
-      member.localName === "ZoneGroupMember" &&
-      member.getAttribute("Location") === `http://${host}:1400/xml/device_description.xml`
-    ).map(member => ({ group, member })));
-    const match = matches[0];
-    const uuid = match?.member.getAttribute("UUID");
-    if (matches.length !== 1 || !match || !uuid || !/^RINCON_[A-F0-9]{12}01400$/.test(uuid) ||
-        match.group.getAttribute("Coordinator") !== uuid ||
-        children(match.group).length !== 1 || children(match.member).length !== 0 ||
-        Array.from(topology.getElementsByTagName("ZoneGroupMember")).filter(member => member.getAttribute("UUID") === uuid).length !== 1) {
-      throw new Error("The designated Sonos speaker must be a solo coordinator.");
-    }
-    return uuid;
+  const av = (action: string, args: Record<string, string> = {}) => soap("AVTransport", action, { InstanceID: "0", ...args }, playbackHost);
+  async function resolvePlaybackCoordinator() {
+    const topology = await fetchSonosTopology(host, fetchFn);
+    const { group } = resolveCoordinatorForHost(topology, host);
+    playbackHost = group.coordinatorHost;
+    return group.coordinatorUuid;
   }
 
   async function browse(objectId: string, start: number, count: number) {
@@ -141,7 +130,6 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       if (signal?.aborted) throw new DOMException("Catalogue acquisition cancelled.", "AbortError");
     };
     checkCancelled();
-    await soloCoordinator();
     const albumsPage = await readAll("A:ALBUM", 100_000, signal);
     const snapshot = [];
     for (const albumElement of albumsPage.entries) {
@@ -243,7 +231,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
   function editQueue(id: string, operation: "append" | "replace", trackId?: string) {
     return writeExclusively(async send => {
       if (!summaries.has(id)) throw new Error("Browse the Sonos library before editing the queue.");
-      const coordinator = await soloCoordinator();
+      const coordinator = await resolvePlaybackCoordinator();
       const { entries } = await readAll(id, maxAlbumTracks);
       const serializer = new XMLSerializer();
       const tracks = entries.map(entry => ({
@@ -262,7 +250,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       }
 
       const guard = async () => {
-        if (await soloCoordinator() !== coordinator) throw new Error("The Sonos coordinator changed.");
+        if (await resolvePlaybackCoordinator() !== coordinator) throw new Error("The Sonos coordinator changed.");
         if (await transportState() !== "stopped") throw new Error("Sonos must be stopped before editing the queue.");
         const head = await browse("Q:0", 0, 1);
         if (head.updateId !== queue.updateId || head.total !== queue.uris.length) {
@@ -336,7 +324,6 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
   return {
     async listAlbums(cursor: string | null) {
       const start = cursor === null ? 0 : readNumber(cursor, "album cursor");
-      await soloCoordinator();
       const { entries, total } = await browse("A:ALBUM", start, pageSize);
       const albums = entries.map(entry => {
         const id = readEntryId(entry, "container");
@@ -356,7 +343,6 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
     async getAlbum(id: string) {
       const album = summaries.get(id);
       if (!album) throw new Error("Browse the Sonos library before opening an album.");
-      await soloCoordinator();
       const { entries } = await readAll(id, maxAlbumTracks);
       const tracks = entries.map((entry, index) => {
         const disc = field(entry, "originalDiscNumber");
@@ -375,7 +361,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
     },
     getCompleteCatalogue,
     async getState() {
-      await soloCoordinator();
+      await resolvePlaybackCoordinator();
       const [status, mode, queue, position] = await Promise.all([
         transportState(), playMode(), browse("Q:0", 0, 1), av("GetPositionInfo"),
       ]);
@@ -390,7 +376,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       return writeExclusively(async send => {
         const commands = { play: ["Play", "playing"], pause: ["Pause", "paused"], stop: ["Stop", "stopped"] } as const;
         const [command, expected] = commands[action];
-        const coordinator = await soloCoordinator();
+        const coordinator = await resolvePlaybackCoordinator();
         if (action === "play") await confirmQueueSource(`x-rincon-queue:${coordinator}#0`);
         if (await transportState() === expected) return;
         await send(command, action === "play" ? { Speed: "1" } : {});
