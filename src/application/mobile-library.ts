@@ -3,9 +3,10 @@ import { fetch as expoFetch } from "expo/fetch";
 
 import { openAppDatabase, openDemoDatabase } from "../database/expo-driver";
 import { createDemoCatalogueSource } from "../providers/simulator/catalogue-source";
-import { personalSonosHost } from "./album-session";
 import { createCachedLibrary } from "./cached-library";
 import { createSonosCatalogueSource } from "./sonos-catalogue";
+import { readSonosConnection, writeSonosConnection } from "./sonos-connection-store";
+import { discoverSonosHousehold } from "./sonos-discovery";
 
 export type LibraryMode = "demo" | "sonos";
 
@@ -13,13 +14,41 @@ export function openMobileLibrary(mode: LibraryMode) {
   const demo = mode === "demo";
   const db = demo ? openDemoDatabase() : openAppDatabase();
   try {
-    const library = createCachedLibrary(db, demo ? "demo" : `sonos:${personalSonosHost}`, {
+    const library = createCachedLibrary(db, demo ? "demo" : "sonos:local", {
       clock: { now: () => new Date() },
       idGenerator: randomUUID,
     });
-    const source = demo ? createDemoCatalogueSource() : createSonosCatalogueSource(personalSonosHost, expoFetch);
+    const saved = demo ? null : readSonosConnection(db);
+    let activeSonosHost: string | null = saved?.selectedHost ?? null;
+
+    const refresh = async (signal: AbortSignal, manualHost?: string) => {
+      if (demo) {
+        return library.refresh(createDemoCatalogueSource(), signal);
+      }
+      const current = readSonosConnection(db);
+      const discovery = await discoverSonosHousehold({
+        fetchFn: expoFetch,
+        savedHosts: current.knownHosts,
+        ...(manualHost?.trim() ? { manualHost: manualHost.trim() } : {}),
+      });
+      const firstRoom = discovery.topology.visibleRooms[0];
+      const chosenRoom =
+        discovery.topology.visibleRooms.find(room => room.host === current.selectedHost)
+        ?? discovery.topology.visibleRooms.find(room => room.host === discovery.seedHost)
+        ?? firstRoom;
+      activeSonosHost = discovery.seedHost;
+      writeSonosConnection(db, {
+        selectedHost: chosenRoom?.host ?? discovery.seedHost,
+        selectedRoomName: chosenRoom?.name ?? current.selectedRoomName,
+        knownHosts: discovery.topology.visibleRooms.map(room => room.host),
+      });
+      const source = createSonosCatalogueSource(discovery.seedHost, expoFetch);
+      return library.refresh(source, signal);
+    };
+
     return {
       queries: library.queries,
+      getActiveSonosHost: () => activeSonosHost,
       recordObservedPlay: library.recordObservedPlay,
       runAlbumEnrichment: library.runAlbumEnrichment,
       setManualReleaseDateOverride: library.setManualReleaseDateOverride,
@@ -55,7 +84,7 @@ export function openMobileLibrary(mode: LibraryMode) {
       setFavourite: library.setFavourite,
       isAlbumFavourite: library.isAlbumFavourite,
       setAlbumFavourite: library.setAlbumFavourite,
-      refresh: (signal: AbortSignal) => library.refresh(source, signal),
+      refresh,
       close: () => db.close(),
     };
   } catch (error) {

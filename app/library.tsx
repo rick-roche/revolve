@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { personalSonosHost } from "../src/application/album-session";
 import { createMobileArtwork } from "../src/application/mobile-artwork";
 import { openMobileLibrary, type LibraryMode } from "../src/application/mobile-library";
 import { AlbumArtwork, CachedAlbumArtwork } from "../src/components/AlbumArtwork";
@@ -33,13 +32,14 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
   mode: LibraryMode; toggleMode: () => void; albumId: string | undefined; artistId: string | undefined;
 }) {
   const [library, setLibrary] = useState<MobileLibrary>();
+  const [sonosHost, setSonosHost] = useState<string | null>(null);
   const [revision, setRevision] = useState<string | null>(null);
   const [opening, setOpening] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string>();
   const [downloadArtwork, setDownloadArtwork] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const resolveArtwork = useMemo(() => createMobileArtwork(downloadArtwork), [downloadArtwork]);
+  const resolveArtwork = useMemo(() => createMobileArtwork(downloadArtwork, sonosHost), [downloadArtwork, sonosHost]);
 
   const refresh = useCallback(async (current: MobileLibrary) => {
     if (request.current) return;
@@ -49,12 +49,16 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
     setMessage(undefined);
     try {
       const nextRevision = await current.refresh(controller.signal);
-      if (!controller.signal.aborted) setRevision(nextRevision);
-    } catch {
       if (!controller.signal.aborted) {
+        setRevision(nextRevision);
+        setSonosHost(current.getActiveSonosHost());
+      }
+    } catch (caught) {
+      if (!controller.signal.aborted) {
+        const detail = caught instanceof Error ? caught.message : null;
         setMessage(mode === "demo"
           ? "Couldn’t load the demo library."
-          : "Couldn’t refresh from Sonos. Check that you’re on the speaker’s Wi-Fi and that Revolve has Local Network access in Settings.");
+          : detail ?? "Couldn’t refresh from Sonos. Check that you’re on the speaker’s Wi-Fi and that Revolve has Local Network access in Settings.");
       }
     } finally {
       if (request.current === controller) {
@@ -70,6 +74,7 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
       opened = openMobileLibrary(mode);
       const cachedRevision = opened.getRevision();
       setRevision(cachedRevision);
+      setSonosHost(opened.getActiveSonosHost());
       setLibrary(opened);
       if (mode === "demo" && cachedRevision === null) void refresh(opened);
     } catch {
@@ -93,7 +98,11 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
     <>
       <View style={styles.controls}>
         <Text style={styles.copy}>
-          {demo ? "Demo library · No speaker connected" : `Sonos library · ${personalSonosHost}`}
+          {demo
+            ? "Demo library · No speaker connected"
+            : sonosHost
+              ? `Sonos library · ${sonosHost}`
+              : "Sonos library · Auto-discover on Wi-Fi"}
         </Text>
         {!demo && !revision && !opening && library && (
           <Text style={styles.copy}>Import over Wi-Fi. Allow Local Network access if prompted. Your imported library is available offline.</Text>

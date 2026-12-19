@@ -8,12 +8,16 @@ import {
   RefreshControl,
   ScrollView,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { createAlbumSession, createDemoAlbumSession, personalSonosHost as speakerAddress, type AlbumSession, type AlbumSessionAlbum } from "../src/application/album-session";
+import { createAlbumSession, createDemoAlbumSession, type AlbumSession, type AlbumSessionAlbum } from "../src/application/album-session";
+import { loadSavedSonosConnection, saveSonosConnection } from "../src/application/sonos-connection-store";
+import { discoverSonosHousehold } from "../src/application/sonos-discovery";
 import { HomeRails } from "../src/components/home-rails";
+import type { SonosMember, SonosTopology } from "../src/providers/sonos/upnp-topology";
 
 type AlbumDetails = Awaited<ReturnType<AlbumSession["getAlbum"]>>;
 type PlayerState = Awaited<ReturnType<AlbumSession["getState"]>>;
@@ -66,6 +70,10 @@ export default function HomeScreen() {
   const [selectedAlbum, setSelectedAlbum] = useState<AlbumDetails | null>(null);
   const [playerState, setPlayerState] = useState<PlayerState | null>(null);
   const [mode, setMode] = useState<"demo" | "sonos" | null>(null);
+  const [topology, setTopology] = useState<SonosTopology | null>(null);
+  const [selectedRoom, setSelectedRoom] = useState<SonosMember | null>(null);
+  const [showManualIp, setShowManualIp] = useState(false);
+  const [manualIp, setManualIp] = useState("");
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -123,6 +131,8 @@ export default function HomeScreen() {
   const resetLibrary = () => {
     sessionRef.current = null;
     setMode(null);
+    setTopology(null);
+    setSelectedRoom(null);
     setAlbums([]);
     setNextCursor(null);
     setSelectedAlbum(null);
@@ -130,11 +140,60 @@ export default function HomeScreen() {
     setError(null);
   };
 
-  const connectAndLoad = (nextMode: "demo" | "sonos") => runExclusive(async () => {
+  const connectAndLoad = (nextMode: "demo" | "sonos", explicitHost?: string) => runExclusive(async () => {
     resetLibrary();
-    sessionRef.current = nextMode === "demo" ? createDemoAlbumSession() : createAlbumSession(speakerAddress, expoFetch);
-    setMode(nextMode);
+    if (nextMode === "demo") {
+      sessionRef.current = createDemoAlbumSession();
+      setMode("demo");
+      await loadAlbums(null, true);
+      await refreshState();
+      return;
+    }
+
+    const saved = loadSavedSonosConnection();
+    const trimmedManual = explicitHost?.trim() || "";
+    const discovered = await discoverSonosHousehold({
+      fetchFn: expoFetch,
+      savedHosts: saved.knownHosts,
+      ...(trimmedManual ? { manualHost: trimmedManual } : {}),
+    });
+
+    const chosenRoom =
+      discovered.topology.visibleRooms.find(room => room.host === saved.selectedHost)
+      ?? discovered.topology.visibleRooms.find(room => room.host === discovered.seedHost)
+      ?? discovered.topology.visibleRooms[0];
+    if (!chosenRoom) {
+      throw new Error("No visible Sonos rooms were found in your household.");
+    }
+
+    saveSonosConnection({
+      selectedHost: chosenRoom.host,
+      selectedRoomName: chosenRoom.name,
+      knownHosts: discovered.topology.visibleRooms.map(room => room.host),
+    });
+
+    sessionRef.current = createAlbumSession(chosenRoom.host, expoFetch);
+    if (mountedRef.current) {
+      setTopology(discovered.topology);
+      setSelectedRoom(chosenRoom);
+      setMode("sonos");
+    }
     await loadAlbums(null, true);
+    await refreshState();
+  });
+
+  const switchRoom = (room: SonosMember) => runExclusive(async () => {
+    if (!topology) return;
+    saveSonosConnection({
+      selectedHost: room.host,
+      selectedRoomName: room.name,
+      knownHosts: topology.visibleRooms.map(member => member.host),
+    });
+    sessionRef.current = createAlbumSession(room.host, expoFetch);
+    if (mountedRef.current) {
+      setSelectedRoom(room);
+      setPlayerState(null);
+    }
     await refreshState();
   });
 
@@ -224,18 +283,88 @@ export default function HomeScreen() {
 
         {!mode && (
           <View style={{ gap: 10 }}>
-            <Text style={{ fontSize: 16, fontWeight: "600" }}>Sonos · {speakerAddress}</Text>
+            <Text style={{ fontSize: 16, fontWeight: "600" }}>Sonos on local Wi-Fi</Text>
             <Text style={{ color: "#515a6d", lineHeight: 20 }}>
-              Allow Revolve to access your local network when iOS asks. This personal-use build connects to one Sonos speaker.
+              Allow Revolve to access your local network when iOS asks. Revolve discovers your Sonos household automatically—solo rooms, grouped rooms, stereo pairs, and bonded home theatre speakers all work.
             </Text>
-            <ActionButton label="Connect and browse albums" primary onPress={() => connectAndLoad("sonos")} disabled={loading} />
+            <ActionButton label="Discover Sonos and browse albums" primary onPress={() => connectAndLoad("sonos")} disabled={loading} />
+            <ActionButton
+              label={showManualIp ? "Hide manual IP option" : "Enter speaker IP manually"}
+              onPress={() => setShowManualIp(open => !open)}
+              disabled={loading}
+            />
+            {showManualIp && (
+              <View style={{ gap: 8, backgroundColor: "white", borderRadius: 12, padding: 14 }}>
+                <Text style={{ color: "#515a6d", fontSize: 14 }}>
+                  Optional fallback for multi-VLAN networks where Bonjour does not cross subnets:
+                </Text>
+                <TextInput
+                  accessibilityLabel="Sonos speaker IP address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="numbers-and-punctuation"
+                  onChangeText={setManualIp}
+                  placeholder="e.g. 192.168.1.50"
+                  style={{
+                    borderColor: "#cfd5e2",
+                    borderRadius: 8,
+                    borderWidth: 1,
+                    minHeight: 44,
+                    paddingHorizontal: 12,
+                  }}
+                  value={manualIp}
+                />
+                <ActionButton
+                  label="Connect using IP"
+                  onPress={() => connectAndLoad("sonos", manualIp)}
+                  disabled={loading || manualIp.trim().length === 0}
+                />
+              </View>
+            )}
             <ActionButton label="Open demo library" onPress={() => connectAndLoad("demo")} disabled={loading} />
           </View>
         )}
 
         {mode && (
           <View style={{ gap: 8 }}>
-            <Text style={{ color: "#515a6d" }}>{mode === "demo" ? "Demo library · No speaker connected" : `Sonos · ${speakerAddress}`}</Text>
+            <Text style={{ color: "#515a6d" }}>
+              {mode === "demo"
+                ? "Demo library · No speaker connected"
+                : selectedRoom
+                  ? `Sonos · ${selectedRoom.name} (${selectedRoom.host})`
+                  : "Sonos · Connected"}
+            </Text>
+            {mode === "sonos" && topology && topology.visibleRooms.length > 1 && (
+              <View style={{ gap: 6 }}>
+                <Text style={{ fontSize: 14, fontWeight: "600", color: "#202b45" }}>Rooms in your household</Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {topology.visibleRooms.map(room => {
+                    const active = selectedRoom?.uuid === room.uuid;
+                    return (
+                      <Pressable
+                        key={room.uuid}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active, disabled: loading }}
+                        disabled={loading || active}
+                        onPress={() => void switchRoom(room)}
+                        style={{
+                          minHeight: 40,
+                          justifyContent: "center",
+                          paddingHorizontal: 12,
+                          paddingVertical: 6,
+                          borderRadius: 999,
+                          backgroundColor: active ? "#202b45" : "#dfe3ed",
+                        }}
+                      >
+                        <Text style={{ color: active ? "white" : "#202b45", fontWeight: "600", fontSize: 14 }}>
+                          {room.name}{room.isCoordinator ? "" : " · grouped"}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
             <ActionButton label={selectedAlbum ? "Back to albums" : "Connection options"} disabled={loading} onPress={() => {
               if (busyRef.current) return;
               if (selectedAlbum) setSelectedAlbum(null);

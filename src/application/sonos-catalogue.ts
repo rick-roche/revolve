@@ -1,5 +1,5 @@
 import type { CatalogueSource } from "../database/catalogue-sync";
-import { createSonosAlbums, type personalSonosHost } from "../providers/sonos/upnp-albums";
+import { createSonosAlbums } from "../providers/sonos/upnp-albums";
 import type { SonosFetch } from "../providers/sonos/upnp-soap";
 
 type CatalogueSourceWithCoverage = CatalogueSource & {
@@ -12,7 +12,7 @@ const trackKey = (albumId: string, trackId: string) =>
   `sonos:track:${encodeURIComponent(`${albumId}/${trackId}`)}`;
 
 export function createSonosCatalogueSource(
-  host: typeof personalSonosHost,
+  host: string,
   fetchFn: SonosFetch,
 ): CatalogueSourceWithCoverage {
   const provider = createSonosAlbums(host, fetchFn);

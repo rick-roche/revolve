@@ -1,4 +1,6 @@
-const ENDPOINT = "http://192.168.1.193:1400";
+import { isValidSpeakerIPv4 } from "../sonos/upnp-read-probe";
+
+const NORMALIZE_ORIGIN = "http://sonos.local:1400";
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
 export interface ArtworkStorage {
@@ -14,6 +16,7 @@ export type ArtworkTransport = (url: string, signal: AbortSignal) => Promise<Art
 export interface ArtworkCacheOptions {
   storage: ArtworkStorage;
   transport: ArtworkTransport;
+  host?: string | null;
   maxBytes?: number;
   enabled: () => boolean;
 }
@@ -22,8 +25,8 @@ export function normalizeArtworkPath(path: string | undefined): string | null {
   if (!path || path.length > 1024 || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") ||
     /[\u0000-\u001f]/.test(path) || /(^|\/)\.\.?($|\/)/.test(path)) return null;
   try {
-    const parsed = new URL(path, ENDPOINT);
-    return parsed.origin === ENDPOINT ? `${parsed.pathname}${parsed.search}` : null;
+    const parsed = new URL(path, NORMALIZE_ORIGIN);
+    return parsed.origin === NORMALIZE_ORIGIN ? `${parsed.pathname}${parsed.search}` : null;
   } catch { return null; }
 }
 
@@ -64,19 +67,24 @@ export function createArtworkCache(options: ArtworkCacheOptions): {
   get(path?: string, signal?: AbortSignal): Promise<string | null>;
 } {
   const maxBytes = options.maxBytes ?? MAX_IMAGE_BYTES;
+  const endpoint = options.host === undefined
+    ? NORMALIZE_ORIGIN
+    : options.host && isValidSpeakerIPv4(options.host)
+      ? `http://${options.host}:1400`
+      : null;
   return {
     async get(input, signal) {
       const path = normalizeArtworkPath(input);
       if (!path) return null;
       const cached = await options.storage.get(path).catch(() => null);
       if (cached) return cached.uri;
-      if (signal?.aborted || !options.enabled()) return null;
+      if (signal?.aborted || !options.enabled() || !endpoint) return null;
       const controller = new AbortController();
       const abort = () => controller.abort();
       signal?.addEventListener("abort", abort);
       const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const response = await options.transport(`${ENDPOINT}${path}`, controller.signal);
+        const response = await options.transport(`${endpoint}${path}`, controller.signal);
         if (response.status !== 200 || Number(response.headers.get("content-length")) > maxBytes) {
           controller.abort();
           return null;
