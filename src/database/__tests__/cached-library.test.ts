@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,7 @@ import { createDemoCatalogueSource } from "../../providers/simulator/catalogue-s
 import { NodeSqliteDatabase } from "../node-driver";
 
 const deps = { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: () => crypto.randomUUID() };
+const nodeSha256 = async (text: string) => createHash("sha256").update(text).digest("hex");
 
 it("resolves only active source references for the requested album and its track", async () => {
   const db = new NodeSqliteDatabase(":memory:");
@@ -275,6 +277,107 @@ it("publishes the demo albums, multi-disc tracks, and searchable synthetic genre
     expect(genre).toMatchObject({ name: "Ambient" });
     if (!genre) throw new Error("Missing demo genre");
     expect(library.queries.listAlbums(0, 50, { genreId: genre.id }).items).toContainEqual(album);
+  } finally {
+    db.close();
+  }
+});
+
+it("imports a portable file idempotently without collapsing repeated occurrences", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", deps, nodeSha256);
+    const text = JSON.stringify([
+      { artist: "Fixture Artist", track: "Same Song", playedAt: "2025-01-01T00:00:00Z" },
+      { artist: "Fixture Artist", track: "Same Song", playedAt: "2025-01-01T00:00:00Z" },
+    ]);
+    expect(await library.importPortableHistory("json", text)).toEqual({ imported: 2, matched: 0, unmatched: 2 });
+    expect(await library.importPortableHistory("json", text)).toEqual({ imported: 0, matched: 0, unmatched: 0 });
+    expect(db.prepare("SELECT count(*) AS count FROM listening_observations WHERE source='file_import'").get()).toEqual({ count: 2 });
+  } finally {
+    db.close();
+  }
+});
+
+it("keeps observations from distinct portable files distinct", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", deps, nodeSha256);
+    const file = (track: string) => JSON.stringify([{ artist: "Fixture Artist", track, playedAt: "2025-01-01T00:00:00Z" }]);
+    expect(await library.importPortableHistory("json", file("Same Song"))).toMatchObject({ imported: 1 });
+    expect(await library.importPortableHistory("json", file("Other Song"))).toMatchObject({ imported: 1 });
+    expect(db.prepare("SELECT count(*) AS count FROM listening_observations WHERE source='file_import'").get()).toEqual({ count: 2 });
+  } finally {
+    db.close();
+  }
+});
+
+it("reports only newly imported matched and unmatched observations", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", deps, nodeSha256);
+    await library.refresh({ fetchPage: async () => ({
+      consistencyToken: "fixture", nextCursor: null,
+      counts: { albums: 1, tracks: 1, genres: 0, artists: 1 },
+      snapshot: {
+        artists: [{ sourceKey: "artist", name: "Fixture Artist" }], genres: [],
+        albums: [{ sourceKey: "album", title: "Fixture Album", albumArtistKey: "artist" }],
+        tracks: [{ sourceKey: "track", albumKey: "album", title: "Known Song", artistKeys: ["artist"], playableRef: "fixture" }],
+      },
+    }) });
+    const text = JSON.stringify([
+      { artist: "Fixture Artist", track: "Known Song", playedAt: "2025-01-01T00:00:00Z" },
+      { artist: "Unknown Artist", track: "Unknown Song", playedAt: "2025-01-02T00:00:00Z" },
+    ]);
+    expect(await library.importPortableHistory("json", text)).toEqual({ imported: 2, matched: 1, unmatched: 1 });
+    expect(await library.importPortableHistory("json", text)).toEqual({ imported: 0, matched: 0, unmatched: 0 });
+  } finally {
+    db.close();
+  }
+});
+
+it("recognizes an exact legacy portable batch without replacing its observation", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    createCachedLibrary(db, "speaker", deps);
+    db.prepare(`INSERT INTO listening_observations
+      (id,source,source_event_key,artist_name,album_name,track_name,mbid,started_at,provenance_json,imported_at)
+      VALUES('legacy-observation','file_import','portable:oldbatch:0','Fixture Artist',NULL,'Same Song',NULL,
+      '2025-01-01T00:00:00.000Z','{"provider":"portable"}','2025-01-02T00:00:00.000Z')`).run();
+    db.prepare(`INSERT INTO listening_events(id,matched_track_id,status,started_at,match_evidence,created_at)
+      VALUES('legacy-event',NULL,'unresolved','2025-01-01T00:00:00.000Z','unresolved_or_ambiguous','2025-01-02T00:00:00.000Z')`).run();
+    db.prepare("INSERT INTO event_observations(observation_id,event_id) VALUES('legacy-observation','legacy-event')").run();
+    const library = createCachedLibrary(db, "speaker", deps, nodeSha256);
+    const text = JSON.stringify([{ artist: "Fixture Artist", track: "Same Song", playedAt: "2025-01-01T00:00:00Z" }]);
+    expect(await library.importPortableHistory("json", text)).toEqual({ imported: 0, matched: 0, unmatched: 0 });
+    expect(db.prepare("SELECT id,source_event_key FROM listening_observations WHERE source='file_import'").all()).toEqual([
+      { id: "legacy-observation", source_event_key: "portable:oldbatch:0" },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+it("does not choose between ambiguous identical legacy batches", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    createCachedLibrary(db, "speaker", deps);
+    for (const batchId of ["legacy-a", "legacy-b"]) {
+      const observationId = `${batchId}-observation`;
+      const eventId = `${batchId}-event`;
+      db.prepare(`INSERT INTO listening_observations
+        (id,source,source_event_key,artist_name,album_name,track_name,mbid,started_at,provenance_json,imported_at)
+        VALUES(?, 'file_import', ?, 'Fixture Artist', NULL, 'Same Song', NULL,
+        '2025-01-01T00:00:00.000Z','{"provider":"portable"}','2025-01-02T00:00:00.000Z')`)
+        .run(observationId, `portable:${batchId}:0`);
+      db.prepare(`INSERT INTO listening_events(id,matched_track_id,status,started_at,match_evidence,created_at)
+        VALUES(?,NULL,'unresolved','2025-01-01T00:00:00.000Z','unresolved_or_ambiguous','2025-01-02T00:00:00.000Z')`)
+        .run(eventId);
+      db.prepare("INSERT INTO event_observations(observation_id,event_id) VALUES(?,?)").run(observationId, eventId);
+    }
+    const library = createCachedLibrary(db, "speaker", deps, nodeSha256);
+    const text = JSON.stringify([{ artist: "Fixture Artist", track: "Same Song", playedAt: "2025-01-01T00:00:00Z" }]);
+    expect(await library.importPortableHistory("json", text)).toEqual({ imported: 1, matched: 0, unmatched: 1 });
+    expect(db.prepare("SELECT count(*) AS count FROM listening_observations WHERE source='file_import'").get()).toEqual({ count: 3 });
   } finally {
     db.close();
   }

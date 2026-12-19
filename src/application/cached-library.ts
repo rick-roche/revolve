@@ -15,9 +15,10 @@ import { getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverrid
 import { importHistoryBatches } from "../database/history-import";
 import { parsePortableHistoryCsv, parsePortableHistoryJson } from "../providers/lastfm/lastfm-client";
 import { createListeningSessionsStore } from "../database/listening-sessions";
+import type { Sha256 } from "../database/portable-backup";
 
 /** One local database per library. Opening it never contacts a provider. */
-export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies) {
+export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies, portableHistorySha256?: Sha256) {
   migrate(db);
   const queries = createLibraryQueries(db);
   const repositories = createRepositories(db);
@@ -55,18 +56,59 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
     getListeningWindowStats: (identityId: string) => getListeningWindowStats(db, identityId, deps.clock.now()),
     async importPortableHistory(format: "json" | "csv", text: string) {
       const entries = format === "json" ? parsePortableHistoryJson(text) : parsePortableHistoryCsv(text);
-      const batchId = deps.idGenerator();
+      if (!portableHistorySha256) throw new Error("Portable history checksum provider is required.");
+      const digest = await portableHistorySha256(JSON.stringify(entries));
+      const first = entries[0];
+      let legacyBatch: string | undefined;
+      if (first) {
+        const pageSize = 128;
+        let matches = 0;
+        for (let offset = 0; ; offset += pageSize) {
+          const rows = db.prepare(`SELECT source_event_key FROM listening_observations
+            WHERE source='file_import' AND artist_name=? AND album_name IS ? AND track_name=? AND started_at=?
+            AND source_event_key GLOB 'portable:*:0' ORDER BY source_event_key LIMIT ? OFFSET ?`)
+            .all(first.artist, first.album ?? null, first.track, new Date(first.playedAt).toISOString(), pageSize, offset);
+          const candidates = new Set<string>();
+          for (const row of rows) {
+            if (typeof row.source_event_key !== "string") continue;
+            const key = /^portable:(.+):0$/.exec(row.source_event_key);
+            if (key) candidates.add(key[1]!);
+          }
+          for (const batchId of candidates) {
+            const prefix = `portable:${batchId}:`;
+            const count = db.prepare(`SELECT COUNT(*) AS count FROM listening_observations
+              WHERE source='file_import' AND substr(source_event_key,1,?)=?`).get(prefix.length, prefix)?.count;
+            if (count !== entries.length) continue;
+            let exact = true;
+            const batchSize = 128;
+            for (let offset = 0; exact && offset < entries.length; offset += batchSize) {
+              const batchRows = db.prepare(`SELECT source_event_key,artist_name,album_name,track_name,started_at
+                FROM listening_observations WHERE source='file_import' AND substr(source_event_key,1,?)=?
+                ORDER BY CAST(substr(source_event_key, ?) AS INTEGER) LIMIT ? OFFSET ?`)
+                .all(prefix.length, prefix, prefix.length + 1, batchSize, offset);
+              exact = batchRows.length === Math.min(batchSize, entries.length - offset) &&
+                batchRows.every((row, index) => {
+                  const position = offset + index;
+                  return row.source_event_key === `${prefix}${position}` &&
+                    row.artist_name === entries[position]?.artist && row.album_name === (entries[position]?.album ?? null) &&
+                    row.track_name === entries[position]?.track && row.started_at === new Date(entries[position]!.playedAt).toISOString();
+                });
+            }
+            if (exact) {
+              matches++;
+              legacyBatch = batchId;
+              if (matches > 1) { legacyBatch = undefined; break; }
+            }
+          }
+          if (matches > 1 || rows.length < pageSize) break;
+        }
+      }
       const records = entries.map((entry, index) => ({
-        sourceEventKey: `portable:${batchId}:${index}`,
+        sourceEventKey: legacyBatch ? `portable:${legacyBatch}:${index}` : `portable:${digest}:${index}`,
         artist: entry.artist, album: entry.album ?? null, track: entry.track, mbid: null,
         startedAt: new Date(entry.playedAt).toISOString(),
       }));
-      await importHistoryBatches(db, "portable", async () => ({ records, nextCheckpoint: null, hasMore: false }), deps);
-      const counts = db.prepare(`SELECT SUM(CASE WHEN e.status='matched' THEN 1 ELSE 0 END) AS matched,
-        SUM(CASE WHEN e.status!='matched' THEN 1 ELSE 0 END) AS unmatched
-        FROM listening_observations o JOIN event_observations eo ON eo.observation_id=o.id
-        JOIN listening_events e ON e.id=eo.event_id WHERE o.source='file_import' AND o.source_event_key LIKE ?`).get(`portable:${batchId}:%`);
-      return { imported: records.length, matched: Number(counts?.matched ?? 0), unmatched: Number(counts?.unmatched ?? 0) };
+      return importHistoryBatches(db, "portable", async () => ({ records, nextCheckpoint: null, hasMore: false }), deps);
     },
     queries,
     exportPersonalState: repositories.exportPersonalState,

@@ -5,6 +5,7 @@ import { openAppDatabase, openDemoDatabase } from "../database/expo-driver";
 import { createDemoCatalogueSource } from "../providers/simulator/catalogue-source";
 import { createCachedLibrary } from "./cached-library";
 import { createSonosCatalogueSource } from "./sonos-catalogue";
+import { sha256 } from "./portable-backup-crypto";
 import { readSonosConnection, writeSonosConnection } from "./sonos-connection-store";
 import { discoverSonosHousehold } from "./sonos-discovery";
 
@@ -17,7 +18,7 @@ export function openMobileLibrary(mode: LibraryMode) {
     const library = createCachedLibrary(db, demo ? "demo" : "sonos:local", {
       clock: { now: () => new Date() },
       idGenerator: randomUUID,
-    });
+    }, sha256);
     const saved = demo ? null : readSonosConnection(db);
     let activeSonosHost: string | null = saved?.selectedHost ?? null;
 
