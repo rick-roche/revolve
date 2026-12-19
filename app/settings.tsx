@@ -66,9 +66,9 @@ export default function Settings() {
     }
     if (appearanceLoaded && loadedAppearance) {
       setAppearance(loadedAppearance);
-      setAppearanceMessage(appearanceCloseFailed ? "Appearance could not be loaded." : null);
       try {
         Appearance.setColorScheme(loadedAppearance === "system" ? null : loadedAppearance);
+        setAppearanceMessage(appearanceCloseFailed ? "Appearance applied, but could not be finalized." : null);
       } catch {
         setAppearanceMessage("Appearance could not be applied.");
       }
@@ -78,6 +78,7 @@ export default function Settings() {
   const selectAppearance = (preference: ColorSchemePreference) => {
     let library: ReturnType<typeof openMobileLibrary> | undefined;
     let persisted = false;
+    let closeFailed = false;
     try {
       library = openMobileLibrary("sonos");
       library.setAppearancePreference(preference);
@@ -89,12 +90,13 @@ export default function Settings() {
     try {
       library?.close();
     } catch {
-      setAppearanceMessage(persisted ? "Appearance saved, but could not be finalized." : "Appearance could not be saved.");
+      closeFailed = true;
+      if (!persisted) setAppearanceMessage("Appearance could not be saved.");
     }
     if (!persisted) return;
     try {
       Appearance.setColorScheme(preference === "system" ? null : preference);
-      setAppearanceMessage("Appearance saved.");
+      setAppearanceMessage(closeFailed ? "Appearance applied, but could not be finalized." : "Appearance saved.");
     } catch {
       setAppearanceMessage("Appearance saved, but could not be applied.");
     }

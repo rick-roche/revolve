@@ -112,6 +112,40 @@ describe("Settings route", () => {
     expect(screen.queryByText("Appearance could not be loaded.")).toBeNull();
   });
 
+  it("reports a sanitized cleanup warning after loading and applying a saved appearance", () => {
+    (openMobileLibrary as jest.Mock).mockReturnValue({
+      getAppearancePreference: jest.fn().mockReturnValue("dark"),
+      getCatalogueRevision: jest.fn(),
+      close: () => { throw new Error("private database detail"); },
+    });
+
+    render(<Settings />);
+
+    expect(mockSetColorScheme).toHaveBeenCalledWith("dark");
+    expect(screen.getByRole("radio", { name: "Dark" }).props.accessibilityState.checked).toBe(true);
+    expect(screen.getByText("Appearance applied, but could not be finalized.")).toBeTruthy();
+    expect(screen.queryByText(/private database detail/)).toBeNull();
+  });
+
+  it("preserves the cleanup warning after a successful saved selection and application", () => {
+    const setAppearancePreference = jest.fn();
+    (openMobileLibrary as jest.Mock).mockReturnValue({
+      getAppearancePreference: jest.fn().mockReturnValue("system"),
+      setAppearancePreference,
+      getCatalogueRevision: jest.fn(),
+      close: () => { throw new Error("private database detail"); },
+    });
+
+    render(<Settings />);
+    fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
+
+    expect(setAppearancePreference).toHaveBeenCalledTimes(1);
+    expect(mockSetColorScheme).toHaveBeenCalledWith("dark");
+    expect(screen.getByRole("radio", { name: "Dark" }).props.accessibilityState.checked).toBe(true);
+    expect(screen.getByText("Appearance applied, but could not be finalized.")).toBeTruthy();
+    expect(screen.queryByText(/private database detail/)).toBeNull();
+  });
+
   it("explicitly reports when version metadata is unavailable", () => {
     mockExpoConfig = null;
 
