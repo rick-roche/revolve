@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { createLastFmClient, computeIncrementalFromTimestamp, parsePortableHistoryCsv, parsePortableHistoryJson } from "../../providers/lastfm/lastfm-client";
+import { importHistoryBatches } from "../history-import";
+import { NodeSqliteDatabase } from "../node-driver";
+import { migrate } from "../migrations";
+
+describe("portable and Last.fm history", () => {
+  it("parses Last.fm tracks, ignores now-playing and keys same-second duplicates deterministically", async () => {
+    const client = createLastFmClient({ username: "user", apiKey: "key", fetchFn: async () => new Response(JSON.stringify({ recenttracks: { track: [
+      { artist: { "#text": "Artist" }, name: "Song", date: { uts: "100" } },
+      { artist: { "#text": "Artist" }, name: "Song", date: { uts: "100" } },
+      { artist: "Artist", name: "Live", "@attr": { nowplaying: "true" } },
+    ], "@attr": { page: "1", totalPages: "1" } } })) });
+    const result = await client({ from: 0, page: 1, limit: 10 });
+    expect(result.records.map(record => record.sourceEventKey)).toEqual(["100:0:artist:song", "100:1:artist:song"]);
+  });
+
+  it("computes incremental overlap and validates generic portable JSON/CSV", () => {
+    expect(computeIncrementalFromTimestamp("2026-01-03T00:00:00.000Z")).toBe(Date.parse("2026-01-01T00:00:00.000Z") / 1000);
+    expect(parsePortableHistoryJson('[{"artist":"A","track":"T","playedAt":"2026-01-01T00:00:00Z"}]')).toHaveLength(1);
+    expect(parsePortableHistoryCsv('artist,album,track,playedAt\nA,"Album, Vol. 1",T,2026-01-01T00:00:00Z')).toHaveLength(1);
+    expect(() => parsePortableHistoryJson('[{"track":"T"}]')).toThrow();
+    expect(() => parsePortableHistoryCsv("artist,track\nA,T")).toThrow();
+  });
+
+  it("commits pages independently and resumes with idempotent observations/events", async () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    const records = (suffix: string) => [{ sourceEventKey: suffix, artist: "Missing", album: null, track: "Track", mbid: null, startedAt: "2026-01-01T00:00:00.000Z" }];
+    const deps = { idGenerator: () => crypto.randomUUID(), clock: { now: () => new Date("2026-01-02T00:00:00.000Z") } };
+    let failed = false;
+    await expect(importHistoryBatches(db, "lastfm", async (page) => {
+      if (page === 2 && !failed) { failed = true; throw new Error("offline"); }
+      return { records: records(`event-${page}`), nextCheckpoint: String(page), hasMore: page === 1 };
+    }, deps)).rejects.toThrow("offline");
+    expect(db.prepare("SELECT count(*) AS count FROM listening_events").get()).toEqual({ count: 1 });
+    await importHistoryBatches(db, "lastfm", async (page) => ({ records: records(`event-${page}`), nextCheckpoint: String(page), hasMore: false }), deps);
+    expect(db.prepare("SELECT count(*) AS count FROM listening_observations").get()).toEqual({ count: 2 });
+    expect(db.prepare("SELECT count(*) AS count FROM listening_events").get()).toEqual({ count: 2 });
+    await importHistoryBatches(db, "lastfm", async () => ({ records: records("event-2"), nextCheckpoint: "2", hasMore: false }), deps);
+    expect(db.prepare("SELECT count(*) AS count FROM listening_events").get()).toEqual({ count: 2 });
+    expect(db.prepare("SELECT status FROM listening_events").all()).toEqual([{ status: "unresolved" }, { status: "unresolved" }]);
+    db.close();
+  });
+});

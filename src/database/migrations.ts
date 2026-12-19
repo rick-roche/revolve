@@ -102,6 +102,33 @@ const migrations: { version: number; name: string; sql: string; backfill?(db: Sq
   version: 6,
   name: "006_home_section_refresh",
   sql: "ALTER TABLE home_sections ADD COLUMN refresh_counter INTEGER NOT NULL DEFAULT 0;",
+}, {
+  version: 7,
+  name: "007_listening_history_import",
+  sql: `
+    CREATE TABLE listening_observations (
+      id TEXT PRIMARY KEY, source TEXT NOT NULL CHECK(source IN ('lastfm','file_import','observed')),
+      source_event_key TEXT NOT NULL, artist_name TEXT NOT NULL, album_name TEXT,
+      track_name TEXT NOT NULL, mbid TEXT, started_at TEXT NOT NULL, provenance_json TEXT NOT NULL,
+      imported_at TEXT NOT NULL, UNIQUE(source, source_event_key)
+    );
+    CREATE TABLE listening_events (
+      id TEXT PRIMARY KEY, matched_track_id TEXT REFERENCES identities(identity_id),
+      status TEXT NOT NULL CHECK(status IN ('matched','unresolved','ambiguous_duplicate')),
+      started_at TEXT NOT NULL, match_evidence TEXT, created_at TEXT NOT NULL
+    );
+    CREATE TABLE event_observations (
+      observation_id TEXT PRIMARY KEY REFERENCES listening_observations(id) ON DELETE CASCADE,
+      event_id TEXT NOT NULL REFERENCES listening_events(id) ON DELETE CASCADE
+    );
+    CREATE TABLE sync_state (
+      provider TEXT PRIMARY KEY, checkpoint TEXT, last_synced_at TEXT,
+      status TEXT NOT NULL, matched_count INTEGER NOT NULL DEFAULT 0,
+      unmatched_count INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX listening_events_track_started_idx ON listening_events(matched_track_id, started_at);
+    CREATE INDEX listening_observations_started_idx ON listening_observations(started_at);
+  `,
 }];
 
 export function migrate(db: SqlDatabase): void {
