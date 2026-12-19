@@ -5,6 +5,11 @@ const mockRouteEffects = {
   simulatorConstructions: 0,
   libraryOpens: 0,
 };
+const mockReadPlaybackStatus = jest.fn().mockResolvedValue({ kind: "unavailable", targets: [] });
+const mockCreateQueueManager = jest.fn(() => ({}));
+const mockCreateRoomManager = jest.fn(() => ({}));
+const mockCreateNowPlayingModel = jest.fn(() => ({ kind: "unknown", message: "Unavailable" }));
+const originalDev = global.__DEV__;
 
 jest.mock("../../src/providers/simulator/simulator-provider", () => ({
   SimulatorProvider: class {
@@ -41,24 +46,32 @@ jest.mock("expo-router", () => ({
 
 jest.mock("../../src/application/album-play", () => ({ playAlbumNow: jest.fn() }));
 jest.mock("../../src/application/queue-manager", () => ({
-  createQueueManager: jest.fn(() => ({})),
+  createQueueManager: mockCreateQueueManager,
   groupQueueDisplay: jest.fn(() => []),
   saveQueueAsPlaylist: jest.fn(),
 }));
 jest.mock("../../src/application/room-manager", () => ({
-  createRoomManager: jest.fn(() => ({})),
+  createRoomManager: mockCreateRoomManager,
   describePlaybackSource: jest.fn(() => ({ label: "Unknown" })),
 }));
 jest.mock("../../src/application/now-playing", () => ({
-  createNowPlayingModel: jest.fn(() => ({ kind: "unknown", message: "Unavailable" })),
+  createNowPlayingModel: mockCreateNowPlayingModel,
   performNowPlayingAction: jest.fn(),
 }));
-jest.mock("../../src/application/playback-status", () => ({ readPlaybackStatus: jest.fn() }));
+jest.mock("../../src/application/playback-status", () => ({ readPlaybackStatus: mockReadPlaybackStatus }));
 
 describe("playback demo route", () => {
   beforeEach(() => {
     mockRouteEffects.simulatorConstructions = 0;
     mockRouteEffects.libraryOpens = 0;
+    mockReadPlaybackStatus.mockClear();
+    mockCreateQueueManager.mockClear();
+    mockCreateRoomManager.mockClear();
+    mockCreateNowPlayingModel.mockClear();
+  });
+
+  afterEach(() => {
+    global.__DEV__ = originalDev;
   });
 
   it("redirects production renders without mounting simulator or fixture library", async () => {
@@ -71,6 +84,10 @@ describe("playback demo route", () => {
     expect(screen.getByTestId("route-redirect")).toHaveTextContent("/");
     expect(mockRouteEffects.simulatorConstructions).toBe(0);
     expect(mockRouteEffects.libraryOpens).toBe(0);
+    expect(mockReadPlaybackStatus).not.toHaveBeenCalled();
+    expect(mockCreateQueueManager).not.toHaveBeenCalled();
+    expect(mockCreateRoomManager).not.toHaveBeenCalled();
+    expect(mockCreateNowPlayingModel).not.toHaveBeenCalled();
   });
 
   it("continues to mount the simulator demo in development", async () => {
