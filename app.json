@@ -4,9 +4,25 @@
     "slug": "revolve",
     "version": "0.1.0",
     "scheme": "revolve",
+    "icon": "./assets/images/icon.png",
+    "userInterfaceStyle": "automatic",
     "plugins": [
       "expo-router",
       "expo-sqlite",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-mark.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F7F6F2",
+          "dark": {
+            "image": "./assets/images/splash-mark-dark.png",
+            "backgroundColor": "#141414"
+          }
+        }
+      ],
+      "./plugins/withAndroidSplashStatusBar",
       "./plugins/withIosSceneLifecycle",
       "./plugins/withIosFmtCompatibility"
     ],
@@ -24,7 +40,11 @@
       }
     },
     "android": {
-      "package": "com.rickroche.revolve"
+      "package": "com.rickroche.revolve",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#F7F6F2"
+      }
     },
     "experiments": {
       "typedRoutes": true
