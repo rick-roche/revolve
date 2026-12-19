@@ -1,8 +1,9 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../src/application/mobile-library";
+import { isDemoModeBlocked, isDemoModeInput } from "./demo-mode";
 
 type Mode = "cached" | "demo";
 type Library = ReturnType<typeof openMobileLibrary>;
@@ -10,7 +11,12 @@ const button = { minHeight: 44, justifyContent: "center" as const, padding: 10, 
 
 export default function HomeEditor({ mode: suppliedMode }: { mode?: Mode }) {
   const params = useLocalSearchParams<{ mode?: string }>();
-  const mode = suppliedMode ?? (params.mode === "demo" ? "demo" : "cached");
+  if (isDemoModeBlocked(params.mode, suppliedMode)) return <Redirect href="/" />;
+  const mode = suppliedMode ?? (isDemoModeInput(params.mode) ? "demo" : "cached");
+  return <HomeEditorContent mode={mode} />;
+}
+
+function HomeEditorContent({ mode }: { mode: Mode }) {
   const router = useRouter();
   const [library, setLibrary] = useState<Library>();
   const [sections, setSections] = useState<ReturnType<Library["listHomeSections"]>>();

@@ -1,18 +1,23 @@
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { createMobileArtwork } from "../src/application/mobile-artwork";
 import { openMobileLibrary, type LibraryMode } from "../src/application/mobile-library";
 import { AlbumArtwork, CachedAlbumArtwork } from "../src/components/AlbumArtwork";
+import { isDemoModeBlocked, isDemoModeInput } from "./demo-mode";
 
 type RailId = "recently-added" | "new" | "rediscover" | "random-albums" | "random-artists" | "favourite-albums";
 type Page = NonNullable<ReturnType<ReturnType<typeof openMobileLibrary>["getHomeRailPage"]>>;
 
 export default function SectionScreen() {
   const params = useLocalSearchParams<{ mode?: string; railId?: string }>();
-  const mode: LibraryMode = params.mode === "demo" ? "demo" : "sonos";
+  if (isDemoModeBlocked(params.mode)) return <Redirect href="/" />;
   const railId = params.railId as RailId | undefined;
+  return <SectionContent mode={isDemoModeInput(params.mode) ? "demo" : "sonos"} {...(railId ? { railId } : {})} />;
+}
+
+function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }) {
   const router = useRouter();
   const [page, setPage] = useState<Page>();
   const [items, setItems] = useState<Page["items"]>([]);
