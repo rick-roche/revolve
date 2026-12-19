@@ -16,6 +16,17 @@ export function parsePartialReleaseDate(raw: string): PartialReleaseDate | null 
 }
 const responseSchema = z.object({ "release-groups": z.array(z.object({ id: z.string(), title: z.string(), "first-release-date": z.string().optional(), score: z.number().optional(), releases: z.array(z.object({ date: z.string().optional() })).optional() }).passthrough()).default([]) }).passthrough();
 export type MusicBrainzMatch = { status: "matched"; originalDate: PartialReleaseDate; editionDate?: PartialReleaseDate; confidence: number; evidence: unknown } | { status: "negative" | "ambiguous"; evidence: unknown };
+const maxRetryWaitMs = 8000;
+function retryAfterWait(value: string | null, now: number): number | null {
+  if (value === null) return null;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const wait = Number(trimmed) * 1000;
+    return Number.isFinite(wait) ? wait : null;
+  }
+  const date = Date.parse(trimmed);
+  return Number.isFinite(date) ? Math.max(0, date - now) : null;
+}
 export function createMusicBrainzClient(options: { userAgent: string; fetchFn: typeof fetch; clock: { now(): number }; sleep(ms: number, signal?: AbortSignal): Promise<void>; minIntervalMs?: number; maxRetries?: number }) {
   let lastRequest = Number.NEGATIVE_INFINITY;
   let requestQueue = Promise.resolve();
@@ -28,8 +39,13 @@ export function createMusicBrainzClient(options: { userAgent: string; fetchFn: t
       requestQueue = new Promise<void>(resolve => { release = resolve; });
       await previousRequest;
       try {
+        if (signal?.aborted) throw signal.reason ?? new Error("Aborted");
         const wait = minimum - (options.clock.now() - lastRequest);
-        if (wait > 0) await options.sleep(wait, signal);
+        if (wait > 0) {
+          if (signal?.aborted) throw signal.reason ?? new Error("Aborted");
+          await options.sleep(wait, signal);
+          if (signal?.aborted) throw signal.reason ?? new Error("Aborted");
+        }
         lastRequest = options.clock.now();
       } finally {
         release();
@@ -37,8 +53,11 @@ export function createMusicBrainzClient(options: { userAgent: string; fetchFn: t
       const params = new URLSearchParams({ query: `artist:"${query.artist}" AND releasegroup:"${query.album}"`, fmt: "json" });
       const response = await options.fetchFn(`https://musicbrainz.org/ws/2/release-group/?${params}`, { headers: { "User-Agent": options.userAgent }, ...(signal ? { signal } : {}) });
       if ((response.status === 429 || response.status === 503) && attempt < (options.maxRetries ?? 2)) {
-        const retry = Number(response.headers.get("Retry-After"));
-        await options.sleep(Number.isFinite(retry) && retry > 0 ? retry * 1000 : Math.min(1000 * 2 ** attempt, 8000), signal);
+        const requestedWait = retryAfterWait(response.headers.get("Retry-After"), options.clock.now());
+        const retryWait = requestedWait ?? Math.min(1000 * 2 ** attempt, maxRetryWaitMs);
+        if (retryWait > maxRetryWaitMs) throw new Error(`MusicBrainz Retry-After exceeds maximum wait of ${maxRetryWaitMs}ms`);
+        if (signal?.aborted) throw signal.reason ?? new Error("Aborted");
+        if (retryWait > 0) await options.sleep(retryWait, signal);
         continue;
       }
       if (!response.ok) throw new Error(`MusicBrainz request failed: ${response.status}`);

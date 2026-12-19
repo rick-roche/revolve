@@ -70,6 +70,77 @@ it("spaces concurrently started requests and retries on the same client", async 
   expect(requestTimes.slice(1).every((time, index) => time - requestTimes[index]! >= 1000)).toBe(true);
 });
 
+it("honors a future HTTP-date Retry-After within the retry wait limit", async () => {
+  let now = Date.UTC(2026, 0, 1); const sleeps: number[] = []; let requests = 0;
+  const retryAt = new Date(now + 5000).toUTCString();
+  const client = createMusicBrainzClient({
+    userAgent: "test",
+    clock: { now: () => now },
+    sleep: async ms => { sleeps.push(ms); now += ms; },
+    fetchFn: async () => {
+      requests++;
+      return requests === 1
+        ? new Response("", { status: 503, headers: { "Retry-After": retryAt } })
+        : new Response(JSON.stringify({ "release-groups": [] }), { status: 200 });
+    },
+  });
+
+  await client.lookupAlbum({ artist: "A", album: "date retry" });
+
+  expect(sleeps).toEqual([Date.parse(retryAt) - Date.UTC(2026, 0, 1)]);
+  expect(requests).toBe(2);
+});
+
+it("does not retry before an HTTP-date Retry-After beyond the bounded wait", async () => {
+  let now = Date.UTC(2026, 0, 1); let requests = 0;
+  const retryAt = new Date(now + 9000).toUTCString();
+  const client = createMusicBrainzClient({
+    userAgent: "test",
+    clock: { now: () => now },
+    sleep: async ms => { now += ms; },
+    fetchFn: async () => {
+      requests++;
+      return new Response("", { status: 503, headers: { "Retry-After": retryAt } });
+    },
+  });
+
+  await expect(client.lookupAlbum({ artist: "A", album: "long retry" })).rejects.toThrow(/Retry-After/);
+  expect(requests).toBe(1);
+});
+
+it("rejects an aborted caller after its queue predecessor releases without taking a slot", async () => {
+  let now = 0; let sleeps = 0; const requestTimes: number[] = [];
+  let beginSleep!: () => void; let releaseSleep!: () => void;
+  const sleepStarted = new Promise<void>(resolve => { beginSleep = resolve; });
+  const client = createMusicBrainzClient({
+    userAgent: "test",
+    clock: { now: () => now },
+    sleep: async ms => {
+      if (sleeps++ > 0) { now += ms; return; }
+      beginSleep();
+      await new Promise<void>(resolve => { releaseSleep = resolve; });
+      now += ms;
+    },
+    fetchFn: async () => {
+      requestTimes.push(now);
+      return new Response(JSON.stringify({ "release-groups": [] }), { status: 200 });
+    },
+  });
+
+  await client.lookupAlbum({ artist: "A", album: "first" });
+  const predecessor = client.lookupAlbum({ artist: "A", album: "predecessor" });
+  await sleepStarted;
+  const controller = new AbortController();
+  const aborted = client.lookupAlbum({ artist: "A", album: "aborted" }, controller.signal);
+  controller.abort(new Error("cancelled"));
+  releaseSleep();
+
+  await predecessor;
+  await expect(aborted).rejects.toThrow("cancelled");
+  await client.lookupAlbum({ artist: "A", album: "after abort" });
+  expect(requestTimes).toEqual([0, 1000, 2000]);
+});
+
 it("caches negative and ambiguous outcomes for 30 days and positive matches for 180 days", async () => {
   addAlbums(["negative", "ambiguous", "matched"]);
   const outcomes = [negative, { status: "ambiguous" as const, evidence: [] }, matched];
