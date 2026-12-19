@@ -98,6 +98,10 @@ const migrations: { version: number; name: string; sql: string; backfill?(db: Sq
       }
     }
   },
+}, {
+  version: 6,
+  name: "006_home_section_refresh",
+  sql: "ALTER TABLE home_sections ADD COLUMN refresh_counter INTEGER NOT NULL DEFAULT 0;",
 }];
 
 export function migrate(db: SqlDatabase): void {

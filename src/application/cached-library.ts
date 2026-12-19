@@ -1,14 +1,28 @@
 import type { PublishDependencies } from "../database/catalogue-publisher";
 import { syncCatalogue, type CatalogueSource } from "../database/catalogue-sync";
 import type { SqlDatabase } from "../database/driver";
-import { readHomeRails } from "../database/home-rails";
+import { readHomeRailPage, readHomeRails } from "../database/home-rails";
+import type { HomeRailId } from "../domain/query/default-rails";
 import { createLibraryQueries } from "../database/library-queries";
 import { migrate } from "../database/migrations";
+import { createRepositories } from "../database/repositories";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies) {
   migrate(db);
   const queries = createLibraryQueries(db);
+  const repositories = createRepositories(db);
+  function getOrCreateInstallationId(): string {
+    const row = db.prepare("SELECT value_json FROM app_settings WHERE key = 'installation_id'").get();
+    if (row && typeof row.value_json === "string") {
+      const value: unknown = JSON.parse(row.value_json);
+      if (typeof value === "string") return value;
+      throw new Error("Invalid installation ID setting.");
+    }
+    const id = deps.idGenerator();
+    db.prepare("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('installation_id', ?, ?)").run(JSON.stringify(id), deps.clock.now().toISOString());
+    return id;
+  }
   function getRevision(): string | null {
     const row = db.prepare("SELECT revision FROM catalogue_revisions WHERE provider_id = ? AND status = 'published'").get(providerId);
     if (!row) return null;
@@ -18,9 +32,41 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
   return {
     queries,
     getRevision,
+    isFavourite(id: string) {
+      return repositories.isFavourite(id);
+    },
+    setFavourite(id: string, value: boolean) {
+      const exists = db.prepare("SELECT 1 AS found FROM identities WHERE identity_id = ? AND entity_type IN ('album','artist','track') AND tombstoned_at IS NULL").get(id);
+      if (!exists) throw new Error("Favourite entity is not available in the local library.");
+      repositories.setFavourite(id, value, deps.clock.now().toISOString());
+    },
+    isAlbumFavourite(id: string) {
+      return this.isFavourite(id);
+    },
+    setAlbumFavourite(id: string, value: boolean) {
+      if (!queries.getAlbum(id)) throw new Error("Album is not available in the local library.");
+      this.setFavourite(id, value);
+    },
     getHomeRails() {
       const revision = getRevision();
-      return revision === null ? null : readHomeRails(db, revision, deps.clock.now());
+      return revision === null ? null : readHomeRails(db, revision, deps.clock.now(), { installationId: getOrCreateInstallationId() });
+    },
+    refreshHomeRail(railId: HomeRailId) {
+      const rail = readHomeRails(db, getRevision() ?? "", deps.clock.now(), { railId })[0];
+      if (!rail) throw new Error(`Unknown home rail: ${railId}`);
+      const defaults = db.prepare("SELECT position, title, query_json, seed, limit_count FROM home_sections WHERE id = ?").get(railId);
+      const value = (key: string, fallback: string | number): string | number =>
+        typeof defaults?.[key] === "string" || typeof defaults?.[key] === "number" ? defaults[key] as string | number : fallback;
+      db.prepare(`INSERT INTO home_sections (id, position, title, query_json, seed, limit_count, enabled, refresh_counter)
+        VALUES (?, ?, ?, ?, ?, ?, 1, 1)
+        ON CONFLICT(id) DO UPDATE SET refresh_counter = refresh_counter + 1`).run(
+        railId, value("position", 0), value("title", rail.title), value("query_json", "{}"), value("seed", ""), value("limit_count", 12),
+      );
+      return this.getHomeRails();
+    },
+    getHomeRailPage(railId: HomeRailId, options: { cursor?: string; pageSize?: number } = {}) {
+      const revision = getRevision();
+      return revision === null ? null : readHomeRailPage(db, revision, deps.clock.now(), railId, { installationId: getOrCreateInstallationId(), ...options });
     },
     async refresh(source: CatalogueSource, signal?: AbortSignal): Promise<string> {
       const revision = deps.idGenerator();

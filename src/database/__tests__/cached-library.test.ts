@@ -120,6 +120,116 @@ it("caps a Home preview at 12 and preserves explicit browsing beyond it", async 
   }
 });
 
+it("refreshes only the selected random rail and persists its order after reopening", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "revolve-rail-refresh-"));
+  const path = join(directory, "library.sqlite");
+  let db = new NodeSqliteDatabase(path);
+  try {
+    const library = createCachedLibrary(db, "speaker", deps);
+    const artists = Array.from({ length: 15 }, (_, index) => ({ sourceKey: `artist-${index}`, name: `Artist ${index}` }));
+    const albums = artists.map((artist, index) => ({
+      sourceKey: `album-${index}`, title: `Album ${index}`, albumArtistKey: artist.sourceKey,
+    }));
+    await library.refresh({
+      fetchPage: async () => ({
+        consistencyToken: "fixture",
+        nextCursor: null,
+        counts: { albums: albums.length, tracks: 0, genres: 0, artists: artists.length },
+        snapshot: { albums, artists, tracks: [], genres: [] },
+      }),
+    });
+    const order = (railId: "random-albums" | "random-artists") =>
+      library.getHomeRails()?.find(rail => rail.id === railId)?.items.map(item => item.id);
+    const albumOrder = order("random-albums");
+    const artistOrder = order("random-artists");
+    const refreshed = library.refreshHomeRail("random-albums");
+    const refreshedAlbumOrder = refreshed?.find(rail => rail.id === "random-albums")?.items.map(item => item.id);
+    expect(refreshedAlbumOrder).not.toEqual(albumOrder);
+    expect(order("random-artists")).toEqual(artistOrder);
+
+    db.close();
+    db = new NodeSqliteDatabase(path);
+    const reopened = createCachedLibrary(db, "speaker", deps);
+    expect(reopened.getHomeRails()?.find(rail => rail.id === "random-albums")?.items.map(item => item.id)).toEqual(refreshedAlbumOrder);
+    expect(reopened.getHomeRails()?.find(rail => rail.id === "random-artists")?.items.map(item => item.id)).toEqual(artistOrder);
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("paginates random albums in seeded Home order and rejects a cursor after rail refresh", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", deps);
+    const albums = Array.from({ length: 15 }, (_, index) => ({ sourceKey: `album-${index}`, title: `Album ${index}` }));
+    await library.refresh({
+      fetchPage: async () => ({
+        consistencyToken: "fixture",
+        nextCursor: null,
+        counts: { albums: albums.length, tracks: 0, genres: 0, artists: 0 },
+        snapshot: { albums, artists: [], tracks: [], genres: [] },
+      }),
+    });
+    const homeOrder = library.getHomeRails()?.find(rail => rail.id === "random-albums")?.items.map(item => item.id);
+    const firstPage = library.getHomeRailPage("random-albums", { pageSize: 10 });
+    expect(firstPage?.items.map(item => item.id)).toEqual(homeOrder?.slice(0, 10));
+    expect(firstPage?.items).toHaveLength(10);
+    expect(firstPage?.nextCursor).toBeTruthy();
+    const cursor = firstPage?.nextCursor;
+    if (!cursor) throw new Error("Missing next page cursor");
+    const secondPage = library.getHomeRailPage("random-albums", { pageSize: 10, cursor });
+    expect(secondPage?.items).toHaveLength(5);
+    expect([...firstPage!.items, ...secondPage!.items].map(item => item.id)).toEqual(
+      library.getHomeRailPage("random-albums", { pageSize: 15 })?.items.map(item => item.id),
+    );
+    library.refreshHomeRail("random-albums");
+    expect(() => library.getHomeRailPage("random-albums", { pageSize: 10, cursor })).toThrow();
+  } finally {
+    db.close();
+  }
+});
+
+it("persists independent album, artist, and track favourites across reopening", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "revolve-favourite-"));
+  const path = join(directory, "library.sqlite");
+  let db = new NodeSqliteDatabase(path);
+  try {
+    const library = createCachedLibrary(db, "demo", deps);
+    await library.refresh(createDemoCatalogueSource());
+    const album = library.queries.listAlbums().items[0];
+    const artist = library.queries.listArtists().items[0];
+    const track = library.queries.listTracks().items[0];
+    if (!album || !artist || !track) throw new Error("Missing demo entities");
+    expect(library.isAlbumFavourite(album.id)).toBe(false);
+    library.setAlbumFavourite(album.id, true);
+    library.setFavourite(artist.id, true);
+    library.setFavourite(track.id, true);
+    expect(library.isFavourite(artist.id)).toBe(true);
+    expect(library.isFavourite(track.id)).toBe(true);
+    expect(library.isFavourite(album.id)).toBe(true);
+    library.setFavourite(artist.id, false);
+    expect(library.isFavourite(album.id)).toBe(true);
+    expect(library.isFavourite(track.id)).toBe(true);
+    library.setFavourite(artist.id, true);
+    db.close();
+    db = new NodeSqliteDatabase(path);
+    const reopened = createCachedLibrary(db, "demo", deps);
+    expect(reopened.isAlbumFavourite(album.id)).toBe(true);
+    expect(reopened.isFavourite(artist.id)).toBe(true);
+    expect(reopened.isFavourite(track.id)).toBe(true);
+    expect(reopened.getHomeRails()?.find(rail => rail.id === "favourite-albums")?.items.map(item => item.id)).toContain(album.id);
+    reopened.setAlbumFavourite(album.id, false);
+    expect(reopened.isAlbumFavourite(album.id)).toBe(false);
+    expect(reopened.getHomeRails()?.find(rail => rail.id === "favourite-albums")?.items).toEqual([]);
+    expect(() => reopened.setAlbumFavourite("missing-album", true)).toThrow();
+    expect(() => reopened.setFavourite("missing-id", true)).toThrow();
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 it("publishes the demo albums, multi-disc tracks, and searchable synthetic genres", async () => {
   const db = new NodeSqliteDatabase(":memory:");
   try {

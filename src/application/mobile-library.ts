@@ -22,6 +22,12 @@ export function openMobileLibrary(mode: LibraryMode) {
       queries: library.queries,
       getRevision: library.getRevision,
       getHomeRails: library.getHomeRails,
+      refreshHomeRail: library.refreshHomeRail,
+      getHomeRailPage: library.getHomeRailPage,
+      isFavourite: library.isFavourite,
+      setFavourite: library.setFavourite,
+      isAlbumFavourite: library.isAlbumFavourite,
+      setAlbumFavourite: library.setAlbumFavourite,
       refresh: (signal: AbortSignal) => library.refresh(source, signal),
       close: () => db.close(),
     };

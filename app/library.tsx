@@ -120,7 +120,9 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
         <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} />
       </View>
       {library && revision && (
-        <LibraryExplorer key={revision} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} renderArtwork={({ title, artworkUri }) => (
+        <LibraryExplorer key={revision} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId}
+          favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
+          renderArtwork={({ title, artworkUri }) => (
           demo
             ? <AlbumArtwork label={title} uri={null} />
             : <CachedAlbumArtwork label={title} path={artworkUri} resolve={resolveArtwork} />

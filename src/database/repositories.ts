@@ -10,8 +10,8 @@ export function createRepositories(db: SqlDatabase) {
     isFavourite(identityId: string): boolean {
       return db.prepare("SELECT 1 AS found FROM favourites WHERE identity_id = ?").get(identityId)?.found === 1;
     },
-    setFavourite(identityId: string, value: boolean): void {
-      if (value) db.prepare("INSERT INTO favourites (identity_id, created_at) VALUES (?, ?) ON CONFLICT(identity_id) DO NOTHING").run(identityId, new Date().toISOString());
+    setFavourite(identityId: string, value: boolean, createdAt = new Date().toISOString()): void {
+      if (value) db.prepare("INSERT INTO favourites (identity_id, created_at) VALUES (?, ?) ON CONFLICT(identity_id) DO NOTHING").run(identityId, createdAt);
       else db.prepare("DELETE FROM favourites WHERE identity_id = ?").run(identityId);
     },
     listHomeSections(): Record<string, unknown>[] {
