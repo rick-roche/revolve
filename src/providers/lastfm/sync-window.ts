@@ -55,6 +55,7 @@ export async function coordinateLastFmFetchWindow(
   const from = options.continuation?.from ?? computeIncrementalFromTimestamp(options.lastSyncedAt ?? null);
   let totalPages = options.continuation?.totalPages;
   const firstPage = options.continuation?.nextPage ?? 1;
+  let total = options.continuation?.total;
   if (options.continuation && (!Number.isSafeInteger(firstPage) || firstPage <= 1 ||
     !Number.isSafeInteger(totalPages) || totalPages! < firstPage || !Number.isSafeInteger(from) || from < 0 ||
     options.continuation.pageSize !== options.pageSize || !Number.isSafeInteger(options.continuation.total) ||
@@ -86,10 +87,11 @@ export async function coordinateLastFmFetchWindow(
         !Number.isSafeInteger(result.totalPages) || result.totalPages !== expectedPages ||
         result.nowPlayingCount < 0 || result.nowPlayingCount > 1 || (!emptyPage && !validRawCount) ||
         (totalPages !== undefined && result.totalPages !== totalPages) ||
-        (options.continuation && result.total !== options.continuation.total)) {
+        (total !== undefined && result.total !== total)) {
         return { status: "failed", records, advancementTimestamp: null, error: { code: "invalid-pagination" } };
       }
       totalPages = result.totalPages;
+      total = result.total;
       if (emptyPage) return { status: "complete", records, advancementTimestamp: to };
       records.push(...result.records.map(record => {
         const key = recordOccurrenceKey(record);

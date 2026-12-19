@@ -97,6 +97,21 @@ describe("Last.fm bounded foreground fetch window", () => {
     expect(changing).toMatchObject({ status: "failed", advancementTimestamp: null, error: { code: "invalid-pagination" } });
   });
 
+  it("rejects a changed total within a run even when page totals and counts fit", async () => {
+    let page = 0;
+    const changing = await coordinateLastFmFetchWindow(async () => {
+      page++;
+      const total = page === 1 ? 20 : 19;
+      const rawTrackCount = page === 1 ? 10 : 9;
+      return {
+        page, records: [], totalPages: 2, pageSize: 10, total, rawTrackCount, nowPlayingCount: 0,
+      };
+    }, { now: () => new Date(1_000_000), maxPages: 2, pageSize: 10 });
+    expect(changing).toMatchObject({
+      status: "failed", advancementTimestamp: null, error: { code: "invalid-pagination" },
+    });
+  });
+
   it("assigns same-second duplicate keys across pages consistently for overlapping windows", async () => {
     const run = async (from: number) => {
       const observedBounds: string[][] = [];

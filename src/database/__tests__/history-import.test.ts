@@ -10,7 +10,7 @@ describe("portable and Last.fm history", () => {
       { artist: { "#text": "Artist" }, name: "Song", date: { uts: "100" } },
       { artist: { "#text": "Artist" }, name: "Song", date: { uts: "100" } },
       { artist: "Artist", name: "Live", "@attr": { nowplaying: "true" } },
-    ], "@attr": { page: "1", totalPages: "1" } } })) });
+    ], "@attr": { page: "1", perPage: "10", total: "2", totalPages: "1" } } })) });
     const result = await client({ from: 0, page: 1, limit: 10 });
     expect(result.records.map(record => record.sourceEventKey)).toEqual(["100:0:artist:song", "100:1:artist:song"]);
   });
