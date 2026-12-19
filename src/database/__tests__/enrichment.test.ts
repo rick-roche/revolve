@@ -1,9 +1,76 @@
-import { expect, it } from "vitest";
-import { parsePartialReleaseDate } from "../../providers/musicbrainz/musicbrainz-client";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { NodeSqliteDatabase } from "../node-driver";
+import { migrate } from "../migrations";
+import { publishCatalogue } from "../catalogue-publisher";
+import { getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride } from "../enrichment";
+import { createMusicBrainzClient, parsePartialReleaseDate } from "../../providers/musicbrainz/musicbrainz-client";
+
+let db: NodeSqliteDatabase;
+beforeEach(() => { db = new NodeSqliteDatabase(":memory:"); migrate(db); });
+afterEach(() => db.close());
+const deps = { clock: { now: () => new Date("2026-01-01T00:00:00.000Z") }, idGenerator: (() => { let n = 0; return () => `id-${++n}`; })() };
+function addAlbums(keys: string[]) {
+  publishCatalogue(db, { providerId: "test", revision: `${Date.now()}-${Math.random()}`, snapshot: {
+    artists: [{ sourceKey: "artist", name: "Artist" }], genres: [],
+    albums: keys.map(sourceKey => ({ sourceKey, title: sourceKey, albumArtistKey: "artist" })),
+    tracks: keys.map((albumKey, index) => ({ sourceKey: `track-${albumKey}`, albumKey, title: "Song", trackNumber: index + 1, discNumber: 1, durationSeconds: 100, playableRef: "local" })),
+  } }, deps);
+}
+const negative = { status: "negative" as const, evidence: {} };
+const matched = { status: "matched" as const, originalDate: parsePartialReleaseDate("1997")!, confidence: 1, evidence: {} };
 
 it("parses release date precision without inventing a day", () => {
   expect(parsePartialReleaseDate("1997")).toMatchObject({ raw: "1997", precision: "year", start: "1997", end: "1997" });
   expect(parsePartialReleaseDate("1997-05")).toMatchObject({ precision: "month", start: "1997-05", end: "1997-05" });
   expect(parsePartialReleaseDate("1997-05-21")).toMatchObject({ precision: "day", start: "1997-05-21", end: "1997-05-21" });
   expect(parsePartialReleaseDate("1997-02-29")).toBeNull();
+});
+
+it("requires opt-in without invoking a client", async () => {
+  addAlbums(["album"]);
+  const client = { lookupAlbum: async () => { throw new Error("must not call"); } };
+  expect(await runAlbumEnrichment(db, client, deps, { optIn: false })).toMatchObject({ skippedReason: "opt_in_required", processed: 0 });
+});
+
+it("spaces consecutive requests and honors Retry-After on 429", async () => {
+  let now = 0; const sleeps: number[] = []; let requests = 0;
+  const client = createMusicBrainzClient({ userAgent: "test", clock: { now: () => now }, sleep: async ms => { sleeps.push(ms); now += ms; },
+    fetchFn: async () => { requests++; return requests === 1 ? new Response("", { status: 429, headers: { "Retry-After": "3" } }) :
+      new Response(JSON.stringify({ "release-groups": [] }), { status: 200 }); } });
+  await client.lookupAlbum({ artist: "A", album: "one" });
+  await client.lookupAlbum({ artist: "A", album: "two" });
+  expect(sleeps).toEqual([3000, 1000]);
+});
+
+it("caches negative and ambiguous outcomes for 30 days and positive matches for 180 days", async () => {
+  addAlbums(["negative", "ambiguous", "matched"]);
+  const outcomes = [negative, { status: "ambiguous" as const, evidence: [] }, matched];
+  let calls = 0;
+  const client = { lookupAlbum: async () => outcomes[calls++]! };
+  await runAlbumEnrichment(db, client, deps, { optIn: true });
+  await runAlbumEnrichment(db, client, deps, { optIn: true });
+  expect(calls).toBe(3);
+  const rows = db.prepare("SELECT entity_id,status,expires_at FROM enrichment_cache ORDER BY entity_id").all();
+  expect(rows).toHaveLength(3);
+  expect(rows[0]?.expires_at).toBe("2026-01-31T00:00:00.000Z");
+  expect(rows[1]?.expires_at).toBe("2026-01-31T00:00:00.000Z");
+  expect(rows[2]?.expires_at).toBe("2026-06-30T00:00:00.000Z");
+});
+
+it("manual override updates and remains authoritative through enrichment", async () => {
+  addAlbums(["album"]);
+  const album = db.prepare("SELECT identity_id FROM albums").get() as { identity_id: string };
+  setManualReleaseDateOverride(db, album.identity_id, "1984-05", deps);
+  await runAlbumEnrichment(db, { lookupAlbum: async () => matched }, deps, { optIn: true });
+  expect(db.prepare("SELECT release_date_start,release_date_precision FROM albums").get()).toEqual({ release_date_start: "1984-05", release_date_precision: "month" });
+});
+
+it("reports release-date coverage accurately", async () => {
+  addAlbums(["matched", "negative", "ambiguous", "override", "unknown"]);
+  const ids = db.prepare("SELECT identity_id,title FROM albums").all() as { identity_id: string; title: string }[];
+  setManualReleaseDateOverride(db, ids.find(x => x.title === "override")!.identity_id, "2000", deps);
+  const outcomes = [matched, negative, { status: "ambiguous" as const, evidence: [] }, negative, negative];
+  let index = 0;
+  await runAlbumEnrichment(db, { lookupAlbum: async () => outcomes[index++]! }, deps, { optIn: true });
+  expect(getReleaseDateCoverage(db)).toEqual({ totalAlbums: 5, knownOriginalDate: 2, unknownOriginalDate: 3, overriddenCount: 1, cachedNegativeOrAmbiguous: 3 });
 });
