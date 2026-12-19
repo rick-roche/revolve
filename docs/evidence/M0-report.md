@@ -4,10 +4,11 @@
 - **Revision:** `214fe99` (M1.1–M1.4 + migration 002 complete; live LAN Control API + live UPnP port `1400` probes executed; ADR-005 Option A approved by owner; Xcode `27.3` installed)
 - **Scope executed:** M0.1 primary-source verification + M0 Step 2 environment inventory + passive Bonjour `_sonos._tcp` discovery + live read-only Sonos LAN Control API (`wss://:1443`) probe + **live read-only Sonos UPnP `ContentDirectory:1` (`port 1400`) probe** on owner's S2 speakers (`98.1-83231`). Zero playback/queue/volume mutations performed; zero secrets or private identifiers committed.
 - **Parallel authorization:** Owner explicitly authorized simulator-only M1/M4 work in parallel, and on 18 Dec 2026 approved **Option A (personal-use local Sonos UPnP on port 1400)** in `docs/adr/0005-sonos-local-upnp-adapter.md`.
+- **Documentation reconciliation:** 19 Dec 2026; G9/G11 summaries aligned with the detailed evidence below. No new hardware test was performed by this reconciliation.
 
 ## Overall Gate Verdict
 
-**`IN PROGRESS — G0 AND G2 PASS; PHYSICAL iPHONE CONNECTION, ORDERED PLAYBACK, QUEUE, AND FORCE-QUIT ACCEPTANCE REMAIN PARTIAL`**
+**`IN PROGRESS — G0 (PERSONAL-USE DECISION) AND G2 (HOST PROBE) PASS; PHYSICAL CONNECTION, ORDERED PLAYBACK, QUEUE, AND RELEASE ACCEPTANCE REMAIN OPEN/PARTIAL`**
 
 Live read-only testing on owner's S2 speakers (`98.1-83231`, `apiVersion: 1.55.0`) proved:
 1. **LAN Control API v1 (`wss://:1443`)** works for `groups`, `playback`, `playbackMetadata`, `groupVolume`, `favorites`, and `playlists`, **but does NOT expose local NAS catalog browse or local queue** (`ERROR_UNSUPPORTED_NAMESPACE`).
@@ -27,9 +28,9 @@ Live read-only testing on owner's S2 speakers (`98.1-83231`, `apiVersion: 1.55.0
 | G6 | Track ordering reliable for multidisc | **PARTIAL / CAVEAT RECORDED** | 45 albums with disc hints found; 3 sampled multidisc albums from `A:ALBUM/*`: 2 returned clean Disc 1 → Disc 2 (`[1..12, 1..8]` and `[1..7, 1..9]`), while **1 returned interleaved track numbers (`[1, 1, 2, 2, 3..15]`)** where Sonos sorted duplicate track numbers without disc separation. Sync must preserve `A:ALBUM/*` container order + detect interleaved/duplicate track numbers rather than blindly sorting by `trackNumber` alone. |
 | G7 | Queue survives app termination | **PARTIAL PASS** | After force-quitting and reopening the app, the owner confirmed it reconnected and displayed queue count `7,561` / update ID `4` (same count and ID as the last recorded post-probe read). Exact queue contents/order were not compared; the earlier restoration uncertainty remains. |
 | G8 | Play next, seek, grouping, per-room volume, queue editing | **NOT RUN** | Pending M0.4 / M3 capability-by-capability verification. |
-| G9 | Date/genre/artwork coverage | **PASS (Gaps documented)** | Artwork URI returned HTTP `200` (`image/jpeg`, `75,046` bytes). `A:GENRE` has `67` genres containing `object.container.albumlist` + `object.container.person.musicArtist`; genre-to-canonical-album links remain unverified and are excluded from the app's Sonos import. `dc:date` and `res_duration` are absent on `A:TRACKS`. |
+| G9 | Date/genre/artwork coverage | **PARTIAL** | Host probe: artwork URI returned HTTP `200` (`image/jpeg`, `75,046` bytes). `A:GENRE` has `67` genres containing `object.container.albumlist` + `object.container.person.musicArtist`; genre-to-canonical-album links remain unverified and are excluded from the app's Sonos import. `dc:date` and `res_duration` are absent on `A:TRACKS`. Owner reports artwork persistence is unreliable. |
 | G10 | Android platform permissions and playback | **NOT RUN** | Android release gate; separate physical Android test. |
-| G11 | Native installation/update persistence | **NOT RUN** | Release gate; requires signed build upgrade test. |
+| G11 | Native installation/update persistence | **PARTIAL** | Signed development build installed/launched on a physical iPhone and signature verified (M0.2); this is not a distributable release. Metro-off launch and signed upgrade preserving data remain unverified. |
 
 ## M0.4 — Bounded Live Queue / Transport Probe (18 Dec 2026)
 
@@ -93,11 +94,9 @@ Live read-only testing on owner's S2 speakers (`98.1-83231`, `apiVersion: 1.55.0
 - **Multicast / SSDP** (`https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.networking.multicast`, `https://developer.apple.com/news/?id=0oi77447`): UDP multicast/broadcast (including SSDP) on physical iOS devices requires the restricted `com.apple.developer.networking.multicast` entitlement, which requires a paid Apple Developer account and Apple approval. Avoid SSDP if Bonjour or documented direct-IP works.
 - **ATS Local Networking** (`https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowslocalnetworking`): Covers `.local`, unqualified names, and LAN IPs, but does not excuse weak TLS or disabled certificate validation.
 
-## Owner Decisions Needed for G0
+## G0 Decision and Remaining Route Boundary
 
-1. **Seek Sonos authorization / partner access** for the LAN Control API (slow/uncertain for an individual developer).
-2. **Explicitly revise scope/architecture via ADR** (e.g., personal-use protocol/architecture decision, or alternative catalog/control approach — must be explicitly approved by owner; no silent switch).
-3. **Continue simulator-only M1 + M4** (contracts, SQLite, deterministic simulator, pure-domain query engine) while deciding G0, then revisit real hardware integration.
+The owner accepted the personal-use local UPnP route in [ADR-005](../adr/0005-sonos-local-upnp-adapter.md). That decision does not establish Sonos endorsement, vendor authorization, or public distribution rights. For a public/vendor-authorized route, seek Sonos authorization and re-evaluate terms. If the private-use boundary is not acceptable, return to the owner for a scope decision or stop; do not silently substitute another integration.
 
 ## M0 Step 2 — Owner Environment & Passive Discovery (Recorded 17 Dec 2026)
 
@@ -105,8 +104,8 @@ Sanitized environment details (private IPs, RINCON serials, and room names inten
 - **Sonos speakers:** Sonos Move, Era 100, Era 100 SL, Sonos One (4 speakers total, S2 expected; exact firmware pending active discovery/handshake).
 - **Local library size:** ~7,598 tracks currently.
 - **Target iPhone:** iPhone 13 mini, iOS 27.
-- **Mac / Xcode:** `xcode-select` CLT version 2416 active; full `Xcode.app` not yet active (`xcodebuild` requires `Xcode.app` for local free Personal Team iPhone builds).
+- **Mac / Xcode (initial inventory, 17 Dec 2026):** `xcode-select` CLT version 2416 was active; full `Xcode.app` was not yet active. **Update (18 Dec 2026):** Xcode `27.3` (`Build 27C47`) was installed and used for the signed physical-device build documented in M0.2.
 - **Signing preference:** Free Apple ID (7-day Personal Team) for M0 spikes; paid Apple Developer Program only if required by entitlements or later distribution.
 - **Network topology:** Local Wi-Fi LAN.
-- **Passive Bonjour check (`dns-sd -B _sonos._tcp local.`):** **PASS (macOS pre-check)** — all 4 speakers advertised `_sonos._tcp` immediately on Wi-Fi. This indicates iOS discovery can target standard Bonjour (`NSBonjourServices` + `NSLocalNetworkUsageDescription`) rather than SSDP UDP multicast (`com.apple.developer.networking.multicast`), avoiding the paid-only restricted multicast entitlement for discovery. Physical iPhone verification (G1) remains `NOT RUN` pending full `Xcode.app` and M0.2 build.
+- **Passive Bonjour check (`dns-sd -B _sonos._tcp local.`):** **PASS (macOS pre-check)** — all 4 speakers advertised `_sonos._tcp` immediately on Wi-Fi. This indicates iOS discovery can target standard Bonjour (`NSBonjourServices` + `NSLocalNetworkUsageDescription`) rather than SSDP UDP multicast (`com.apple.developer.networking.multicast`), avoiding the paid-only restricted multicast entitlement for discovery. Physical iPhone verification of discovery (G1) remains `NOT RUN`; the M0.2 signed build verified direct-IP permission recovery, not Bonjour discovery.
 - **Owner G0 direction:** Test the Sonos LAN Control API (`wss://<player>:1443/websocket/api`, subprotocol `v1.api.smartspeaker.audio`) once owner provides a Sonos Developer `X-Sonos-Api-Key` (never committed).

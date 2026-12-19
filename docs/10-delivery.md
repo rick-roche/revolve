@@ -1,13 +1,13 @@
 # Sequenced delivery backlog
 
-Owner approves M0 before real adapter development. Each row is a small reviewable task (split further if needed), depends on prior row unless specified. Every task follows AGENTS.md DoD and cites requirement IDs. Simulator-only work allowed separately by owner; no real release until gate passes.
+M0 evidence and ADR-005's owner decision are recorded in [feasibility](00-feasibility.md), the [M0 report](evidence/M0-report.md), and [ADR-005](adr/0005-sonos-local-upnp-adapter.md). The personal-use UPnP decision does not establish vendor authorization or public distribution clearance. M0 remains in progress; implementation and simulator evidence do not close physical acceptance gates. Each row is a small reviewable task (split further if needed), depends on prior row unless specified. Every task follows AGENTS.md DoD and cites requirement IDs. Simulator-only work is not real-device acceptance.
 
 | Task | Deliverable / acceptance evidence | Requirements |
 |---|---|---|
-| M0.1 | Vendor terms and sanctioned access report; G0 PASS or stop | P01,P02,P09,P11 |
-| M0.2 | Signed physical iPhone spike, permissions/discovery/reconnect, no security weakening — discovery owner-confirmed; permissions/reconnect remain open | P01,P02 |
-| M0.3 | Read-only paginated catalogue evidence, field matrix and sample/order — collection reading owner-confirmed; completeness/pagination/field evidence remain open | P02,P05,P13,P14 |
-| M0.4 | Owner-authorised test playback and queue, external state, force quit; capability matrix and gate decision — playback owner-confirmed; queue/external-state/force-quit checks remain open | P09–P11 |
+| M0.1 | Terms and route decision: owner approved personal-use UPnP only (G0); vendor authorization/public distribution remain unestablished — [ADR-005](adr/0005-sonos-local-upnp-adapter.md), [M0 report](evidence/M0-report.md) | P01,P02,P09,P11 |
+| M0.2 | Signed iPhone spike: discovery and selected permission/regrant checks reported; physical Bonjour discovery, reconnect, and release installation criteria remain open — [M0 report](evidence/M0-report.md) | P01,P02 |
+| M0.3 | Host probe paginated catalogue and playable refs; owner confirms collection read. iPhone completeness, field matrix and full ordering acceptance remain open — [M0 report](evidence/M0-report.md) | P02,P05,P13,P14 |
+| M0.4 | Owner reports playback; host probe inspected queue. Audible ordered album, full queue, timeout/external-state and force-quit acceptance remain open — [M0 report](evidence/M0-report.md) | P09–P11 |
 | M1.1 | Expo project, strict TS, compatible pinned versions, CI scripts, native dev build | P01,P16 |
 | M1.2 | Theme, four tabs, safe areas, accessible primitives, simulator indicator; screenshots | P16 |
 | M1.3 | SQLite migration and stable identity baseline; rollback tests | P14,P15 |

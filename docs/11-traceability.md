@@ -1,6 +1,6 @@
 # Requirements traceability
 
-Initial status for every row: specified, NOT IMPLEMENTED / NOT RUN. Gated = real hardware dependent. Evidence paths to populate during development; do not check off until actual tests pass.
+Implementation and automated-test status are not hardware acceptance. Real-system gates and evidence provenance are maintained in [M0 feasibility](00-feasibility.md) and its dated [evidence report](evidence/M0-report.md); see [ADR-005](adr/0005-sonos-local-upnp-adapter.md) for the private-use boundary. Owner-reported checks, host probes, simulator results, and signed-device evidence must remain distinct. Do not mark a gated criterion complete from implementation or simulator evidence alone.
 
 | Requirement | Spec | Tasks | Acceptance test IDs / evidence |
 |---|---|---|---|
@@ -21,6 +21,10 @@ Initial status for every row: specified, NOT IMPLEMENTED / NOT RUN. Gated = real
 | P15 backup/security | 06,09,10 | M8.1–2,M9.1 | T40 export/restore/migrate, T41 credential/redaction/security, T42 reset/recovery |
 | P16 design/accessibility | 02,03,09 | M1.2,M8.3,M9.2 | T43 visual screenshots, T44 accessibility, T45 65k performance, T46 Android device |
 | P17 settings/health | 02,06 | M8.2 | T47 status/sync/retry/coverage, T48 diagnostics redaction |
+
+## Real-system gate status
+
+The current G0–G11 status is in [M0 feasibility](00-feasibility.md#capability-matrix-status-updated-2026-12-19), with details and provenance in [M0 report](evidence/M0-report.md). The personal-use decision for G0 is not vendor authorization or public distribution clearance. Physical acceptance remains incomplete; the summary is not a substitute for the per-test evidence below.
 
 ## Evidence format
 For each test ID record test path or manual script, revision/commit, device/OS/firmware if relevant, fixture size, expected/actual, PASS/FAIL/NOT RUN and artifact path. For performance include sample counts and p95; for screenshots include device/theme/state; for failures record issue and decision. Real Sonos gate evidence in `docs/evidence/M0-report.md`.

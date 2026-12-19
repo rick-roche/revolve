@@ -1,16 +1,16 @@
 # revolve.
 *Rediscover your collection.*
 
-**Specification v1.0 — 17 December 2026 | A+ Native | iPhone first, Android supported**
+**Specification v1.0 — 17 December 2026 | A+ Native | private-use iPhone first; Android unvalidated**
 
 Revolve is a beautiful, album-first controller for the digital music collection already indexed by Sonos. It makes choosing music enjoyable: a personal discovery home, smart playlists, meaningful shuffle, forgotten favourites and beautiful playback controls. Sonos plays the audio; Revolve runs entirely on the phone.
 
-This is a specification package, not an implemented application. No live hardware integration, credentials, builds, or benchmarks have been verified. M0 is a blocking feasibility gate for a real Sonos integration.
+The repository now contains an implemented native app and simulator-tested product slices. See the [delivery backlog](docs/10-delivery.md) and linked [evidence reports](docs/evidence/) for implementation and verification boundaries. The [M0 report](docs/evidence/M0-report.md) records host probes, owner-reported physical checks, and signed-device checks separately. M0 remains incomplete: partial smoke checks do not close the mandatory real-device gates.
 
 ## Start here
 1. Read [AGENTS.md](AGENTS.md), then [product](docs/01-product.md) and [architecture](docs/04-architecture.md).
-2. Execute only [M0 feasibility](docs/00-feasibility.md) first; record evidence and stop for the owner's decision if a required capability is blocked.
-3. Use [delivery backlog](docs/10-delivery.md) for subsequent small, independently verified slices. Simulator-only work may proceed if explicitly authorised, but does not establish real-device viability.
+2. Read the current [M0 feasibility record](docs/00-feasibility.md) and [ADR-005](docs/adr/0005-sonos-local-upnp-adapter.md): local UPnP is an owner-approved personal-use choice, not vendor authorization or public-distribution clearance.
+3. Use the [delivery backlog](docs/10-delivery.md) and linked evidence for implementation and acceptance status. Simulator and host probes do not establish signed-device or physical playback acceptance.
 4. Use [traceability](docs/11-traceability.md) and [quality](docs/09-quality.md) to verify completion.
 
 ## Specification map
@@ -38,4 +38,4 @@ This is a specification package, not an implemented application. No live hardwar
 
 **Proposed defaults:** React Native/Expo development builds, token-based styling, 90-day rediscovery cutoff, 12 home items, bounded queues, 1 GB artwork cache, exact rule/identity policies in this package. These refine earlier discussions, and may be revised by ADR if evidence warrants. No production server, PWA, Coolify, Cloudflare, Docker, or GHCR is required. Existing infrastructure can remain unrelated to Revolve.
 
-**Blocked:** supported/authorised Sonos local catalogue and queue/control access; actual metadata and ordering; Apple/Android permissions and signing; queue limits. Do not treat these as solved. No alternative server or music scanner without owner approval.
+**Release gates remain open:** G1 physical permission/discovery/reconnect, G3 audible ordered playback, G4 full queue acceptance, G5 state/error acceptance, G6 reliable multidisc ordering, G7 playback continuity after force-quit, G8 physical capability matrix, G10 Android, and G11 signed update/data preservation. G0 is accepted only as the owner's private-use decision in ADR-005; it does not establish Sonos endorsement or public rights. See [feasibility](docs/00-feasibility.md) for exact evidence and limitations. No public distribution or alternative architecture is authorized.
