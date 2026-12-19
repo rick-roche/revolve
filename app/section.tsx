@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { createMobileArtwork } from "../src/application/mobile-artwork";
 import { openMobileLibrary, type LibraryMode } from "../src/application/mobile-library";
 import { AlbumArtwork, CachedAlbumArtwork } from "../src/components/AlbumArtwork";
-import { isDemoModeBlocked, isDemoModeInput } from "./demo-mode";
+import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
 
 type RailId = "recently-added" | "new" | "rediscover" | "random-albums" | "random-artists" | "favourite-albums";
 type Page = NonNullable<ReturnType<ReturnType<typeof openMobileLibrary>["getHomeRailPage"]>>;

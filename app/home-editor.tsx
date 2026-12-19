@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../src/application/mobile-library";
-import { isDemoModeBlocked, isDemoModeInput } from "./demo-mode";
+import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
 
 type Mode = "cached" | "demo";
 type Library = ReturnType<typeof openMobileLibrary>;
