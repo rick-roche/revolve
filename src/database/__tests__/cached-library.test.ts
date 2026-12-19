@@ -9,6 +9,35 @@ import { NodeSqliteDatabase } from "../node-driver";
 
 const deps = { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: () => crypto.randomUUID() };
 
+it("resolves only active source references for the requested album and its track", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", deps);
+    await library.refresh({ fetchPage: async () => ({
+      consistencyToken: "fixture", nextCursor: null,
+      counts: { albums: 2, tracks: 2, genres: 0, artists: 0 },
+      snapshot: {
+        artists: [], genres: [],
+        albums: [{ sourceKey: "a", title: "First" }, { sourceKey: "b", title: "Second" }],
+        tracks: [
+          { sourceKey: "ta", albumKey: "a", title: "One", playableRef: "a" },
+          { sourceKey: "tb", albumKey: "b", title: "Two", playableRef: "b" },
+        ],
+      },
+    }) });
+    const first = library.queries.search("First").albums[0]!;
+    const one = library.queries.search("One").tracks[0]!;
+    const two = library.queries.search("Two").tracks[0]!;
+    expect(library.getPlaybackSource(first.id, one.id)).toEqual({ albumKey: "a", trackKey: "ta" });
+    expect(library.getPlaybackSource(first.id)).toEqual({ albumKey: "a" });
+    expect(() => library.getPlaybackSource(first.id, two.id)).toThrow(/track/i);
+    db.prepare("UPDATE source_references SET status='missing' WHERE source_key='a'").run();
+    expect(() => library.getPlaybackSource(first.id)).toThrow(/source/i);
+  } finally {
+    db.close();
+  }
+});
+
 it("reopens the published library without contacting the source and retains it after a failed refresh", async () => {
   const directory = mkdtempSync(join(tmpdir(), "revolve-library-"));
   const path = join(directory, "library.sqlite");

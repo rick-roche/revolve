@@ -48,6 +48,8 @@ export function openMobileLibrary(mode: LibraryMode) {
 
     return {
       queries: library.queries,
+      getPlaybackSource: library.getPlaybackSource,
+      getSelectedSonosConnection: () => readSonosConnection(db),
       getActiveSonosHost: () => activeSonosHost,
       recordObservedPlay: library.recordObservedPlay,
       runAlbumEnrichment: library.runAlbumEnrichment,

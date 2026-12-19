@@ -1,9 +1,12 @@
+import { fetch as expoFetch } from "expo/fetch";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { createMobileArtwork } from "../src/application/mobile-artwork";
+import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../src/application/album-session";
+import { prepareLibraryPlayback } from "../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../src/application/mobile-library";
 import { AlbumArtwork, CachedAlbumArtwork } from "../src/components/AlbumArtwork";
 import { LibraryExplorer } from "../src/components/library-explorer";
@@ -38,6 +41,10 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string>();
   const [downloadArtwork, setDownloadArtwork] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const playbackBusy = useRef(false);
+  const alive = useRef(true);
+  const demoSession = useRef<AlbumSession | null>(null);
   const request = useRef<AbortController | null>(null);
   const resolveArtwork = useMemo(() => createMobileArtwork(downloadArtwork, sonosHost), [downloadArtwork, sonosHost]);
 
@@ -69,6 +76,7 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
   }, [mode]);
 
   useEffect(() => {
+    alive.current = true;
     let opened: MobileLibrary | undefined;
     try {
       opened = openMobileLibrary(mode);
@@ -83,6 +91,7 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
       setOpening(false);
     }
     return () => {
+      alive.current = false;
       request.current?.abort();
       request.current = null;
       opened?.close();
@@ -94,6 +103,46 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
     setMessage("Refresh cancelled.");
   };
   const demo = mode === "demo";
+  const play = async (albumId: string, trackId?: string) => {
+    if (!library || playbackBusy.current) return;
+    playbackBusy.current = true;
+    setPlaying(true);
+    setMessage(undefined);
+    try {
+      const source = library.getPlaybackSource(albumId, trackId);
+      const connection = demo ? null : library.getSelectedSonosConnection();
+      if (!demo && !connection?.selectedHost) throw new Error("Connect to a Sonos room on Home first.");
+      const session = demo
+        ? (demoSession.current ??= createDemoAlbumSession())
+        : createAlbumSession(connection!.selectedHost!, expoFetch);
+      const prepared = await prepareLibraryPlayback(mode, source, session);
+      if (!alive.current) return;
+      Alert.alert(trackId ? "Play from this track?" : "Play this album?",
+        demo ? "This replaces the demo queue with the full album."
+          : `This replaces the Sonos queue in ${connection?.selectedRoomName ?? connection?.selectedHost} with the full album and turns off shuffle and repeat. Sonos must be stopped first.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Play", style: "destructive", onPress: () => {
+            if (playbackBusy.current) return;
+            playbackBusy.current = true;
+            setPlaying(true);
+            void prepared.play().then(() => {
+              if (alive.current) setMessage(demo ? "Playing in demo." : "Sonos confirmed playback.");
+            }).catch(error => {
+              if (alive.current) setMessage(error instanceof Error ? error.message : "Could not start playback.");
+            }).finally(() => {
+              playbackBusy.current = false;
+              if (alive.current) setPlaying(false);
+            });
+          } },
+        ]);
+    } catch (error) {
+      if (alive.current) setMessage(error instanceof Error ? error.message : "Could not prepare playback.");
+    } finally {
+      playbackBusy.current = false;
+      if (alive.current) setPlaying(false);
+    }
+  };
   return (
     <>
       <View style={styles.controls}>
@@ -109,10 +158,10 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
         )}
         {!demo && revision && <Text style={styles.copy}>Saved on this device. You can browse without Wi-Fi.</Text>}
         {message && <Text accessibilityRole="alert" style={styles.copy}>{message}</Text>}
-        {(opening || syncing) && (
+        {(opening || syncing || playing) && (
           <View accessibilityLiveRegion="polite" style={styles.progress}>
             <ActivityIndicator />
-            <Text style={styles.copy}>{opening ? "Opening library…" : "Importing library…"}</Text>
+            <Text style={styles.copy}>{opening ? "Opening library…" : syncing ? "Importing library…" : "Preparing playback…"}</Text>
           </View>
         )}
         {!demo && syncing && <LibraryButton title="Cancel import" onPress={cancel} />}
@@ -130,6 +179,7 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
       </View>
       {library && revision && (
         <LibraryExplorer key={revision} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId}
+          onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
           favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
           renderArtwork={({ title, artworkUri }) => (
           demo

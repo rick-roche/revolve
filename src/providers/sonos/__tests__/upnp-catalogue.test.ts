@@ -67,6 +67,29 @@ describe("complete Sonos catalogue acquisition", () => {
     expect(calls).not.toContain("A:GENRE/g");
   });
 
+  it("imports repeated album IDs once when only their artwork differs", async () => {
+    const data = {
+      "A:ALBUM:0": browseResponse(didl(
+        container("A:ALBUM/a", "Album", "<upnp:albumArtURI>/art/1</upnp:albumArtURI>") +
+        container("A:ALBUM/a", "Album", "<upnp:albumArtURI>/art/2</upnp:albumArtURI>"),
+      ), 2),
+      "A:ALBUM/a:0": browseResponse(didl('<item id="a1"><dc:title>Track</dc:title><res>x-file-cifs://nas/music/a</res></item>'), 1),
+    };
+    const result = await createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue();
+    expect(result.albums).toHaveLength(1);
+    expect(result.albums[0]?.tracks).toHaveLength(1);
+  });
+
+  it("rejects repeated album IDs with conflicting titles", async () => {
+    const data = {
+      "A:ALBUM:0": browseResponse(didl(
+        container("A:ALBUM/a", "First") + container("A:ALBUM/a", "Second"),
+      ), 2),
+      "A:ALBUM/a:0": browseResponse(didl('<item id="a1"><dc:title>Track</dc:title><res>x-file-cifs://nas/music/a</res></item>'), 1),
+    };
+    await expect(createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue()).rejects.toThrow(/ambiguous album/i);
+  });
+
   it("rejects catalogue pages whose UpdateID changes", async () => {
     const pages = {
       "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1, 2, 4),
@@ -96,6 +119,25 @@ describe("complete Sonos catalogue acquisition", () => {
       "x-smb://nas/music/02%20Track.flac",
       "http://192.168.1.10:3400/music/03.flac",
     ]);
+  });
+
+  it("imports a Sonos x-file-cifs resource with an empty authority without rewriting it", async () => {
+    const uri = "x-file-cifs:///music/Artist/Track.flac";
+    const data = {
+      "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1),
+      "A:ALBUM/a:0": browseResponse(didl(`<item id="a1"><dc:title>Track</dc:title><res>${uri}</res></item>`), 1),
+    };
+    const result = await createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue();
+    expect(result.albums[0]?.tracks[0]?.uri).toBe(uri);
+  });
+
+  it("imports a three-slash x-file-cifs URI with a one-character path", async () => {
+    const data = {
+      "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1),
+      "A:ALBUM/a:0": browseResponse(didl('<item id="a1"><dc:title>Track</dc:title><res>x-file-cifs:///a</res></item>'), 1),
+    };
+    const result = await createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue();
+    expect(result.albums[0]?.tracks[0]?.uri).toBe("x-file-cifs:///a");
   });
 
   it("rejects an aborted catalogue read", async () => {

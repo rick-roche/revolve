@@ -8,6 +8,7 @@ export const personalSonosHost = "192.168.1.193";
 const pageSize = 20;
 const maxAlbumTracks = 500;
 const maxQueueTracks = 500;
+const maxExistingQueueTracks = 10_000;
 const didlNamespace = "urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/";
 const services = {
   ContentDirectory: "/MediaServer/ContentDirectory/Control",
@@ -63,10 +64,11 @@ function localTrackUri(item: Element): string {
   if (
     uri.length > 4096 ||
     /[\u0000-\u001f]/.test(uri) ||
-    !/^(?:x-file-cifs|x-smb|http):\/\/[^/\s]+\/.+$/i.test(uri)
+    !(/^(?:x-file-cifs|x-smb|http):\/\/[^/\s]+\/.+$/i.test(uri) ||
+      /^x-file-cifs:\/\/\/[^/].*$/i.test(uri))
   ) {
     const scheme = uri.match(/^([a-z0-9+.-]+):/i)?.[1] ?? "unknown";
-    throw new Error(`Sonos queue editing requires local music library tracks (unsupported URI scheme: ${scheme}).`);
+    throw new Error(`Sonos returned an unsupported local track URI (scheme: ${scheme}).`);
   }
   return uri;
 }
@@ -96,7 +98,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
     const response = await soap("ContentDirectory", "Browse", {
       ObjectID: objectId, BrowseFlag: "BrowseDirectChildren", Filter: "*",
       StartingIndex: String(start), RequestedCount: String(count), SortCriteria: "",
-    });
+    }, objectId === "Q:0" ? playbackHost : host);
     const total = readNumber(required(response, "TotalMatches"), "TotalMatches");
     const returned = readNumber(required(response, "NumberReturned"), "NumberReturned");
     const updateId = required(response, "UpdateID");
@@ -137,12 +139,21 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
     checkCancelled();
     const albumsPage = await readAll("A:ALBUM", 100_000, signal);
     const snapshot = [];
+    const seenAlbums = new Map<string, { title: string; artist: string | undefined }>();
     for (const albumElement of albumsPage.entries) {
       checkCancelled();
       const id = readEntryId(albumElement, "container");
       if (!id.startsWith("A:ALBUM/")) throw new Error("Sonos returned an unexpected album ID.");
       const title = required(albumElement, "title");
       const artist = field(albumElement, "albumArtist") || field(albumElement, "creator") || field(albumElement, "artist");
+      const previous = seenAlbums.get(id);
+      if (previous) {
+        if (previous.title !== title || previous.artist !== artist) {
+          throw new Error("Sonos returned an ambiguous album ID.");
+        }
+        continue;
+      }
+      seenAlbums.set(id, { title, artist });
       const artworkValue = field(albumElement, "albumArtURI");
       const artwork = artworkValue && /^\/[^/\\\s][^\s]*$/.test(artworkValue) ? artworkValue : undefined;
       const tracksPage = await readAll(id, maxAlbumTracks, signal);
@@ -204,7 +215,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
   }
 
   async function readQueue(): Promise<Queue> {
-    const { entries, updateId } = await readAll("Q:0", maxQueueTracks);
+    const { entries, updateId } = await readAll("Q:0", maxExistingQueueTracks);
     const uris = entries.map((entry, index) => {
       if (readEntryId(entry, "item") !== `Q:0/${index + 1}`) {
         throw new Error("Sonos returned an unexpected queue position.");
@@ -330,19 +341,23 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
     async listAlbums(cursor: string | null) {
       const start = cursor === null ? 0 : readNumber(cursor, "album cursor");
       const { entries, total } = await browse("A:ALBUM", start, pageSize);
-      const albums = entries.map(entry => {
+      const pageAlbums = new Map<string, Summary>();
+      for (const entry of entries) {
         const id = readEntryId(entry, "container");
         if (!id.startsWith("A:ALBUM/")) throw new Error("Sonos returned an unexpected album ID.");
-        return {
+        const album = {
           id, title: required(entry, "title"),
           artist: field(entry, "albumArtist") || field(entry, "creator") || field(entry, "artist") || "Unknown artist",
         };
-      });
-      if (new Set(albums.map(album => album.id)).size !== albums.length) {
-        throw new Error("Sonos returned duplicate album IDs.");
+        const previous = pageAlbums.get(id);
+        if (previous && (previous.title !== album.title || previous.artist !== album.artist)) {
+          throw new Error("Sonos returned an ambiguous album ID.");
+        }
+        pageAlbums.set(id, album);
       }
+      const albums = [...pageAlbums.values()];
       for (const album of albums) summaries.set(album.id, album);
-      const end = start + albums.length;
+      const end = start + entries.length;
       return { albums, nextCursor: end < total ? String(end) : null };
     },
     async getAlbum(id: string) {

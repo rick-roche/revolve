@@ -70,6 +70,21 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
     },
     queries,
     getRevision,
+    getPlaybackSource(albumId: string, trackId?: string) {
+      const source = (id: string) => {
+        const rows = db.prepare("SELECT source_key FROM source_references WHERE provider_id = ? AND identity_id = ? AND status = 'active'").all(providerId, id);
+        if (rows.length !== 1 || typeof rows[0]?.source_key !== "string") {
+          throw new Error("The library item does not have an unambiguous active playback source. Refresh the library.");
+        }
+        return rows[0].source_key;
+      };
+      if (!queries.getAlbum(albumId)) throw new Error("The album is not available in the library.");
+      const albumKey = source(albumId);
+      if (trackId === undefined) return { albumKey };
+      const track = db.prepare("SELECT identity_id FROM tracks WHERE identity_id = ? AND album_id = ?").get(trackId, albumId);
+      if (!track) throw new Error("The selected track is not in this album.");
+      return { albumKey, trackKey: source(trackId) };
+    },
     listPlaylists: playlists.list,
     getPlaylist: playlists.get,
     saveStaticPlaylist: playlists.saveStatic,

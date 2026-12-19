@@ -9,7 +9,7 @@ type Props = {
   initialArtistId?: string | undefined;
   loading?: boolean;
   renderArtwork?: (album: { title: string; artworkUri: string | null }) => ReactNode;
-  onPlayTrack?: (trackId: string) => void;
+  onPlayTrack?: (trackId: string, albumId: string) => void;
   onPlayAlbum?: (albumId: string) => void;
   favourites?: { isFavourite: (id: string) => boolean; setFavourite: (id: string, value: boolean) => void };
 };
@@ -67,7 +67,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, load
       let disc: number | null = null;
       for (const track of detailTracks) {
         if (track.discNumber !== null && track.discNumber !== disc) { disc = track.discNumber; group(`Disc ${disc}`, `disc:${disc}:${detailOffset}`); }
-        rows.push({ key: track.id, label: `${track.trackNumber === null ? "" : `${track.trackNumber}. `}${track.title}`, favouriteId: track.id, ...(onPlayTrack ? { action: () => onPlayTrack(track.id) } : {}) });
+        rows.push({ key: track.id, label: `${track.trackNumber === null ? "" : `${track.trackNumber}. `}${track.title}`, favouriteId: track.id, ...(onPlayTrack ? { action: () => onPlayTrack(track.id, albumId) } : {}) });
       }
     }
   } else if (page.entity === "albums") {

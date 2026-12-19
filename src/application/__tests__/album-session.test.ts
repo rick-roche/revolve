@@ -20,6 +20,23 @@ describe("createAlbumSession", () => {
     ]);
   });
 
+  it("shows repeated album IDs once when their title and artist match", async () => {
+    const speaker = offline();
+    speaker.albumEntries = album + album.replace("</container>", "<upnp:albumArtURI>/art/2</upnp:albumArtURI></container>");
+    const session = createAlbumSession(host, speaker.fetchFn);
+    expect(await session.listAlbums(null)).toEqual({
+      albums: [{ id: "A:ALBUM/A&B", title: "A & B", artist: "The Artist" }],
+      nextCursor: null,
+    });
+    expect((await session.getAlbum("A:ALBUM/A&B")).tracks).toHaveLength(2);
+  });
+
+  it("rejects repeated album IDs with conflicting metadata", async () => {
+    const speaker = offline();
+    speaker.albumEntries = album + album.replace("The Artist", "Another Artist");
+    await expect(createAlbumSession(host, speaker.fetchFn).listAlbums(null)).rejects.toThrow(/ambiguous album/i);
+  });
+
   it("reads player state, including the Sonos PlayMode field", async () => {
     const session = createAlbumSession("192.168.1.193", offline().fetchFn);
     expect(await session.getState()).toEqual({
@@ -59,6 +76,33 @@ describe("createAlbumSession", () => {
     ]);
     expect(speaker.selected).toBe(2);
     expect(await session.getState()).toMatchObject({ status: "playing", queueCount: 2, playMode: "NORMAL" });
+  });
+
+  it("can replace a stopped existing queue larger than the resulting queue limit", async () => {
+    const speaker = offline();
+    speaker.queue = Array.from({ length: 7561 }, (_, index) => `old${index}`);
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    await session.playAlbum("A:ALBUM/A&B");
+    expect(speaker.queue).toEqual(["t2", "t1"]);
+  });
+
+  it("does not append when the resulting queue would exceed the editing limit", async () => {
+    const speaker = offline();
+    speaker.queue = Array.from({ length: 501 }, (_, index) => `old${index}`);
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    await expect(session.appendAlbum("A:ALBUM/A&B")).rejects.toThrow(/queue editing limit/i);
+    expect(speaker.writes).toEqual([]);
+  });
+
+  it("does not change a queue that exceeds the bounded inspection limit", async () => {
+    const speaker = offline();
+    speaker.queue = Array.from({ length: 10_001 }, (_, index) => `old${index}`);
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    await expect(session.playAlbum("A:ALBUM/A&B")).rejects.toThrow(/limit/i);
+    expect(speaker.writes).toEqual([]);
   });
 
   it("appends after existing entries without changing the source or mode", async () => {
@@ -109,14 +153,23 @@ describe("createAlbumSession", () => {
     expect(speaker.writes).toEqual([]);
   });
 
+  it("plays catalogue resources with Sonos empty-authority CIFS URIs without rewriting them", async () => {
+    const speaker = offline();
+    speaker.emptyAuthority = true;
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    await session.playAlbum("A:ALBUM/A&B");
+    expect(speaker.writes).toContain("Play");
+  });
+
   it("browses directly on a grouped member without topology calls and routes playback/queue to the group coordinator", async () => {
     const memberHost = "192.168.1.194";
-    const calls: { host: string; action: string }[] = [];
+    const calls: { host: string; action: string; queue?: boolean }[] = [];
     const speaker = offline();
     const routedFetch: typeof speaker.fetchFn = async (url, init) => {
       const targetHost = new URL(url).hostname;
       const [, action] = new Headers(init?.headers).get("SOAPAction")!.slice(1, -1).split("#");
-      calls.push({ host: targetHost, action: action! });
+      calls.push({ host: targetHost, action: action!, ...(String(init?.body).includes("<ObjectID>Q:0</ObjectID>") ? { queue: true } : {}) });
       if (action === "GetZoneGroupState") {
         const payload = `<ZoneGroupState>${escape(
           `<ZoneGroups><ZoneGroup Coordinator="${uuid}" ID="${uuid}:1"><ZoneGroupMember UUID="${uuid}" Location="http://${host}:1400/xml/device_description.xml" ZoneName="Living Room"/><ZoneGroupMember UUID="RINCON_MEMBER" Location="http://${memberHost}:1400/xml/device_description.xml" ZoneName="Kitchen"/></ZoneGroup></ZoneGroups>`,
@@ -135,6 +188,13 @@ describe("createAlbumSession", () => {
     expect(calls[0]).toEqual({ host: memberHost, action: "GetZoneGroupState" });
     expect(calls.slice(1).every(c => c.host === host)).toBe(true);
     expect(calls.some(c => c.action === "Play" && c.host === host)).toBe(true);
+
+    calls.length = 0;
+    speaker.status = "STOPPED";
+    await session.playAlbum("A:ALBUM/A&B");
+    const queueReads = calls.filter(call => call.queue);
+    expect(queueReads.length).toBeGreaterThan(0);
+    expect(queueReads.every(call => call.host === host)).toBe(true);
   });
 });
 
@@ -152,6 +212,8 @@ const browse = (entries: string, count: number, total = count, update = 10) =>
 function offline() {
   const speaker = {
     grouped: false,
+    albumEntries: album,
+    emptyAuthority: false,
     actions: [] as string[],
     writes: [] as string[],
     queue: ["old1", "old2", "old3", "old4"],
@@ -175,7 +237,7 @@ function offline() {
           payload = `<ZoneGroupState>${escape(`<ZoneGroups><ZoneGroup Coordinator="${uuid}"><ZoneGroupMember UUID="${uuid}" Location="http://${host}:1400/xml/device_description.xml"/>${speaker.grouped ? '<ZoneGroupMember UUID="other"/>' : ""}</ZoneGroup></ZoneGroups>`)}</ZoneGroupState>`;
           break;
         case "Browse": {
-          if (body.includes("<ObjectID>A:ALBUM</ObjectID>")) payload = browse(album, 1);
+          if (body.includes("<ObjectID>A:ALBUM</ObjectID>")) payload = browse(speaker.albumEntries, (speaker.albumEntries.match(/<container /g) ?? []).length);
           else if (body.includes("<ObjectID>A:ALBUM/A&amp;B</ObjectID>")) {
             payload = browse(track("t2", "Second on disc one", 1, 2) + track("t1", "First on disc two", 2, 1), 2);
           } else if (body.includes("<ObjectID>Q:0</ObjectID>")) {
@@ -244,6 +306,7 @@ function offline() {
           break;
         default: throw new Error(`Unexpected action ${action}`);
       }
+      if (speaker.emptyAuthority) payload = payload.replaceAll("x-file-cifs://library/", "x-file-cifs:///");
       return new Response(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:${action}Response xmlns:u="${service}">${payload}</u:${action}Response></s:Body></s:Envelope>`);
     },
   };
