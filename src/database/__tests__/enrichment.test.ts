@@ -91,6 +91,26 @@ it("honors a future HTTP-date Retry-After within the retry wait limit", async ()
   expect(requests).toBe(2);
 });
 
+it("uses fallback retry for parseable non-HTTP dates", async () => {
+  let now = Date.UTC(2026, 0, 1); const sleeps: number[] = []; let requests = 0;
+  const client = createMusicBrainzClient({
+    userAgent: "test",
+    clock: { now: () => now },
+    sleep: async ms => { sleeps.push(ms); now += ms; },
+    fetchFn: async () => {
+      requests++;
+      return requests === 1
+        ? new Response("", { status: 503, headers: { "Retry-After": "2026-01-01T00:00:05Z" } })
+        : new Response(JSON.stringify({ "release-groups": [] }), { status: 200 });
+    },
+  });
+
+  await client.lookupAlbum({ artist: "A", album: "malformed date retry" });
+
+  expect(sleeps).toEqual([1000]);
+  expect(requests).toBe(2);
+});
+
 it("does not retry before an HTTP-date Retry-After beyond the bounded wait", async () => {
   let now = Date.UTC(2026, 0, 1); let requests = 0;
   const retryAt = new Date(now + 9000).toUTCString();
