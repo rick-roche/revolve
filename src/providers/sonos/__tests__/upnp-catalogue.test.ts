@@ -75,6 +75,29 @@ describe("complete Sonos catalogue acquisition", () => {
     await expect(createSonosAlbums(personalSonosHost, fixtureFetch(pages)).getCompleteCatalogue()).rejects.toThrow(/changed/i);
   });
 
+  it("accepts x-smb, http local shares, and x-file-cifs paths containing spaces", async () => {
+    const albums = didl(container("A:ALBUM/a", "Album A"));
+    const track = (id: string, title: string, uri: string) =>
+      `<item id="${id}"><dc:title>${title}</dc:title><res>${uri}</res></item>`;
+    const data: Record<string, string> = {
+      "A:ALBUM:0": browseResponse(albums, 1),
+      "A:ALBUM/a:0": browseResponse(
+        didl(
+          track("t1", "One", "x-file-cifs://nas/music/Artist Name/01 Track.flac") +
+          track("t2", "Two", "x-smb://nas/music/02%20Track.flac") +
+          track("t3", "Three", "http://192.168.1.10:3400/music/03.flac"),
+        ),
+        3,
+      ),
+    };
+    const result = await createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue();
+    expect(result.albums[0]?.tracks.map(t => t.uri)).toEqual([
+      "x-file-cifs://nas/music/Artist Name/01 Track.flac",
+      "x-smb://nas/music/02%20Track.flac",
+      "http://192.168.1.10:3400/music/03.flac",
+    ]);
+  });
+
   it("rejects an aborted catalogue read", async () => {
     const data = {
       "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1),

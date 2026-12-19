@@ -60,8 +60,13 @@ type Queue = { uris: string[]; updateId: string };
 
 function localTrackUri(item: Element): string {
   const uri = required(item, "res");
-  if (!/^x-file-cifs:\/\/[^/\s]+\/\S+$/i.test(uri)) {
-    throw new Error("Sonos queue editing requires local music library tracks.");
+  if (
+    uri.length > 4096 ||
+    /[\u0000-\u001f]/.test(uri) ||
+    !/^(?:x-file-cifs|x-smb|http):\/\/[^/\s]+\/.+$/i.test(uri)
+  ) {
+    const scheme = uri.match(/^([a-z0-9+.-]+):/i)?.[1] ?? "unknown";
+    throw new Error(`Sonos queue editing requires local music library tracks (unsupported URI scheme: ${scheme}).`);
   }
   return uri;
 }
