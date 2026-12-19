@@ -6,12 +6,16 @@ import type { HomeRailId } from "../domain/query/default-rails";
 import { createLibraryQueries } from "../database/library-queries";
 import { migrate } from "../database/migrations";
 import { createRepositories } from "../database/repositories";
+import { createPlaylistStore } from "../database/playlists";
+import { executeMusicQuery } from "../database/query-executor";
+import { hashQueryIdentity } from "../domain/query/ranking";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies) {
   migrate(db);
   const queries = createLibraryQueries(db);
   const repositories = createRepositories(db);
+  const playlists = createPlaylistStore(db, deps);
   function getOrCreateInstallationId(): string {
     const row = db.prepare("SELECT value_json FROM app_settings WHERE key = 'installation_id'").get();
     if (row && typeof row.value_json === "string") {
@@ -29,9 +33,26 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
     if (typeof row.revision !== "string") throw new Error("Invalid local catalogue revision.");
     return row.revision;
   }
+  function localDate(now: Date): string { return [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-"); }
   return {
     queries,
     getRevision,
+    listPlaylists: playlists.list,
+    getPlaylist: playlists.get,
+    saveStaticPlaylist: playlists.saveStatic,
+    saveSmartPlaylist: playlists.saveSmart,
+    deletePlaylist: playlists.remove,
+    pinPlaylistToHome: playlists.pinToHome,
+    unpinPlaylistFromHome: playlists.unpinFromHome,
+    previewQuery(query: unknown, options: { pageSize?: number; cursor?: string } = {}) {
+      const revision = getRevision();
+      if (revision === null) return null;
+      const now = deps.clock.now(), date = localDate(now);
+      const seed = hashQueryIdentity(`${getOrCreateInstallationId()}:${date}`);
+      const result = executeMusicQuery(db, query, { nowIso: now.toISOString(), seed, catalogueRevision: revision, ...options });
+      return result.ok ? { ok: true as const, totalMatches: result.value.totalCount, items: result.value.items, nextCursor: result.value.nextCursor, revision }
+        : { ok: false as const, message: result.message };
+    },
     isFavourite(id: string) {
       return repositories.isFavourite(id);
     },

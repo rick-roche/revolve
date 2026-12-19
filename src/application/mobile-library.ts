@@ -20,6 +20,14 @@ export function openMobileLibrary(mode: LibraryMode) {
     const source = demo ? createDemoCatalogueSource() : createSonosCatalogueSource(personalSonosHost, expoFetch);
     return {
       queries: library.queries,
+      listPlaylists: library.listPlaylists,
+      getPlaylist: library.getPlaylist,
+      saveStaticPlaylist: library.saveStaticPlaylist,
+      saveSmartPlaylist: library.saveSmartPlaylist,
+      deletePlaylist: library.deletePlaylist,
+      pinPlaylistToHome: library.pinPlaylistToHome,
+      unpinPlaylistFromHome: library.unpinPlaylistFromHome,
+      previewQuery: library.previewQuery,
       getRevision: library.getRevision,
       getHomeRails: library.getHomeRails,
       refreshHomeRail: library.refreshHomeRail,
