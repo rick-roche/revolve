@@ -91,7 +91,7 @@ it("keeps addition provenance, original release precision, and recorded history 
       { title: "Known", detail: "Released 2025" },
     ]);
     expect(rails?.find(rail => rail.id === "rediscover")?.items).toMatchObject([
-      { title: "Known", detail: "Last recorded play 2025-01-01" },
+      { title: "Known", detail: "Rediscovery v1 · 2 recorded plays · Favourite · last played 2025-01-01" },
     ]);
     expect(rails?.find(rail => rail.id === "favourite-albums")?.items.map(item => item.id)).toEqual([known.id]);
   } finally {

@@ -1,17 +1,21 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import type { MusicQuery } from "../contracts/query";
+import type { PlaybackProvider } from "../contracts/providers";
+import { executeMixPlan } from "../application/mix-play";
+import { planAlbumShuffle, planBalancedTrackShuffle, planSurpriseMe, planTrackShuffle, type ShufflePlan, type ShuffleTrack } from "../domain/shuffle";
 type Playlist = { id: string; kind: "static"; name: string; trackIds: string[]; pinned: boolean } | { id: string; kind: "smart"; name: string; query: MusicQuery; pinned: boolean };
 
 type Library = {
-  previewQuery: (query: unknown, options?: { pageSize?: number }) => { ok: true; totalMatches: number; items: Array<Record<string, unknown>> } | { ok: false; message: string } | null;
+  previewQuery: (query: unknown, options?: { pageSize?: number }) => { ok: true; totalMatches: number; items: Record<string, unknown>[] } | { ok: false; message: string } | null;
   listPlaylists: () => Playlist[];
   saveSmartPlaylist: (input: { id?: string; name: string; query: unknown }) => unknown;
   saveStaticPlaylist: (input: { id?: string; name: string; trackIds: readonly string[] }) => unknown;
   deletePlaylist: (id: string) => void;
+  getHomeRails: () => { id: string; items: { id: string }[] }[] | null;
   pinPlaylistToHome: (id: string) => void;
   unpinPlaylistFromHome: (id: string) => void;
-  queries: { listArtists: (offset?: number, limit?: number) => { items: Array<{ id: string; name: string }> }; listGenres: (offset?: number, limit?: number) => { items: Array<{ id: string; name: string }> }; listTracks: (offset?: number, limit?: number) => { items: Array<{ id: string; title: string; albumTitle: string }> } };
+  queries: { listAlbums: (offset?: number, limit?: number) => { items: { id: string; title: string; trackCount: number; artistId: string | null }[] }; listArtists: (offset?: number, limit?: number) => { items: { id: string; name: string }[] }; listGenres: (offset?: number, limit?: number) => { items: { id: string; name: string }[] }; listTracks: (offset?: number, limit?: number, filters?: { albumId?: string }) => { items: { id: string; title: string; albumId: string; discNumber: number | null; trackNumber: number | null; albumTitle: string }[] } };
 };
 type Group = { all?: Filter[]; any?: Filter[] };
 type Leaf = { field: string; operator: string; value: string | number | boolean | string[] };
@@ -20,7 +24,7 @@ const button = { minHeight: 44, padding: 10, backgroundColor: "#eef0f5", borderR
 function Button({ title, onPress }: { title: string; onPress: () => void }) {
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled: false }} style={button} onPress={onPress}><Text>{title}</Text></Pressable>;
 }
-function GroupEditor({ group, change, depth, options }: { group: Group; change: (next: Group) => void; depth: number; options: { artists: Array<{id:string;name:string}>; genres: Array<{id:string;name:string}> } }) {
+function GroupEditor({ group, change, depth, options }: { group: Group; change: (next: Group) => void; depth: number; options: { artists: {id:string;name:string}[]; genres: {id:string;name:string}[] } }) {
   const key = "all" in group ? "all" : "any";
   const children = group[key] ?? [];
   const replace = (index: number, item: Filter | null) => change({ [key]: children.flatMap((child, i) => i === index ? item ? [item] : [] : [child]) });
@@ -38,7 +42,7 @@ function GroupEditor({ group, change, depth, options }: { group: Group; change: 
     {depth < 7 && children.length < 99 && <Button title="Add subgroup" onPress={() => change({ [key]: [...children, { all: [] }] })} />}
   </View>;
 }
-export function MixBuilder({ library }: { library: Library }) {
+export function MixBuilder({ library, simulator }: { library: Library; simulator: PlaybackProvider }) {
   const [entity, setEntity] = useState<"album" | "artist" | "track">("album");
   const [filter, setFilter] = useState<Group>({ all: [] });
   const [name, setName] = useState("");
@@ -48,14 +52,62 @@ export function MixBuilder({ library }: { library: Library }) {
   const [limit, setLimit] = useState("");
   const [preview, setPreview] = useState<ReturnType<Library["previewQuery"]>>();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
+  const [mixSeed, setMixSeed] = useState(1);
+  const [mixPlan, setMixPlan] = useState<ShufflePlan>();
+  const [playOutcome, setPlayOutcome] = useState<string>();
   const artists = library.queries.listArtists(0, 100).items, genres = library.queries.listGenres(0, 100).items;
   const query: MusicQuery = useMemo(() => ({ version: 1, entity, filter: filter as MusicQuery["filter"], orderBy: [{ field: sort as "title", direction }], ...(limit ? { limit: Number(limit) } : {}) }), [entity, filter, sort, direction, limit]);
   useEffect(() => { try { setPreview(library.previewQuery(query, { pageSize: 12 })); } catch (error) { setPreview(null); Alert.alert("Invalid query", error instanceof Error ? error.message : "Could not preview query."); } }, [query, library]);
   const refresh = () => setPlaylists(library.listPlaylists());
   useEffect(refresh, [library]);
   const save = () => { try { library.saveSmartPlaylist({ ...(id ? { id } : {}), name, query }); setId(undefined); setName(""); refresh(); } catch (error) { Alert.alert("Could not save mix", error instanceof Error ? error.message : "Invalid mix."); } };
+  const buildMix = (kind: "surprise" | "track" | "album" | "balanced" | "rediscovery", seed = mixSeed) => {
+    try {
+      const albums = library.queries.listAlbums(0, 500).items;
+      const sourceTracks = library.queries.listTracks(0, 500).items;
+      const tracks: ShuffleTrack[] = sourceTracks.flatMap(track => {
+        const album = albums.find(item => item.id === track.albumId);
+        if (!album || track.discNumber === null || track.trackNumber === null) return [];
+        return [{ id: track.id, albumId: track.albumId, primaryArtistId: album.artistId ?? "unknown", discNumber: track.discNumber, trackNumber: track.trackNumber, playableRef: track.id, title: track.title }];
+      });
+      const albumInputs = albums.map(album => {
+        const albumTracks = tracks.filter(track => track.albumId === album.id);
+        return { id: album.id, title: album.title, tracks: albumTracks, orderVerified: albumTracks.length === album.trackCount && albumTracks.length > 0, playCount: 0, lastPlayedAt: new Date(0), isFavourite: false };
+      });
+      const next = kind === "surprise" ? planSurpriseMe(albumInputs, { seed })
+        : kind === "album" ? planAlbumShuffle(albumInputs, { seed })
+          : kind === "balanced" ? planBalancedTrackShuffle(tracks, { seed })
+          : kind === "rediscovery" ? (() => {
+            const rankedAlbumIds = library.getHomeRails()?.find(rail => rail.id === "rediscover")?.items.map(item => item.id) ?? [];
+            const ranked = rankedAlbumIds.flatMap(albumId => tracks.filter(track => track.albumId === albumId));
+            const queued = ranked.slice(0, 250);
+            return { tracks: queued, totalEligibleCount: ranked.length, queuedCount: queued.length, remainingEligibleCount: Math.max(0, ranked.length - queued.length), skippedAlbums: [], disableNativeShuffle: false, algorithmVersion: "v1" as const };
+          })()
+              : planTrackShuffle(tracks, { seed });
+      setMixPlan(next);
+      setPlayOutcome(undefined);
+    } catch (error) { Alert.alert("Could not build mix", error instanceof Error ? error.message : "Local library snapshot is unavailable."); }
+  };
+  const playMix = async () => {
+    if (!mixPlan) return;
+    const outcome = await executeMixPlan({ provider: simulator, targetId: "sim-room-0", plan: mixPlan, idGenerator: () => `mix-${Date.now()}-${Math.random()}` });
+    const rooms = await simulator.listTargets();
+    const targetName = rooms.ok ? rooms.value.find(target => target.id === "sim-room-0")?.name ?? "unknown room" : "unknown room";
+    setPlayOutcome(`${outcome.status} · ${targetName}${outcome.message ? ` · ${outcome.message}` : ""}`);
+  };
   return <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
     <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: "700" }}>Mix builder</Text>
+    <Text accessibilityRole="header">Shuffle mixes</Text>
+    {(["surprise", "track", "album", "balanced", "rediscovery"] as const).map(kind => <Button key={kind} title={kind === "surprise" ? "Surprise me" : `${kind[0]!.toUpperCase()}${kind.slice(1)} shuffle`} onPress={() => buildMix(kind)} />)}
+    <Button title="Generate another mix" onPress={() => { const seed = mixSeed + 1; setMixSeed(seed); buildMix("surprise", seed); }} />
+    {mixPlan && <View accessibilityLiveRegion="polite" style={{ padding: 12, backgroundColor: "#fff", gap: 5 }}>
+      <Text accessibilityRole="header">Mix plan</Text>
+      <Text>Queued: {mixPlan.queuedCount}</Text><Text>Remaining eligible: {mixPlan.remainingEligibleCount}</Text>
+      <Text>Skipped albums: {mixPlan.skippedAlbums.length ? mixPlan.skippedAlbums.map(item => `${item.id} (${item.reason})`).join(", ") : "None"}</Text>
+      <Text>Unavoidable repeats: {mixPlan.unavoidableRepeats ?? 0}</Text>
+      <Button title="Play mix in simulator" onPress={() => { void playMix(); }} />
+      {playOutcome && <Text accessibilityRole="alert">Playback outcome · {playOutcome}</Text>}
+    </View>}
     <Text>Entity: {entity}</Text>{(["album", "artist", "track"] as const).map(value => <Button key={value} title={`Select ${value}`} onPress={() => setEntity(value)} />)}
     <GroupEditor group={filter} change={setFilter} depth={0} options={{ artists, genres }} />
     <Text>Sort field</Text><TextInput accessibilityLabel="Sort field" value={sort} onChangeText={setSort} style={{ borderWidth: 1, padding: 8 }} />
