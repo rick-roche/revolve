@@ -129,6 +129,31 @@ const migrations: { version: number; name: string; sql: string; backfill?(db: Sq
     CREATE INDEX listening_events_track_started_idx ON listening_events(matched_track_id, started_at);
     CREATE INDEX listening_observations_started_idx ON listening_observations(started_at);
   `,
+}, {
+  version: 8,
+  name: "008_metadata_enrichment",
+  sql: `
+    CREATE TABLE enrichment_cache (
+      entity_id TEXT NOT NULL REFERENCES identities(identity_id) ON DELETE CASCADE,
+      field TEXT NOT NULL, provider TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('matched','negative','ambiguous')),
+      value TEXT, precision TEXT CHECK(precision IN ('year','month','day')),
+      confidence REAL, evidence_json TEXT, fetched_at TEXT NOT NULL, expires_at TEXT NOT NULL,
+      PRIMARY KEY(entity_id, field, provider)
+    );
+    CREATE TABLE metadata_overrides (
+      entity_id TEXT NOT NULL REFERENCES identities(identity_id) ON DELETE CASCADE,
+      field TEXT NOT NULL, value TEXT NOT NULL,
+      precision TEXT CHECK(precision IN ('year','month','day')), updated_at TEXT NOT NULL,
+      PRIMARY KEY(entity_id, field)
+    );
+    CREATE TABLE enrichment_jobs (
+      entity_id TEXT NOT NULL REFERENCES identities(identity_id) ON DELETE CASCADE,
+      provider TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','completed','failed','cancelled')),
+      attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT, last_error TEXT, updated_at TEXT NOT NULL,
+      PRIMARY KEY(entity_id, provider)
+    );
+  `,
 }];
 
 export function migrate(db: SqlDatabase): void {

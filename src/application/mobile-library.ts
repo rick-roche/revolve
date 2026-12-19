@@ -21,6 +21,9 @@ export function openMobileLibrary(mode: LibraryMode) {
     return {
       queries: library.queries,
       recordObservedPlay: library.recordObservedPlay,
+      runAlbumEnrichment: library.runAlbumEnrichment,
+      setManualReleaseDateOverride: library.setManualReleaseDateOverride,
+      getReleaseDateCoverage: library.getReleaseDateCoverage,
       rebuildListeningStats: library.rebuildListeningStats,
       getListeningWindowStats: library.getListeningWindowStats,
       listPlaylists: library.listPlaylists,

@@ -11,6 +11,7 @@ import { createPlaylistStore } from "../database/playlists";
 import { executeMusicQuery } from "../database/query-executor";
 import { hashQueryIdentity } from "../domain/query/ranking";
 import { getListeningWindowStats, rebuildListeningStats, recordObservedPlay } from "../database/listening-stats";
+import { getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride } from "../database/enrichment";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies) {
@@ -40,6 +41,9 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
   const today = () => localDate(deps.clock.now());
   return {
     recordObservedPlay: (input: Parameters<typeof recordObservedPlay>[1]) => recordObservedPlay(db, input, deps),
+    runAlbumEnrichment: (client: Parameters<typeof runAlbumEnrichment>[1], options: Parameters<typeof runAlbumEnrichment>[3]) => runAlbumEnrichment(db, client, deps, options),
+    setManualReleaseDateOverride: (albumId: string, rawDate: string) => setManualReleaseDateOverride(db, albumId, rawDate, deps),
+    getReleaseDateCoverage: () => getReleaseDateCoverage(db),
     rebuildListeningStats: () => rebuildListeningStats(db),
     getListeningWindowStats: (identityId: string) => getListeningWindowStats(db, identityId, deps.clock.now()),
     queries,
