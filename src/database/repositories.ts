@@ -2,6 +2,9 @@ import type { SqlDatabase, SqlValue } from "./driver";
 
 export interface HistoryEntry { id: string; identityId: string; source: "observed" | "lastfm"; playedAt: string; dedupeKey: string }
 const personalTables = ["identities", "favourites", "listening_history", "playlists", "playlist_items", "home_sections", "app_settings"] as const;
+export type PersonalStateRows = {
+  [K in (typeof personalTables)[number]]: Record<string, unknown>[];
+};
 function isSqlValue(value: unknown): value is SqlValue {
   return value === null || typeof value === "string" || typeof value === "number" || typeof value === "bigint" || value instanceof Uint8Array;
 }
@@ -43,7 +46,7 @@ export function createRepositories(db: SqlDatabase) {
     getListeningHistory(): Record<string, unknown>[] {
       return db.prepare("SELECT * FROM listening_history ORDER BY played_at DESC, id").all();
     },
-    exportPersonalState(): Record<string, Record<string, unknown>[]> {
+    exportPersonalState(): PersonalStateRows {
       return {
         identities: db.prepare("SELECT * FROM identities").all(),
         favourites: db.prepare("SELECT * FROM favourites").all(),
@@ -59,7 +62,9 @@ export function createRepositories(db: SqlDatabase) {
         if (!Array.isArray(state[table])) throw new Error(`Invalid personal backup: ${table}`);
       }
       db.transaction(() => {
-        for (const table of [...personalTables].reverse()) db.prepare(`DELETE FROM ${table}`).run();
+        // Identities are shared with the catalogue and referenced by many non-personal
+        // tables, so restoring must never delete them. Imported identities are added only.
+        for (const table of [...personalTables].filter(table => table !== "identities").reverse()) db.prepare(`DELETE FROM ${table}`).run();
         for (const table of personalTables) {
           for (const row of state[table] ?? []) {
             const columns = Object.keys(row);
@@ -67,7 +72,7 @@ export function createRepositories(db: SqlDatabase) {
             const values = columns.map(column => row[column]);
             if (!values.every(isSqlValue)) throw new Error("Invalid backup value");
             const placeholders = columns.map(() => "?").join(", ");
-            const sql = `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${placeholders})`;
+            const sql = `INSERT ${table === "identities" ? "OR IGNORE " : ""}INTO ${table} (${columns.join(", ")}) VALUES (${placeholders})`;
             db.prepare(sql).run(...values);
           }
         }

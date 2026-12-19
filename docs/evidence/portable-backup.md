@@ -1,0 +1,5 @@
+# Portable backup evidence
+
+The local JSON archive covers identities, favourites, listening history, playlists and their items, Home sections, and non-secret settings. Export uses the system share sheet; import uses the system document picker. The confirmation states the replacement scope and offers a pre-restore archive through sharing before applying the restore. Credentials and installation ID are excluded from export and preserved on the importing device. The archive is versioned, limited to 10 MB, and SHA-256 verified before database mutation. Restore writes personal tables in a SQLite transaction; catalogue identity rows are retained and imported identities are inserted only when absent.
+
+Focused archive tests use an injected deterministic checksum port, so the pure archive module remains independent of native modules. Verification: `pnpm exec vitest run src/database/__tests__/portable-backup.test.ts` (4 tests passed); `pnpm lint` passed. `pnpm typecheck` still reports Expo Router typed-route errors in existing screens and route components; no device or household reconciliation validation is claimed.

@@ -69,6 +69,19 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
       return { imported: records.length, matched: Number(counts?.matched ?? 0), unmatched: Number(counts?.unmatched ?? 0) };
     },
     queries,
+    exportPersonalState: repositories.exportPersonalState,
+    restorePersonalState: (state: Record<string, Record<string, unknown>[]>) => {
+      const current = repositories.exportPersonalState();
+      const privateSettings = (current.app_settings ?? []).filter(row =>
+        row.key === "sonos.connection" || row.key === "installation_id",
+      );
+      repositories.restorePersonalState({
+        ...state,
+        app_settings: [...(state.app_settings ?? []).filter(row =>
+          row.key !== "sonos.connection" && row.key !== "installation_id",
+        ), ...privateSettings],
+      });
+    },
     getRevision,
     getPlaybackSource(albumId: string, trackId?: string) {
       const source = (id: string) => {
