@@ -1,5 +1,5 @@
 import { randomUUID } from "expo-crypto";
-import { useRouter } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -15,7 +15,12 @@ import { SimulatorProvider } from "../src/providers/simulator/simulator-provider
 
 type PlayOutcome = Awaited<ReturnType<typeof playAlbumNow>>;
 
-export default function PlaybackDemoScreen() {
+export default function PlaybackDemoRoute() {
+  if (!__DEV__) return <Redirect href="/" />;
+  return <PlaybackDemoScreen />;
+}
+
+function PlaybackDemoScreen() {
   const router = useRouter();
   const [provider] = useState(() => new SimulatorProvider({ random: { next: () => 0.37 }, count: 40 }));
   const [foreground, setForeground] = useState(() => AppState.currentState === "active" || AppState.currentState === null);
