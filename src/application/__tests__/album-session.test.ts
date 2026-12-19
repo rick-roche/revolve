@@ -108,6 +108,34 @@ describe("createAlbumSession", () => {
     await expect(session.appendAlbum("A:ALBUM/A&B")).rejects.toThrow(/stopped/i);
     expect(speaker.writes).toEqual([]);
   });
+
+  it("browses directly on a grouped member without topology calls and routes playback/queue to the group coordinator", async () => {
+    const memberHost = "192.168.1.194";
+    const calls: { host: string; action: string }[] = [];
+    const speaker = offline();
+    const routedFetch: typeof speaker.fetchFn = async (url, init) => {
+      const targetHost = new URL(url).hostname;
+      const [, action] = new Headers(init?.headers).get("SOAPAction")!.slice(1, -1).split("#");
+      calls.push({ host: targetHost, action: action! });
+      if (action === "GetZoneGroupState") {
+        const payload = `<ZoneGroupState>${escape(
+          `<ZoneGroups><ZoneGroup Coordinator="${uuid}" ID="${uuid}:1"><ZoneGroupMember UUID="${uuid}" Location="http://${host}:1400/xml/device_description.xml" ZoneName="Living Room"/><ZoneGroupMember UUID="RINCON_MEMBER" Location="http://${memberHost}:1400/xml/device_description.xml" ZoneName="Kitchen"/></ZoneGroup></ZoneGroups>`,
+        )}</ZoneGroupState>`;
+        return new Response(`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetZoneGroupStateResponse xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1">${payload}</u:GetZoneGroupStateResponse></s:Body></s:Envelope>`);
+      }
+      return speaker.fetchFn(url.replace(memberHost, host), init);
+    };
+
+    const session = createAlbumSession(memberHost, routedFetch);
+    await session.listAlbums(null);
+    expect(calls).toEqual([{ host: memberHost, action: "Browse" }]);
+
+    calls.length = 0;
+    await session.control("play");
+    expect(calls[0]).toEqual({ host: memberHost, action: "GetZoneGroupState" });
+    expect(calls.slice(1).every(c => c.host === host)).toBe(true);
+    expect(calls.some(c => c.action === "Play" && c.host === host)).toBe(true);
+  });
 });
 
 const host = "192.168.1.193";
