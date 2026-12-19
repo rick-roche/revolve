@@ -1,6 +1,7 @@
 import type { SqlDatabase } from "./driver";
 import { normalizeQueryText } from "../domain/query/normalize-text";
 import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
+import { rebuildListeningStats } from "./listening-stats";
 
 export function matchObservationToTrack(db: SqlDatabase, obs: { artist: string; album?: string | null; track: string }): { status: "matched" | "unresolved"; trackId: string | null; evidence: string } {
   const artist = normalizeQueryText(obs.artist), album = obs.album ? normalizeQueryText(obs.album) : null, track = normalizeQueryText(obs.track);
@@ -44,6 +45,7 @@ export async function importHistoryBatches(db: SqlDatabase, providerName: string
       db.prepare(`INSERT INTO sync_state(provider,checkpoint,last_synced_at,status,updated_at) VALUES(?,?,?,'complete',?)
         ON CONFLICT(provider) DO UPDATE SET checkpoint=excluded.checkpoint,last_synced_at=excluded.last_synced_at,status=excluded.status,updated_at=excluded.updated_at`).run(providerName, batch.nextCheckpoint, now, now);
     });
+    rebuildListeningStats(db);
     if (!batch.hasMore) return;
     page++;
   }

@@ -10,6 +10,7 @@ import { createRepositories } from "../database/repositories";
 import { createPlaylistStore } from "../database/playlists";
 import { executeMusicQuery } from "../database/query-executor";
 import { hashQueryIdentity } from "../domain/query/ranking";
+import { getListeningWindowStats, rebuildListeningStats, recordObservedPlay } from "../database/listening-stats";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies) {
@@ -38,6 +39,9 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
   function localDate(now: Date): string { return [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-"); }
   const today = () => localDate(deps.clock.now());
   return {
+    recordObservedPlay: (input: Parameters<typeof recordObservedPlay>[1]) => recordObservedPlay(db, input, deps),
+    rebuildListeningStats: () => rebuildListeningStats(db),
+    getListeningWindowStats: (identityId: string) => getListeningWindowStats(db, identityId, deps.clock.now()),
     queries,
     getRevision,
     listPlaylists: playlists.list,
