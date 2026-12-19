@@ -14,6 +14,7 @@ import { getListeningWindowStats, rebuildListeningStats, recordObservedPlay } fr
 import { getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride } from "../database/enrichment";
 import { importHistoryBatches } from "../database/history-import";
 import { parsePortableHistoryCsv, parsePortableHistoryJson } from "../providers/lastfm/lastfm-client";
+import { createListeningSessionsStore } from "../database/listening-sessions";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies) {
@@ -22,6 +23,7 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
   const repositories = createRepositories(db);
   const playlists = createPlaylistStore(db, deps);
   const sections = createHomeSectionsStore(db, deps);
+  const sessions = createListeningSessionsStore(db, deps);
   function getOrCreateInstallationId(): string {
     const row = db.prepare("SELECT value_json FROM app_settings WHERE key = 'installation_id'").get();
     if (row && typeof row.value_json === "string") {
@@ -42,6 +44,9 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
   function localDate(now: Date): string { return [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-"); }
   const today = () => localDate(deps.clock.now());
   return {
+    startListeningSession: sessions.startSession,
+    getActiveListeningSession: sessions.getActiveSession,
+    reconcileListeningSession: sessions.reconcileSession,
     recordObservedPlay: (input: Parameters<typeof recordObservedPlay>[1]) => recordObservedPlay(db, input, deps),
     runAlbumEnrichment: (client: Parameters<typeof runAlbumEnrichment>[1], options: Parameters<typeof runAlbumEnrichment>[3]) => runAlbumEnrichment(db, client, deps, options),
     setManualReleaseDateOverride: (albumId: string, rawDate: string) => setManualReleaseDateOverride(db, albumId, rawDate, deps),

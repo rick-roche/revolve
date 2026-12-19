@@ -5,8 +5,11 @@ import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-n
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { playAlbumNow } from "../src/application/album-play";
+import { createQueueManager, groupQueueDisplay, saveQueueAsPlaylist } from "../src/application/queue-manager";
+import { createRoomManager, describePlaybackSource } from "../src/application/room-manager";
 import { createNowPlayingModel, performNowPlayingAction } from "../src/application/now-playing";
 import { readPlaybackStatus, type PlaybackStatus } from "../src/application/playback-status";
+import { openMobileLibrary } from "../src/application/mobile-library";
 import type { Target } from "../src/contracts/providers";
 import { SimulatorProvider } from "../src/providers/simulator/simulator-provider";
 
@@ -23,7 +26,20 @@ export default function PlaybackDemoScreen() {
   const [command, setCommand] = useState<PlayOutcome | { status: "pending"; message: string } | null>(null);
   const [nowPlayingOpen, setNowPlayingOpen] = useState(false);
   const [nowPlayingMessage, setNowPlayingMessage] = useState<string | null>(null);
+  const [library, setLibrary] = useState<ReturnType<typeof openMobileLibrary> | null>(null);
+  const [queueMessage, setQueueMessage] = useState<string | null>(null);
+  const [queueConfirm, setQueueConfirm] = useState<"clear" | "save" | null>(null);
+  const [saveExternalReported, setSaveExternalReported] = useState(false);
+  const [playNextChoice, setPlayNextChoice] = useState(false);
+  const [roomMessage, setRoomMessage] = useState<string | null>(null);
+  const [interruptConfirm, setInterruptConfirm] = useState(false);
   const commandController = useRef<AbortController | null>(null);
+  useEffect(() => {
+    let opened: ReturnType<typeof openMobileLibrary> | undefined;
+    try { opened = openMobileLibrary("demo"); setLibrary(opened); }
+    catch { setQueueMessage("Could not open the local demo library."); }
+    return () => { opened?.close(); };
+  }, []);
   const [demoAlbum] = useState(() => {
     const album = provider.catalogue.albums[0];
     if (!album) throw new Error("Playback demo requires a synthetic album.");
@@ -79,6 +95,8 @@ export default function PlaybackDemoScreen() {
   }, [foreground, provider, refreshVersion, roomId]);
 
   const confirmed = foreground && status?.kind === "confirmed" && status.target.id === roomId ? status : null;
+  const queueManager = createQueueManager({ provider, idGenerator: randomUUID });
+  const roomManager = createRoomManager({ provider, idGenerator: randomUUID });
   const roomName = targets.find(({ id }) => id === roomId)?.name;
   const pending = command?.status === "pending";
   const canPlay = confirmed !== null && confirmed.target.coordinatorId === roomId &&
@@ -148,6 +166,16 @@ export default function PlaybackDemoScreen() {
       {!control?.enabled && <Text style={styles.copy}>{control?.reason ?? "Playback confirmation required."}</Text>}
     </Pressable>;
   };
+  const runQueue = async (operation: Record<string, unknown>, invoke: (input: never) => Promise<unknown>) => {
+    if (!confirmed) return;
+    const outcome = await invoke(operation as never) as { status?: string; message?: string; reconciledQueue?: typeof confirmed.queue; queue?: typeof confirmed.queue };
+    if (outcome.reconciledQueue || outcome.queue) setStatus({ ...confirmed, queue: outcome.reconciledQueue ?? outcome.queue! });
+    setQueueMessage(outcome.message ?? "Queue updated.");
+    if (outcome.status === "conflict" || outcome.status === "unknown") setQueueMessage(`${outcome.message} Refresh state before acting again.`);
+  };
+  const queueInput = confirmed ? { targetId: confirmed.target.id, expectedCoordinatorId: confirmed.target.coordinatorId, expectedQueueRevision: confirmed.queue.revision } : null;
+  const sampleItems = provider.catalogue.tracks.slice(0, 2).map(track => ({ trackId: track.sourceKey, providerRef: track.sourceKey }));
+  const roomAction = async (action: () => Promise<unknown>) => { const result = await action(); setRoomMessage(JSON.stringify(result)); refresh(); };
 
   return (
     <SafeAreaView style={styles.screen}>
@@ -227,6 +255,94 @@ export default function PlaybackDemoScreen() {
             <Text style={styles.label}>Disc {track.disc}, track {track.position} · {track.title}</Text>
           </Pressable>
         ))}
+        <Text accessibilityRole="header" style={styles.label}>Queue</Text>
+        {confirmed ? groupQueueDisplay(confirmed.queue.items, item => provider.catalogue.tracks.find(track => track.sourceKey === item.trackId)?.albumKey).map((entry, index) => {
+          const items = entry.type === "album" ? entry.items : [entry.item];
+          return <View key={entry.type === "album" ? `${entry.albumId}-${index}` : entry.item.occurrenceId}>
+            {items.map(item => <View key={item.occurrenceId} style={{ gap: 6 }}>
+              <Text style={styles.copy}>{item.title}</Text>
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                {(["Move up", "Move down", "Remove"] as const).map(label => <Pressable key={label} accessibilityRole="button" accessibilityLabel={`${label} ${item.title}`} style={styles.button} onPress={() => {
+                  if (!queueInput) return;
+                  if (label === "Remove") void runQueue({ ...queueInput, occurrenceId: item.occurrenceId }, queueManager.removeItem as never);
+                  else void runQueue({ ...queueInput, occurrenceId: item.occurrenceId, toIndex: Math.max(0, index + (label === "Move up" ? -1 : 1)) }, queueManager.reorderItem as never);
+                }}><Text style={styles.label}>{label}</Text></Pressable>)}
+              </View>
+            </View>)}
+          </View>;
+        }) : <Text style={styles.copy}>Select a room to inspect its confirmed queue.</Text>}
+        {sampleItems.map((item, index) => <View key={item.trackId} style={{ gap: 5 }}>
+          <Pressable accessibilityRole="button" style={styles.button} disabled={!queueInput} onPress={() => queueInput && void runQueue({ ...queueInput, items: [item] }, queueManager.addToQueue as never)}><Text style={styles.label}>Add to queue · {provider.catalogue.tracks[index]?.title}</Text></Pressable>
+          <Pressable accessibilityRole="button" style={styles.button} disabled={!queueInput} onPress={async () => {
+            if (!queueInput) return;
+            const result = await queueManager.playNext({ ...queueInput, items: [item] });
+            if (result.status === "requires_choice") setPlayNextChoice(true);
+            else setQueueMessage(result.message);
+          }}><Text style={styles.label}>Play next · {provider.catalogue.tracks[index]?.title}</Text></Pressable>
+        </View>)}
+        {playNextChoice && queueInput && <View>
+          <Text style={styles.copy}>No current track in {roomName}. Append or play now?</Text>
+          {(["append", "play_now"] as const).map(choice => <Pressable key={choice} accessibilityRole="button" style={styles.button} onPress={async () => {
+            const result = await queueManager.playNext({ ...queueInput, items: [sampleItems[0]!], whenNoCurrent: choice });
+            setQueueMessage(result.message); setPlayNextChoice(false); refresh();
+          }}><Text style={styles.label}>{choice === "append" ? "Append" : "Play now"}</Text></Pressable>)}
+        </View>}
+        <Pressable accessibilityRole="button" style={styles.button} disabled={!queueInput} onPress={() => setQueueConfirm("clear")}><Text style={styles.label}>Clear queue</Text></Pressable>
+        {queueConfirm === "clear" && <View><Text style={styles.copy}>Clear the queue in {roomName}?</Text><Pressable accessibilityRole="button" style={styles.button} onPress={async () => {
+          if (queueInput) await runQueue({ ...queueInput, confirmed: true }, queueManager.clearQueue as never);
+          setQueueConfirm(null);
+        }}><Text style={styles.label}>Confirm clear {roomName}</Text></Pressable><Pressable accessibilityRole="button" style={styles.button} onPress={() => setQueueConfirm(null)}><Text style={styles.label}>Cancel</Text></Pressable></View>}
+        <Pressable accessibilityRole="button" style={styles.button} disabled={!confirmed || !library} onPress={() => setQueueConfirm("save")}><Text style={styles.label}>Save queue</Text></Pressable>
+        {queueConfirm === "save" && confirmed && library && <View><Text style={styles.copy}>Save local tracks from {roomName}.</Text><Pressable accessibilityRole="button" style={styles.button} onPress={async () => {
+          const options = { queue: confirmed.queue, name: `Saved queue ${new Date().toLocaleDateString()}`, isLocalTrackId: (id: string) => provider.catalogue.tracks.some(track => track.sourceKey === id), saveStaticPlaylist: async (input: { name: string; trackIds: string[] }) => library.saveStaticPlaylist(input) };
+          const report = await saveQueueAsPlaylist(options);
+          if (report.status === "has_external_items") {
+            setQueueMessage(`${report.externalItems.length} external/unresolvable items will be omitted. Review and confirm to save ${report.resolvableCount} local tracks.`);
+            setSaveExternalReported(true);
+            return;
+          }
+          setQueueMessage("Queue saved as a local playlist.");
+          setQueueConfirm(null);
+        }}><Text style={styles.label}>Review queue for saving</Text></Pressable>
+        {saveExternalReported && <Pressable accessibilityRole="button" style={styles.button} onPress={async () => {
+          const report = await saveQueueAsPlaylist({ queue: confirmed.queue, name: `Saved queue ${new Date().toLocaleDateString()}`, isLocalTrackId: id => provider.catalogue.tracks.some(track => track.sourceKey === id), saveStaticPlaylist: async input => library.saveStaticPlaylist(input), confirmDropExternal: true });
+          setQueueMessage(report.status === "saved" ? `Saved playlist; ${report.droppedExternalCount} external items omitted.` : "Queue save failed.");
+          setSaveExternalReported(false);
+          setQueueConfirm(null);
+        }}><Text style={styles.label}>Confirm omit external items and save</Text></Pressable>}</View>}
+        {queueMessage && <View accessibilityLiveRegion="polite"><Text style={styles.copy}>{queueMessage}</Text><Pressable accessibilityRole="button" style={styles.button} onPress={refresh}><Text style={styles.label}>Refresh state</Text></Pressable></View>}
+        <Text accessibilityRole="header" style={styles.label}>Rooms &amp; Grouping</Text>
+        {targets.map(target => <Pressable key={target.id} accessibilityRole="radio" accessibilityState={{ checked: target.id === roomId }} style={[styles.button, target.id === roomId && styles.selected]} onPress={() => setRoomId(target.id)}><Text style={styles.label}>{target.name}{target.id === target.coordinatorId ? " · coordinator" : ""}</Text></Pressable>)}
+        {confirmed && <Text style={styles.copy}>Target: {confirmed.target.name} · Source: {describePlaybackSource(confirmed.state).label}</Text>}
+        {confirmed && <Text style={styles.copy}>Anchor coordinator: {targets.find(target => target.id === confirmed.target.coordinatorId)?.name ?? confirmed.target.coordinatorId}</Text>}
+        {targets.filter(target => target.id !== confirmed?.target.id).map(target => <View key={`group-${target.id}`} style={{ gap: 5 }}>
+          <Pressable accessibilityRole="button" style={styles.button} disabled={!confirmed} onPress={async () => {
+            if (!confirmed) return;
+            const result = await roomManager.groupRooms({ anchorTargetId: confirmed.target.id, memberRoomIds: [target.id], confirmedInterrupt: interruptConfirm });
+            if (result.status === "requires_confirmation") { setInterruptConfirm(true); setRoomMessage(`Grouping interrupts playing room: ${result.interruptedRoomNames.join(", ")}`); }
+            else { setInterruptConfirm(false); setRoomMessage(result.status); refresh(); }
+          }}><Text style={styles.label}>{interruptConfirm ? `Confirm group ${target.name}` : `Group ${target.name}`}</Text></Pressable>
+          {confirmed?.target.roomIds.includes(target.id) && <Pressable accessibilityRole="button" style={styles.button} onPress={() => void roomAction(() => roomManager.ungroupRoom({ anchorTargetId: confirmed.target.id, roomIdToRemove: target.id }))}><Text style={styles.label}>Ungroup {target.name}</Text></Pressable>}
+        </View>)}
+        {confirmed?.target.roomIds.map(id => <View key={`volume-${id}`} style={{ gap: 5 }}>
+          <Text style={styles.copy}>{targets.find(target => target.id === id)?.name ?? id} volume</Text>
+          {(["-", "+", "Mute"] as const).map(action => <Pressable key={`${id}-${action}`} accessibilityRole="button" accessibilityLabel={`${action} ${targets.find(target => target.id === id)?.name ?? id}`} style={styles.button} onPress={() => {
+            const target = targets.find(value => value.id === id);
+            if (!target) return;
+            void roomAction(() => action === "Mute" ? roomManager.setMute({ targetId: id, muted: true }) : roomManager.setVolume({ targetId: id, volume: Math.max(0, Math.min(100, (id === confirmed.target.id ? confirmed.state.volume ?? 0 : 0) + (action === "+" ? 5 : -5))) }));
+          }}><Text style={styles.label}>{action}{action === "-" || action === "+" ? ` · ${id === confirmed.target.id ? confirmed.state.volume ?? 0 : "—"}%` : ""}</Text></Pressable>)}
+        </View>)}
+        <Text accessibilityLiveRegion="polite" style={styles.copy}>Session context: {confirmed && library ? (() => {
+          const session = library.reconcileListeningSession(confirmed.target.id, confirmed.queue, confirmed.state) ?? library.getActiveListeningSession(confirmed.target.id);
+          if (session?.status === "external") return "External / TV source";
+          if (session?.status === "modified") return "Modified externally — album order not guaranteed";
+          return session?.status === "active" ? "Active" : "No active session";
+        })() : "Unavailable"}</Text>
+        {confirmed && library && <Pressable accessibilityRole="button" style={styles.button} onPress={() => {
+          library.startListeningSession({ targetId: confirmed.target.id, queue: confirmed.queue, albumOrderGuaranteed: true });
+          refresh();
+        }}><Text style={styles.label}>Start listening session</Text></Pressable>}
+        {roomMessage && <Text accessibilityLiveRegion="polite" style={styles.copy}>{roomMessage}</Text>}
         </>}
       </ScrollView>
       <View accessibilityLiveRegion="polite" style={styles.player}>
