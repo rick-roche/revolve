@@ -1,10 +1,11 @@
 import Constants from "expo-constants";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
-import { Pressable, ScrollView, Text } from "react-native";
+import { Appearance, Pressable, ScrollView, Text, useColorScheme } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../src/application/mobile-library";
-import { theme, typography } from "../src/components/theme";
+import type { ColorSchemePreference } from "../src/domain/appearance";
+import { resolveColorScheme, theme, typography } from "../src/components/theme";
 
 type CatalogueStatus =
   | { kind: "loading" }
@@ -15,13 +16,24 @@ type CatalogueStatus =
 export default function Settings() {
   const router = useRouter();
   const version = Constants.expoConfig?.version;
-  const colors = theme.light;
+  const [appearance, setAppearance] = useState<ColorSchemePreference>("system");
+  const [appearanceMessage, setAppearanceMessage] = useState<string | null>(null);
+  const colors = theme[resolveColorScheme(appearance, useColorScheme())];
   const [catalogueStatus, setCatalogueStatus] = useState<CatalogueStatus>({ kind: "loading" });
 
   useFocusEffect(useCallback(() => {
+    let appearanceLoaded = false;
+    let appearanceCloseFailed = false;
+    let loadedAppearance: ColorSchemePreference | undefined;
     try {
       const library = openMobileLibrary("sonos");
       try {
+        try {
+          loadedAppearance = library.getAppearancePreference();
+          appearanceLoaded = true;
+        } catch {
+          setAppearanceMessage("Appearance could not be loaded.");
+        }
         const revision = library.getCatalogueRevision();
         if (!revision) {
           setCatalogueStatus({ kind: "empty" });
@@ -42,12 +54,51 @@ export default function Settings() {
           setCatalogueStatus({ kind: "error" });
         }
       } finally {
-        library.close();
+        try {
+          library.close();
+        } catch {
+          appearanceCloseFailed = true;
+        }
       }
     } catch {
       setCatalogueStatus({ kind: "error" });
+      setAppearanceMessage("Appearance could not be loaded.");
+    }
+    if (appearanceLoaded && loadedAppearance) {
+      setAppearance(loadedAppearance);
+      setAppearanceMessage(appearanceCloseFailed ? "Appearance could not be loaded." : null);
+      try {
+        Appearance.setColorScheme(loadedAppearance === "system" ? null : loadedAppearance);
+      } catch {
+        setAppearanceMessage("Appearance could not be applied.");
+      }
     }
   }, []));
+
+  const selectAppearance = (preference: ColorSchemePreference) => {
+    let library: ReturnType<typeof openMobileLibrary> | undefined;
+    let persisted = false;
+    try {
+      library = openMobileLibrary("sonos");
+      library.setAppearancePreference(preference);
+      persisted = true;
+      setAppearance(preference);
+    } catch {
+      setAppearanceMessage("Appearance could not be saved.");
+    }
+    try {
+      library?.close();
+    } catch {
+      setAppearanceMessage(persisted ? "Appearance saved, but could not be finalized." : "Appearance could not be saved.");
+    }
+    if (!persisted) return;
+    try {
+      Appearance.setColorScheme(preference === "system" ? null : preference);
+      setAppearanceMessage("Appearance saved.");
+    } catch {
+      setAppearanceMessage("Appearance saved, but could not be applied.");
+    }
+  };
 
   const link = (label: string, onPress: () => void) => (
     <Pressable
@@ -66,6 +117,32 @@ export default function Settings() {
         <Text style={{ color: colors.textSecondary, fontSize: typography.body }}>
           Version: {version || "Version unavailable"}
         </Text>
+        <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.body, fontWeight: "700" }}>
+          Appearance
+        </Text>
+        {(["system", "light", "dark"] as const).map(preference => (
+          <Pressable
+            key={preference}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: appearance === preference }}
+            onPress={() => selectAppearance(preference)}
+            style={{
+              minHeight: 48, justifyContent: "center", padding: 16,
+              backgroundColor: appearance === preference ? colors.elevated : colors.surface,
+              borderColor: appearance === preference ? colors.accent : colors.border,
+              borderWidth: 1, borderRadius: 8,
+            }}
+          >
+            <Text style={{ color: colors.textPrimary, fontSize: typography.body }}>
+              {preference === "system" ? "System" : preference === "light" ? "Light" : "Dark"}
+            </Text>
+          </Pressable>
+        ))}
+        {appearanceMessage ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.textSecondary, fontSize: typography.body }}>
+            {appearanceMessage}
+          </Text>
+        ) : null}
         <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.body, fontWeight: "700" }}>
           Last local catalogue
         </Text>

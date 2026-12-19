@@ -5,6 +5,18 @@ import { publishCatalogue, type CatalogueSnapshot } from "../catalogue-publisher
 import { createRepositories } from "../repositories";
 
 describe("SQLite catalog and durable data", () => {
+  it("persists and restores the appearance preference through app settings", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    const repositories = createRepositories(db);
+
+    expect(repositories.getAppearancePreference()).toBe("system");
+    repositories.setAppearancePreference("dark", "2026-01-01T00:00:00.000Z");
+    expect(createRepositories(db).getAppearancePreference()).toBe("dark");
+
+    db.close();
+  });
+
   it("enables WAL and foreign keys and migrates idempotently", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);

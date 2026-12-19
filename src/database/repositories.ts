@@ -1,4 +1,5 @@
 import type { SqlDatabase, SqlValue } from "./driver";
+import type { ColorSchemePreference } from "../domain/appearance";
 
 export interface HistoryEntry { id: string; identityId: string; source: "observed" | "lastfm"; playedAt: string; dedupeKey: string }
 const personalTables = ["identities", "favourites", "listening_history", "playlists", "playlist_items", "home_sections", "app_settings"] as const;
@@ -10,6 +11,22 @@ function isSqlValue(value: unknown): value is SqlValue {
 }
 export function createRepositories(db: SqlDatabase) {
   return {
+    getAppearancePreference(): ColorSchemePreference {
+      const row = db.prepare("SELECT value_json FROM app_settings WHERE key = ?").get("appearance.preference");
+      if (typeof row?.value_json !== "string") return "system";
+      try {
+        const value: unknown = JSON.parse(row.value_json);
+        return value === "light" || value === "dark" || value === "system" ? value : "system";
+      } catch {
+        return "system";
+      }
+    },
+    setAppearancePreference(preference: ColorSchemePreference, updatedAt = new Date().toISOString()): void {
+      db.prepare(
+        `INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+      ).run("appearance.preference", JSON.stringify(preference), updatedAt);
+    },
     isFavourite(identityId: string): boolean {
       return db.prepare("SELECT 1 AS found FROM favourites WHERE identity_id = ?").get(identityId)?.found === 1;
     },

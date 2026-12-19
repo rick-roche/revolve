@@ -1,14 +1,18 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { useEffect } from "react";
 import { useRouter } from "expo-router";
+import { Appearance } from "react-native";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import Settings from "../../app/settings";
+import RootLayout from "../../app/_layout";
 
 let mockExpoConfig: { version: string } | null = { version: "2.3.4" };
 const mockUseEffect = useEffect;
 const mockClose = jest.fn();
+const mockSetColorScheme = jest.fn();
 
 jest.mock("expo-router", () => ({
+  Stack: () => null,
   useRouter: jest.fn(),
   useFocusEffect: jest.fn((callback: () => void | (() => void)) => mockUseEffect(callback, [callback])),
 }));
@@ -25,9 +29,12 @@ describe("Settings route", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.spyOn(Appearance, "setColorScheme").mockImplementation(mockSetColorScheme);
     (useRouter as jest.Mock).mockReturnValue({ push });
     mockExpoConfig = { version: "2.3.4" };
     (openMobileLibrary as jest.Mock).mockReturnValue({
+      getAppearancePreference: jest.fn().mockReturnValue("system"),
+      setAppearancePreference: jest.fn(),
       getCatalogueRevision: jest.fn().mockReturnValue({
         publishedAt: "2026-12-19T10:00:00.000Z",
         albumCount: 2,
@@ -42,6 +49,67 @@ describe("Settings route", () => {
     render(<Settings />);
 
     expect(screen.getByText("Version: 2.3.4")).toBeTruthy();
+  });
+
+  it("shows an accessible selected appearance and persists a new selection before applying it", () => {
+    const setAppearancePreference = jest.fn();
+    (openMobileLibrary as jest.Mock).mockReturnValue({
+      getAppearancePreference: jest.fn().mockReturnValue("system"),
+      setAppearancePreference,
+      getCatalogueRevision: jest.fn(),
+      close: mockClose,
+    });
+
+    render(<Settings />);
+    expect(screen.getByRole("radio", { name: "System" }).props.accessibilityState.checked).toBe(true);
+
+    fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
+
+    expect(setAppearancePreference).toHaveBeenCalledWith("dark");
+    expect(mockSetColorScheme).toHaveBeenCalledWith("dark");
+    expect(screen.getByRole("radio", { name: "Dark" }).props.accessibilityState.checked).toBe(true);
+    expect(screen.getByText("Appearance saved.")).toBeTruthy();
+  });
+
+  it("does not claim or apply an appearance choice when persistence fails", () => {
+    const setAppearancePreference = jest.fn(() => { throw new Error("private database detail"); });
+    (openMobileLibrary as jest.Mock).mockReturnValue({
+      getAppearancePreference: jest.fn().mockReturnValue("system"),
+      setAppearancePreference,
+      getCatalogueRevision: jest.fn(),
+      close: mockClose,
+    });
+
+    render(<Settings />);
+    mockSetColorScheme.mockClear();
+    fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
+
+    expect(mockSetColorScheme).not.toHaveBeenCalled();
+    expect(screen.getByRole("radio", { name: "System" }).props.accessibilityState.checked).toBe(true);
+    expect(screen.getByText("Appearance could not be saved.")).toBeTruthy();
+    expect(screen.queryByText(/private database detail/)).toBeNull();
+  });
+
+  it("restores the native appearance when a later Settings read succeeds", () => {
+    (openMobileLibrary as jest.Mock)
+      .mockReturnValueOnce({
+        getAppearancePreference: () => { throw new Error("launch read failure"); },
+        close: mockClose,
+      })
+      .mockReturnValueOnce({
+        getAppearancePreference: jest.fn().mockReturnValue("dark"),
+        getCatalogueRevision: jest.fn(),
+        close: mockClose,
+      });
+
+    render(<RootLayout />);
+    expect(mockSetColorScheme).not.toHaveBeenCalled();
+
+    render(<Settings />);
+
+    expect(mockSetColorScheme).toHaveBeenCalledWith("dark");
+    expect(screen.getByRole("radio", { name: "Dark" }).props.accessibilityState.checked).toBe(true);
+    expect(screen.queryByText("Appearance could not be loaded.")).toBeNull();
   });
 
   it("explicitly reports when version metadata is unavailable", () => {

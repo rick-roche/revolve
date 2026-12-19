@@ -1,4 +1,6 @@
-export type ColorSchemePreference = "system" | "light" | "dark";
+import type { ColorSchemePreference } from "../domain/appearance";
+
+export type { ColorSchemePreference } from "../domain/appearance";
 export type ResolvedColorScheme = "light" | "dark";
 
 export function resolveColorScheme(

@@ -111,6 +111,8 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
       return importHistoryBatches(db, "portable", async () => ({ records, nextCheckpoint: null, hasMore: false }), deps);
     },
     queries,
+    getAppearancePreference: repositories.getAppearancePreference,
+    setAppearancePreference: repositories.setAppearancePreference,
     exportPersonalState: repositories.exportPersonalState,
     restorePersonalState: (state: Record<string, Record<string, unknown>[]>) => {
       const current = repositories.exportPersonalState();
