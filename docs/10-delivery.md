@@ -5,9 +5,9 @@ Owner approves M0 before real adapter development. Each row is a small reviewabl
 | Task | Deliverable / acceptance evidence | Requirements |
 |---|---|---|
 | M0.1 | Vendor terms and sanctioned access report; G0 PASS or stop | P01,P02,P09,P11 |
-| M0.2 | Signed physical iPhone spike, permissions/discovery/reconnect, no security weakening | P01,P02 |
-| M0.3 | Read-only paginated catalogue evidence, field matrix and sample/order | P02,P05,P13,P14 |
-| M0.4 | Owner-authorised test playback and queue, external state, force quit; capability matrix and gate decision | P09–P11 |
+| M0.2 | Signed physical iPhone spike, permissions/discovery/reconnect, no security weakening — discovery owner-confirmed; permissions/reconnect remain open | P01,P02 |
+| M0.3 | Read-only paginated catalogue evidence, field matrix and sample/order — collection reading owner-confirmed; completeness/pagination/field evidence remain open | P02,P05,P13,P14 |
+| M0.4 | Owner-authorised test playback and queue, external state, force quit; capability matrix and gate decision — playback owner-confirmed; queue/external-state/force-quit checks remain open | P09–P11 |
 | M1.1 | Expo project, strict TS, compatible pinned versions, CI scripts, native dev build | P01,P16 |
 | M1.2 | Theme, four tabs, safe areas, accessible primitives, simulator indicator; screenshots | P16 |
 | M1.3 | SQLite migration and stable identity baseline; rollback tests | P14,P15 |

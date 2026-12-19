@@ -11,4 +11,4 @@ Requirements: P03, P04, P06. Home reads the published local catalogue and shows 
 
 The iOS Release build passed. `testHomeRailsDemoPreviews` passed on the iPhone 18 Pro simulator (iOS 27.3): it opened demo previews, checked rail headings and Rediscover empty copy, opened a cached album, and returned to Home. Screenshots of Home, album details and the return to Home were reviewed.
 
-Physical iPhone and Sonos acceptance remains open.
+Owner-confirmed physical-system evidence (2026-12-19): discovery and collection reading work; artwork downloads over Wi-Fi, but do not appear to persist reliably. The owner also confirmed playback on the real system. This is a smoke-test confirmation, not a captured artifact; catalogue completeness/pagination, artwork persistence, and full playback/queue acceptance remain open. Tapping the Refresh button on the app's main Home screen crashes the app on the owner's iPhone. The trigger is not established; investigate with the resulting device crash report before attributing it to this handler or changing behavior.
