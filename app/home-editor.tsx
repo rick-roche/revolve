@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../src/application/mobile-library";
@@ -19,15 +19,17 @@ export default function HomeEditor({ mode: suppliedMode }: { mode?: Mode }) {
   const [names, setNames] = useState<Record<string, string>>({});
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
+  const libraryRef = useRef<Library | undefined>(undefined);
   const refresh = useCallback(() => {
     setLoading(true); setError(undefined);
     try {
       const current = library ?? openMobileLibrary(mode === "demo" ? "demo" : "sonos");
+      libraryRef.current = current;
       setLibrary(current); setSections(current.listHomeSections()); setPlaylists(current.listPlaylists()); setBuiltins(current.listBuiltinQueries());
     } catch (e) { setError(e instanceof Error ? e.message : "Could not load Home sections."); }
     finally { setLoading(false); }
   }, [library, mode]);
-  useEffect(() => { refresh(); return () => library?.close(); }, [refresh]);
+  useEffect(() => { refresh(); return () => libraryRef.current?.close(); }, [refresh]);
   const mutate = (action: (lib: Library) => void) => {
     try { if (!library) throw new Error("Library is not ready."); action(library); setError(undefined); refresh(); }
     catch (e) { setError(e instanceof Error ? e.message : "Could not update Home."); }

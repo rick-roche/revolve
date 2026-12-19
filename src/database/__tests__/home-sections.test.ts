@@ -1,9 +1,64 @@
 import { expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCachedLibrary } from "../../application/cached-library";
 import { createBuiltinQueries } from "../../domain/query/builtins";
 import { createHomeSectionsStore } from "../home-sections";
 import { executeMusicQuery } from "../query-executor";
 import { migrate } from "../migrations";
 import { NodeSqliteDatabase } from "../node-driver";
+
+it("persists Home edits and paginates a pinned smart playlist after reopening SQLite", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "revolve-home-sections-"));
+  const path = join(directory, "library.sqlite");
+  let db = new NodeSqliteDatabase(path);
+  let nextId = 0;
+  const deps = { clock: { now: () => new Date("2026-06-15T12:00:00Z") }, idGenerator: () => `fixture-id-${nextId++}` };
+  try {
+    let library = createCachedLibrary(db, "speaker", deps);
+    const albums = Array.from({ length: 15 }, (_, index) => ({ sourceKey: `album-${index}`, title: `Fixture ${index}` }));
+    await library.refresh({ fetchPage: async () => ({
+      consistencyToken: "fixture", nextCursor: null,
+      counts: { albums: albums.length, tracks: 0, genres: 0, artists: 0 },
+      snapshot: { albums, artists: [], tracks: [], genres: [] },
+    }) });
+    library.listHomeSections();
+    const builtin = library.listBuiltinQueries().find(item => item.id === "album-roulette");
+    if (!builtin || !builtin.supported) throw new Error("Missing supported smart playlist query");
+    const query = builtin.query;
+    library.saveSmartPlaylist({ id: "smart-fixtures", name: "Smart fixtures", query });
+    library.pinPlaylistToHome("smart-fixtures", { limitCount: 10 });
+    const ids = library.listHomeSections().map(section => section.id);
+    library.reorderHomeSections([...ids].reverse());
+    const hiddenId = ids[0];
+    if (!hiddenId) throw new Error("Missing default Home section");
+    library.setHomeSectionEnabled(hiddenId, false);
+    const expectedOrder = library.listHomeSections().map(section => section.id);
+    db.close();
+    db = new NodeSqliteDatabase(path);
+    library = createCachedLibrary(db, "speaker", deps);
+    expect(library.listHomeSections().map(section => section.id)).toEqual(expectedOrder);
+    expect(library.listHomeSections().find(section => section.id === hiddenId)?.enabled).toBe(false);
+    expect(library.listPlaylists().find(playlist => playlist.id === "smart-fixtures")?.pinned).toBe(true);
+
+    const first = library.getHomeRailPage("playlist:smart-fixtures", { pageSize: 6 });
+    expect(first?.items).toHaveLength(6);
+    expect(first?.nextCursor).toBeTruthy();
+    const cursor = first?.nextCursor;
+    if (!cursor) throw new Error("Missing next page cursor");
+    const second = library.getHomeRailPage("playlist:smart-fixtures", { pageSize: 6, cursor });
+    expect(second?.items).toHaveLength(6);
+    expect(new Set([...first!.items, ...second!.items].map(item => item.id)).size).toBe(12);
+    expect(second?.nextCursor).toBeTruthy();
+    const third = library.getHomeRailPage("playlist:smart-fixtures", { pageSize: 6, cursor: second!.nextCursor! });
+    expect(third?.items).toHaveLength(3);
+    expect(third?.nextCursor).toBeNull();
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 
 it("persists ordered Home sections, changes visibility and allows adding/removing custom sections", () => {
   const db = new NodeSqliteDatabase(":memory:");
