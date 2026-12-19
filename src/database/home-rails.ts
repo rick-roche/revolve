@@ -1,20 +1,20 @@
 import { z } from "zod";
-import { createDefaultRails, type HomeRailId } from "../domain/query/default-rails";
 import { hashQueryIdentity } from "../domain/query/ranking";
 import type { SqlDatabase } from "./driver";
 import { executeMusicQuery } from "./query-executor";
 import { scoreRediscovery } from "../domain/rediscovery";
+import { createHomeSectionsStore, ensureDefaultHomeSections } from "./home-sections";
 
 type HomeCard = {
   id: string;
-  entity: "album" | "artist";
+  entity: "album" | "artist" | "track";
   title: string;
   artworkUri: string | null;
   subtitle?: string;
   detail?: string | undefined;
 };
 
-export type HomeRail = { id: HomeRailId; title: string; items: HomeCard[] };
+export type HomeRail = { id: string; title: string; items: HomeCard[]; isRandom?: boolean };
 
 const cardRow = z.object({ identity_id: z.string(), artwork_uri: z.string().nullable() });
 const albumRow = cardRow.extend({
@@ -32,22 +32,25 @@ const albumMetadata = z.object({
   is_favourite: z.number(),
 });
 
-export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: Date, options: { installationId?: string; railId?: HomeRailId; cursor?: string; pageSize?: number; } = {}): HomeRail[] {
+export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: Date, options: { installationId?: string; railId?: string; cursor?: string; pageSize?: number; } = {}): HomeRail[] {
   const nowIso = now.toISOString();
   const localDate = [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
-  const rails = createDefaultRails(localDate).filter(rail => !options.railId || rail.id === options.railId).map(({ id, title, query, limit }) => {
-    const section = db.prepare("SELECT refresh_counter FROM home_sections WHERE id = ?").get(id);
-    const counter = typeof section?.refresh_counter === "number" ? section.refresh_counter : 0;
+  const sectionsStore = createHomeSectionsStore(db);
+  const sections = sectionsStore.list(localDate).filter(section => section.enabled);
+  const rails = sections.filter(section => !options.railId || section.id === options.railId).map(({ id, title, query, limitCount, refreshCounter }) => {
+    const counter = refreshCounter;
     const seed = hashQueryIdentity(`${options.installationId ?? "local"}:${id}:${localDate}:${counter}`);
     const result = executeMusicQuery(db, query, {
       nowIso, catalogueRevision, seed,
       ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
-      pageSize: options.pageSize ?? limit,
+      pageSize: options.pageSize ?? limitCount,
     });
     if (!result.ok) throw new Error(result.message);
     return query.entity === "artist"
-      ? { id, title, entity: "artist" as const, rows: z.array(artistRow).parse(result.value.items) }
-      : { id, title, entity: "album" as const, rows: z.array(albumRow).parse(result.value.items) };
+      ? { id, title, entity: "artist" as const, rows: z.array(artistRow).parse(result.value.items), isRandom: query.orderBy?.some(order => order.field === "random") ?? false }
+      : query.entity === "track"
+        ? { id, title, entity: "track" as const, rows: z.array(cardRow.extend({ title: z.string() })).parse(result.value.items), isRandom: query.orderBy?.some(order => order.field === "random") ?? false }
+        : { id, title, entity: "album" as const, rows: z.array(albumRow).parse(result.value.items), isRandom: query.orderBy?.some(order => order.field === "random") ?? false };
   });
   const albumIds = [...new Set(rails.flatMap(rail => rail.entity === "album" ? rail.rows.map(row => row.identity_id) : []))];
   const metadataRows = albumIds.length === 0 ? [] : db.prepare(`
@@ -77,8 +80,9 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
   return rails.map(rail => ({
     id: rail.id,
     title: rail.title,
-    items: rail.entity === "artist"
-      ? rail.rows.map(row => ({ id: row.identity_id, entity: rail.entity, title: row.name, artworkUri: row.artwork_uri }))
+    isRandom: rail.isRandom,
+    items: rail.entity === "artist" || rail.entity === "track"
+      ? rail.rows.map(row => ({ id: row.identity_id, entity: rail.entity, title: "name" in row ? row.name : row.title, artworkUri: row.artwork_uri }))
       : (rail.id === "rediscover" ? [...rail.rows].sort((a, b) =>
         (rediscoveryScores.get(a.identity_id) ?? Number.MAX_SAFE_INTEGER) -
         (rediscoveryScores.get(b.identity_id) ?? Number.MAX_SAFE_INTEGER)) : rail.rows).map(row => {
@@ -99,16 +103,17 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
   }));
 }
 
-export function readHomeRailPage(db: SqlDatabase, catalogueRevision: string, now: Date, railId: HomeRailId, options: { installationId: string; cursor?: string; pageSize?: number }): (HomeRail & { entity: "album" | "artist"; totalMatches: number; nextCursor: string | null; revision: string; seed: string }) | null {
-  const rail = createDefaultRails([String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-")).find(item => item.id === railId);
+export function readHomeRailPage(db: SqlDatabase, catalogueRevision: string, now: Date, railId: string, options: { installationId: string; cursor?: string; pageSize?: number }): (HomeRail & { entity: "album" | "artist" | "track"; totalMatches: number; nextCursor: string | null; revision: string; seed: string }) | null {
+  const localDate = [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
+  ensureDefaultHomeSections(db, localDate);
+  const rail = createHomeSectionsStore(db).list(localDate).find(item => item.id === railId && item.enabled);
   if (!rail) return null;
   const preview = readHomeRails(db, catalogueRevision, now, { ...options, railId, pageSize: options.pageSize ?? 50 })[0];
   if (!preview) return null;
-  const section = db.prepare("SELECT refresh_counter FROM home_sections WHERE id = ?").get(railId);
-  const counter = typeof section?.refresh_counter === "number" ? section.refresh_counter : 0;
+  const counter = rail.refreshCounter;
   const date = [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
   const seed = String(hashQueryIdentity(`${options.installationId}:${railId}:${date}:${counter}`));
   const result = executeMusicQuery(db, rail.query, { nowIso: now.toISOString(), catalogueRevision, seed: Number(seed), ...(options.cursor !== undefined ? { cursor: options.cursor } : {}), pageSize: options.pageSize ?? 50 });
   if (!result.ok) throw new Error(result.message);
-  return { ...preview, entity: rail.query.entity === "artist" ? "artist" : "album", totalMatches: result.value.totalCount, nextCursor: result.value.nextCursor, revision: catalogueRevision, seed };
+  return { ...preview, entity: rail.query.entity, totalMatches: result.value.totalCount, nextCursor: result.value.nextCursor, revision: catalogueRevision, seed };
 }

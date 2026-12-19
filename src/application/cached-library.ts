@@ -2,7 +2,8 @@ import type { PublishDependencies } from "../database/catalogue-publisher";
 import { syncCatalogue, type CatalogueSource } from "../database/catalogue-sync";
 import type { SqlDatabase } from "../database/driver";
 import { readHomeRailPage, readHomeRails } from "../database/home-rails";
-import type { HomeRailId } from "../domain/query/default-rails";
+import { createHomeSectionsStore } from "../database/home-sections";
+import { createBuiltinQueries } from "../domain/query/builtins";
 import { createLibraryQueries } from "../database/library-queries";
 import { migrate } from "../database/migrations";
 import { createRepositories } from "../database/repositories";
@@ -16,6 +17,7 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
   const queries = createLibraryQueries(db);
   const repositories = createRepositories(db);
   const playlists = createPlaylistStore(db, deps);
+  const sections = createHomeSectionsStore(db, deps);
   function getOrCreateInstallationId(): string {
     const row = db.prepare("SELECT value_json FROM app_settings WHERE key = 'installation_id'").get();
     if (row && typeof row.value_json === "string") {
@@ -34,6 +36,7 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
     return row.revision;
   }
   function localDate(now: Date): string { return [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-"); }
+  const today = () => localDate(deps.clock.now());
   return {
     queries,
     getRevision,
@@ -44,6 +47,15 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
     deletePlaylist: playlists.remove,
     pinPlaylistToHome: playlists.pinToHome,
     unpinPlaylistFromHome: playlists.unpinFromHome,
+    listHomeSections: () => sections.list(today()),
+    reorderHomeSections: sections.reorder,
+    setHomeSectionEnabled: sections.setEnabled,
+    renameHomeSection: sections.rename,
+    removeHomeSection: sections.remove,
+    addHomeSection: sections.addSection,
+    addBuiltinHomeSection: (id: string) => sections.addBuiltin(id, today()),
+    resetHomeSections: () => sections.resetDefaults(today()),
+    listBuiltinQueries: () => createBuiltinQueries(today()),
     previewQuery(query: unknown, options: { pageSize?: number; cursor?: string } = {}) {
       const revision = getRevision();
       if (revision === null) return null;
@@ -72,7 +84,7 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
       const revision = getRevision();
       return revision === null ? null : readHomeRails(db, revision, deps.clock.now(), { installationId: getOrCreateInstallationId() });
     },
-    refreshHomeRail(railId: HomeRailId) {
+    refreshHomeRail(railId: string) {
       const rail = readHomeRails(db, getRevision() ?? "", deps.clock.now(), { railId })[0];
       if (!rail) throw new Error(`Unknown home rail: ${railId}`);
       const defaults = db.prepare("SELECT position, title, query_json, seed, limit_count FROM home_sections WHERE id = ?").get(railId);
@@ -85,7 +97,7 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
       );
       return this.getHomeRails();
     },
-    getHomeRailPage(railId: HomeRailId, options: { cursor?: string; pageSize?: number } = {}) {
+    getHomeRailPage(railId: string, options: { cursor?: string; pageSize?: number } = {}) {
       const revision = getRevision();
       return revision === null ? null : readHomeRailPage(db, revision, deps.clock.now(), railId, { installationId: getOrCreateInstallationId(), ...options });
     },

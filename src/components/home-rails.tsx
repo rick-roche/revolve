@@ -6,7 +6,7 @@ import { openMobileLibrary, type LibraryMode } from "../application/mobile-libra
 import { AlbumArtwork, CachedAlbumArtwork } from "./AlbumArtwork";
 
 type Rails = NonNullable<ReturnType<ReturnType<typeof openMobileLibrary>["getHomeRails"]>>;
-const emptyCopy: Record<Rails[number]["id"], string> = {
+const emptyCopy: Record<string, string> = {
   "recently-added": "No known addition dates yet. Albums detected after your first import can appear here as First seen.",
   new: "No albums with a known original release date on or before today.",
   rediscover: "No albums with a last recorded play more than 90 days ago. Try Random albums below.",
@@ -70,7 +70,7 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
           })} style={styles.button}>
             <Text style={styles.buttonText}>View all</Text>
           </Pressable>
-          {(rail.id === "random-albums" || rail.id === "random-artists") && (
+          {rail.isRandom && (
             <Pressable accessibilityRole="button" onPress={() => {
               try {
                 const library = openMobileLibrary(mode);
@@ -93,7 +93,7 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
                 <Pressable key={item.id} accessibilityRole="button" style={styles.card}
                   accessibilityLabel={[item.title, item.subtitle, item.detail].filter(Boolean).join(", ")}
                   onPress={() => router.push({
-                    pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : "artistId"]: item.id },
+                    pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id },
                   })}>
                   {mode === "demo"
                     ? <AlbumArtwork label={item.title} uri={null} size={96} />

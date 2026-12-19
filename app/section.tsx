@@ -62,7 +62,7 @@ export default function SectionScreen() {
       {loading && <ActivityIndicator accessibilityLabel="Loading section" />}
       {error && <><Text accessibilityRole="alert" style={styles.copy}>This section changed or could not be loaded.</Text><Pressable accessibilityRole="button" onPress={loadFirst} style={styles.button}><Text style={styles.buttonText}>Reload section</Text></Pressable></>}
       {!loading && !error && items.length === 0 && <Text style={styles.copy}>No matching items in this section.</Text>}
-      {items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title} style={styles.item} onPress={() => router.push({ pathname: "/library", params: { mode: mode === "demo" ? "demo" : "cached", [item.entity === "album" ? "albumId" : "artistId"]: item.id } })}>
+      {items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title} style={styles.item} onPress={() => router.push({ pathname: "/library", params: { mode: mode === "demo" ? "demo" : "cached", [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id } })}>
         {mode === "demo" ? <AlbumArtwork label={item.title} uri={null} size={80} /> : <CachedAlbumArtwork path={item.artworkUri} label={item.title} resolve={resolveArtwork} size={80} />}
         <Text style={styles.buttonText}>{item.title}</Text>
       </Pressable>)}
