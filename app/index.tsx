@@ -217,6 +217,7 @@ export default function HomeScreen() {
         </View>
         <ActionButton label="Open offline library" onPress={() => router.push("/library")} disabled={loading} />
         <ActionButton label="Open mixes & playlists" onPress={() => router.push({ pathname: "/mixes", params: mode === "demo" ? { mode: "demo" } : {} })} disabled={loading} />
+        <ActionButton label="Edit Home" onPress={() => router.push({ pathname: "/home-editor", params: mode === "demo" ? { mode: "demo" } : { mode: "cached" } })} disabled={loading} />
         <ActionButton label="Open playback demo" onPress={() => router.push("/playback-demo")} disabled={loading} />
         {!mode && <HomeRails />}
 
