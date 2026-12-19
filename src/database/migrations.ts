@@ -154,6 +154,19 @@ const migrations: { version: number; name: string; sql: string; backfill?(db: Sq
       PRIMARY KEY(entity_id, provider)
     );
   `,
+}, {
+  version: 9,
+  name: "009_listening_sessions",
+  sql: `
+    CREATE TABLE listening_sessions (
+      id TEXT PRIMARY KEY, target_id TEXT NOT NULL, origin_query_json TEXT, seed TEXT,
+      expected_queue_fingerprint TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('active','external','modified','ended')),
+      album_order_guaranteed INTEGER NOT NULL CHECK(album_order_guaranteed IN (0,1)),
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+    );
+    CREATE INDEX listening_sessions_target_status_idx ON listening_sessions(target_id, status);
+  `,
 }];
 
 export function migrate(db: SqlDatabase): void {
