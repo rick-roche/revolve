@@ -65,6 +65,28 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
       {rails?.map(rail => (
         <View key={rail.id} style={styles.section}>
           <Text accessibilityRole="header" style={styles.heading}>{rail.title}</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.push({
+            pathname: "/section", params: { mode: mode === "demo" ? "demo" : "cached", railId: rail.id },
+          })} style={styles.button}>
+            <Text style={styles.buttonText}>View all</Text>
+          </Pressable>
+          {(rail.id === "random-albums" || rail.id === "random-artists") && (
+            <Pressable accessibilityRole="button" onPress={() => {
+              try {
+                const library = openMobileLibrary(mode);
+                try {
+                  library.refreshHomeRail(rail.id);
+                  setRails(current => current?.map(item => item.id === rail.id ? library.getHomeRails()?.find(next => next.id === rail.id) ?? item : item) ?? current);
+                } finally {
+                  library.close();
+                }
+              } catch {
+                setFailed(true);
+              }
+            }} style={styles.button}>
+              <Text style={styles.buttonText}>Refresh</Text>
+            </Pressable>
+          )}
           {rail.items.length === 0 ? <Text style={styles.copy}>{emptyCopy[rail.id]}</Text> : (
             <ScrollView horizontal contentContainerStyle={styles.cards}>
               {rail.items.map(item => (
