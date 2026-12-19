@@ -18,14 +18,23 @@ const responseSchema = z.object({ "release-groups": z.array(z.object({ id: z.str
 export type MusicBrainzMatch = { status: "matched"; originalDate: PartialReleaseDate; editionDate?: PartialReleaseDate; confidence: number; evidence: unknown } | { status: "negative" | "ambiguous"; evidence: unknown };
 export function createMusicBrainzClient(options: { userAgent: string; fetchFn: typeof fetch; clock: { now(): number }; sleep(ms: number, signal?: AbortSignal): Promise<void>; minIntervalMs?: number; maxRetries?: number }) {
   let lastRequest = Number.NEGATIVE_INFINITY;
+  let requestQueue = Promise.resolve();
   const minimum = options.minIntervalMs ?? 1000;
   return { async lookupAlbum(query: { artist: string; album: string }, signal?: AbortSignal): Promise<MusicBrainzMatch> {
     for (let attempt = 0; ; attempt++) {
       if (signal?.aborted) throw signal.reason ?? new Error("Aborted");
-      const wait = minimum - (options.clock.now() - lastRequest);
-      if (wait > 0) await options.sleep(wait, signal);
+      const previousRequest = requestQueue;
+      let release!: () => void;
+      requestQueue = new Promise<void>(resolve => { release = resolve; });
+      await previousRequest;
+      try {
+        const wait = minimum - (options.clock.now() - lastRequest);
+        if (wait > 0) await options.sleep(wait, signal);
+        lastRequest = options.clock.now();
+      } finally {
+        release();
+      }
       const params = new URLSearchParams({ query: `artist:"${query.artist}" AND releasegroup:"${query.album}"`, fmt: "json" });
-      lastRequest = options.clock.now();
       const response = await options.fetchFn(`https://musicbrainz.org/ws/2/release-group/?${params}`, { headers: { "User-Agent": options.userAgent }, ...(signal ? { signal } : {}) });
       if ((response.status === 429 || response.status === 503) && attempt < (options.maxRetries ?? 2)) {
         const retry = Number(response.headers.get("Retry-After"));

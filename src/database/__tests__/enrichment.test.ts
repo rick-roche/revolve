@@ -42,6 +42,34 @@ it("spaces consecutive requests and honors Retry-After on 429", async () => {
   expect(sleeps).toEqual([3000, 1000]);
 });
 
+it("spaces concurrently started requests and retries on the same client", async () => {
+  let now = 0; const requestTimes: number[] = [];
+  const client = createMusicBrainzClient({
+    userAgent: "test",
+    clock: { now: () => now },
+    sleep: async ms => {
+      const deadline = now + ms;
+      await Promise.resolve();
+      now = Math.max(now, deadline);
+    },
+    fetchFn: async () => {
+      requestTimes.push(now);
+      return requestTimes.length === 1
+        ? new Response("", { status: 503, headers: { "Retry-After": "3" } })
+        : new Response(JSON.stringify({ "release-groups": [] }), { status: 200 });
+    },
+  });
+
+  await Promise.all([
+    client.lookupAlbum({ artist: "A", album: "one" }),
+    client.lookupAlbum({ artist: "A", album: "two" }),
+    client.lookupAlbum({ artist: "A", album: "three" }),
+  ]);
+
+  expect(requestTimes).toHaveLength(4);
+  expect(requestTimes.slice(1).every((time, index) => time - requestTimes[index]! >= 1000)).toBe(true);
+});
+
 it("caches negative and ambiguous outcomes for 30 days and positive matches for 180 days", async () => {
   addAlbums(["negative", "ambiguous", "matched"]);
   const outcomes = [negative, { status: "ambiguous" as const, evidence: [] }, matched];
