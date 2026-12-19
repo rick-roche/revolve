@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, Text as NativeText, TextInput as NativeTextInput, View, useColorScheme } from "react-native";
+import type { ComponentProps } from "react";
+import { minimumTouchTarget, resolveColorScheme, spacing, theme, typography } from "./theme";
 import type { MusicQuery } from "../contracts/query";
 import type { PlaybackProvider } from "../contracts/providers";
 import { executeMixPlan } from "../application/mix-play";
@@ -20,19 +22,44 @@ type Library = {
 type Group = { all?: Filter[]; any?: Filter[] };
 type Leaf = { field: string; operator: string; value: string | number | boolean | string[] };
 type Filter = Group | Leaf;
-const button = { minHeight: 44, padding: 10, backgroundColor: "#eef0f5", borderRadius: 8 } as const;
+function Text(props: ComponentProps<typeof NativeText>) {
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
+  return <NativeText {...props} style={[{ color: colors.textPrimary, fontSize: typography.body }, props.style]} />;
+}
+function TextInput(props: ComponentProps<typeof NativeTextInput>) {
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
+  const touchTarget = minimumTouchTarget[Platform.OS === "ios" ? "ios" : "android"];
+  return <NativeTextInput
+    placeholderTextColor={colors.textSecondary}
+    {...props}
+    style={[{
+      minHeight: touchTarget,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 8,
+      backgroundColor: colors.surface,
+      color: colors.textPrimary,
+      fontSize: typography.body,
+    }, props.style]}
+  />;
+}
 function Button({ title, onPress }: { title: string; onPress: () => void }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: false }} style={button} onPress={onPress}><Text>{title}</Text></Pressable>;
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
+  const touchTarget = minimumTouchTarget[Platform.OS === "ios" ? "ios" : "android"];
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: false }} style={{ minHeight: touchTarget, padding: spacing.sm, backgroundColor: colors.elevated, borderRadius: 8, justifyContent: "center" }} onPress={onPress}><Text style={{ color: colors.textPrimary, fontSize: 16 }}>{title}</Text></Pressable>;
 }
 function GroupEditor({ group, change, depth, options }: { group: Group; change: (next: Group) => void; depth: number; options: { artists: {id:string;name:string}[]; genres: {id:string;name:string}[] } }) {
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
   const key = "all" in group ? "all" : "any";
   const children = group[key] ?? [];
   const replace = (index: number, item: Filter | null) => change({ [key]: children.flatMap((child, i) => i === index ? item ? [item] : [] : [child]) });
-  return <View style={{ gap: 8, padding: 10, marginLeft: depth * 8, backgroundColor: "#fff", borderRadius: 8 }}>
-    <Text>Match</Text><Button title={key === "all" ? "ALL (switch to ANY)" : "ANY (switch to ALL)"} onPress={() => change({ [key === "all" ? "any" : "all"]: children })} />
+  return <View style={{ gap: spacing.sm, padding: spacing.md, marginLeft: depth * spacing.sm, backgroundColor: colors.surface, borderRadius: 8 }}>
+    <Text style={{ fontSize: typography.section, fontWeight: "600" }}>Match</Text><Button title={key === "all" ? "ALL (switch to ANY)" : "ANY (switch to ALL)"} onPress={() => change({ [key === "all" ? "any" : "all"]: children })} />
     {children.map((child, i) => <View key={i} style={{ gap: 5 }}>
-      {"field" in child ? <View style={{ gap: 5 }}>
-        <Text>{child.field} · {child.operator}</Text>
+      {"field" in child ? <View style={{ gap: spacing.xs }}>
+        <Text style={{ color: colors.textSecondary, fontSize: typography.secondary }}>{child.field} · {child.operator}</Text>
         <TextInput accessibilityLabel={`${child.field} value`} value={String(child.value)} onChangeText={value => replace(i, { ...child, value })} style={{ borderWidth: 1, padding: 8 }} />
         {(child.field === "artist" || child.field === "genre") && (child.field === "artist" ? options.artists : options.genres).map(option => <Button key={option.id} title={`Use ${option.name}`} onPress={() => replace(i, { ...child, value: [option.id] })} />)}
       </View> : <GroupEditor group={child} depth={depth + 1} options={options} change={next => replace(i, next)} />}
@@ -43,6 +70,7 @@ function GroupEditor({ group, change, depth, options }: { group: Group; change: 
   </View>;
 }
 export function MixBuilder({ library, simulator }: { library: Library; simulator: PlaybackProvider }) {
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
   const [entity, setEntity] = useState<"album" | "artist" | "track">("album");
   const [filter, setFilter] = useState<Group>({ all: [] });
   const [name, setName] = useState("");
@@ -95,13 +123,13 @@ export function MixBuilder({ library, simulator }: { library: Library; simulator
     const targetName = rooms.ok ? rooms.value.find(target => target.id === "sim-room-0")?.name ?? "unknown room" : "unknown room";
     setPlayOutcome(`${outcome.status} · ${targetName}${outcome.message ? ` · ${outcome.message}` : ""}`);
   };
-  return <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-    <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: "700" }}>Mix builder</Text>
-    <Text accessibilityRole="header">Shuffle mixes</Text>
+  return <ScrollView style={{ backgroundColor: colors.canvas }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+    <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: 28, fontWeight: "600" }}>Mix builder</Text>
+    <Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Shuffle mixes</Text>
     {(["surprise", "track", "album", "balanced", "rediscovery"] as const).map(kind => <Button key={kind} title={kind === "surprise" ? "Surprise me" : `${kind[0]!.toUpperCase()}${kind.slice(1)} shuffle`} onPress={() => buildMix(kind)} />)}
     <Button title="Generate another mix" onPress={() => { const seed = mixSeed + 1; setMixSeed(seed); buildMix("surprise", seed); }} />
-    {mixPlan && <View accessibilityLiveRegion="polite" style={{ padding: 12, backgroundColor: "#fff", gap: 5 }}>
-      <Text accessibilityRole="header">Mix plan</Text>
+    {mixPlan && <View accessibilityLiveRegion="polite" style={{ padding: spacing.md, backgroundColor: colors.surface, borderRadius: 8, gap: spacing.xs }}>
+      <Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Mix plan</Text>
       <Text>Queued: {mixPlan.queuedCount}</Text><Text>Remaining eligible: {mixPlan.remainingEligibleCount}</Text>
       <Text>Skipped albums: {mixPlan.skippedAlbums.length ? mixPlan.skippedAlbums.map(item => `${item.id} (${item.reason})`).join(", ") : "None"}</Text>
       <Text>Unavoidable repeats: {mixPlan.unavoidableRepeats ?? 0}</Text>
@@ -115,10 +143,10 @@ export function MixBuilder({ library, simulator }: { library: Library; simulator
     <TextInput accessibilityLabel="Optional limit" placeholder="Optional result limit" keyboardType="number-pad" value={limit} onChangeText={setLimit} style={{ borderWidth: 1, padding: 8 }} />
     <TextInput accessibilityLabel="Mix name" placeholder="Mix name" value={name} onChangeText={setName} style={{ borderWidth: 1, padding: 8 }} />
     <Button title={id ? "Save changes" : "Save smart mix"} onPress={save} />
-    <Text accessibilityRole="header">Live preview</Text>
+    <Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Live preview</Text>
     {preview === null ? <Text>No catalogue published yet.</Text> : preview && !preview.ok ? <Text accessibilityRole="alert">{preview.message}</Text> : preview?.ok ? <><Text>{preview.totalMatches} matches before limit</Text>{preview.items.map((item, index) => <Text key={String(item.id ?? index)}>{String(item.title ?? item.name ?? item.id ?? "")}</Text>)}</> : null}
-    <Text accessibilityRole="header">Saved mixes & playlists</Text>
-    {playlists.map(playlist => <View key={playlist.id} style={{ gap: 6, padding: 10, backgroundColor: "white" }}>
+    <Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Saved mixes &amp; playlists</Text>
+    {playlists.map(playlist => <View key={playlist.id} style={{ gap: spacing.xs, padding: spacing.md, backgroundColor: colors.surface, borderRadius: 8 }}>
       <Text>{playlist.name}{playlist.kind === "static" ? ` · ${playlist.trackIds.length} tracks` : ""}</Text>
       <Button title="Edit smart mix" onPress={() => { if (playlist.kind === "smart") { setId(playlist.id); setName(playlist.name); setEntity(playlist.query.entity); setFilter((playlist.query.filter as Group) ?? { all: [] }); } }} />
       {playlist.kind === "smart" && <Button title={playlist.pinned ? "Unpin from Home" : "Pin to Home"} onPress={() => { (playlist.pinned ? library.unpinPlaylistFromHome : library.pinPlaylistToHome)(playlist.id); refresh(); }} />}
@@ -129,12 +157,13 @@ export function MixBuilder({ library, simulator }: { library: Library; simulator
   </ScrollView>;
 }
 function StaticSection({ library, refresh }: { library: Library; refresh: () => void }) {
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
   const [name, setName] = useState(""); const [ids, setIds] = useState<string[]>([]); const [editing, setEditing] = useState<string>();
   const tracks = library.queries.listTracks(0, 100).items;
-  return <View style={{ gap: 8 }}><Text accessibilityRole="header">Static playlists</Text>
+  return <View style={{ gap: spacing.sm }}><Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Static playlists</Text>
     <TextInput accessibilityLabel="Static playlist name" placeholder="Playlist name" value={name} onChangeText={setName} style={{ borderWidth: 1, padding: 8 }} />
     <Button title={editing ? "Save static playlist" : "Create static playlist"} onPress={() => { try { library.saveStaticPlaylist({ ...(editing ? { id: editing } : {}), name, trackIds: ids }); setName(""); setIds([]); setEditing(undefined); refresh(); } catch (error) { Alert.alert("Could not save playlist", String(error)); } }} />
-    {library.listPlaylists().filter((playlist): playlist is Extract<Playlist, { kind: "static" }> => playlist.kind === "static").map(playlist => <View key={playlist.id} style={{ gap: 5 }}>
+    {library.listPlaylists().filter((playlist): playlist is Extract<Playlist, { kind: "static" }> => playlist.kind === "static").map(playlist => <View key={playlist.id} style={{ gap: spacing.xs, padding: spacing.md, backgroundColor: colors.surface, borderRadius: 8 }}>
       <Text>{playlist.name} · {playlist.trackIds.length} tracks</Text>
       <Button title="Rename or edit" onPress={() => { setEditing(playlist.id); setName(playlist.name); setIds(playlist.trackIds); }} />
       {playlist.trackIds.map((trackId, index) => <View key={`${trackId}-${index}`} style={{ flexDirection: "row", gap: 4 }}>
