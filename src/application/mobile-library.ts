@@ -82,6 +82,7 @@ export function openMobileLibrary(mode: LibraryMode) {
       listBuiltinQueries: library.listBuiltinQueries,
       previewQuery: library.previewQuery,
       getRevision: library.getRevision,
+      getCatalogueRevision: library.getCatalogueRevision,
       getHomeRails: library.getHomeRails,
       refreshHomeRail: library.refreshHomeRail,
       getHomeRailPage: library.getHomeRailPage,

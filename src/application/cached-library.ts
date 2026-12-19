@@ -125,6 +125,7 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
       });
     },
     getRevision,
+    getCatalogueRevision: repositories.getCatalogueRevision,
     getPlaybackSource(albumId: string, trackId?: string) {
       const source = (id: string) => {
         const rows = db.prepare("SELECT source_key FROM source_references WHERE provider_id = ? AND identity_id = ? AND status = 'active'").all(providerId, id);
