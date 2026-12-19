@@ -3,7 +3,7 @@ import ExpoModulesCore
 import Foundation
 
 private final class SonosBonjourScanner: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
-  private let browser = NetServiceBrowser()
+  private var browser: NetServiceBrowser?
   private var services: [NetService] = []
   private var resolvedHosts: [String] = []
   private var seenHosts = Set<String>()
@@ -15,7 +15,6 @@ private final class SonosBonjourScanner: NSObject, NetServiceBrowserDelegate, Ne
   init(onComplete: @escaping ([String]) -> Void) {
     self.onComplete = onComplete
     super.init()
-    browser.delegate = self
   }
 
   func start(timeoutMs: Int) {
@@ -27,7 +26,12 @@ private final class SonosBonjourScanner: NSObject, NetServiceBrowserDelegate, Ne
       }
       self.maxTimer = maxWork
       DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(clampedMs), execute: maxWork)
-      self.browser.searchForServices(ofType: "_sonos._tcp.", inDomain: "local.")
+
+      let browser = NetServiceBrowser()
+      browser.delegate = self
+      browser.schedule(in: .main, forMode: .common)
+      self.browser = browser
+      browser.searchForServices(ofType: "_sonos._tcp.", inDomain: "local.")
     }
   }
 
@@ -39,6 +43,7 @@ private final class SonosBonjourScanner: NSObject, NetServiceBrowserDelegate, Ne
     guard !finished else { return }
     services.append(service)
     service.delegate = self
+    service.schedule(in: .main, forMode: .common)
     service.resolve(withTimeout: 3.0)
   }
 
@@ -50,12 +55,22 @@ private final class SonosBonjourScanner: NSObject, NetServiceBrowserDelegate, Ne
   }
 
   func netServiceDidResolveAddress(_ sender: NetService) {
-    guard !finished, let addresses = sender.addresses else { return }
+    guard !finished else { return }
     var added = false
-    for data in addresses {
-      if let ip = extractIPv4(from: data), !seenHosts.contains(ip) {
-        seenHosts.insert(ip)
-        resolvedHosts.append(ip)
+    if let addresses = sender.addresses {
+      for data in addresses {
+        if let ip = extractIPv4(from: data), recordHost(ip) {
+          added = true
+        }
+      }
+    }
+    if let txtData = sender.txtRecordData() {
+      let dict = NetService.dictionary(fromTXTRecord: txtData)
+      if let locationData = dict["location"],
+         let location = String(data: locationData, encoding: .utf8),
+         let url = URL(string: location),
+         let host = url.host,
+         recordHost(host) {
         added = true
       }
     }
@@ -66,6 +81,13 @@ private final class SonosBonjourScanner: NSObject, NetServiceBrowserDelegate, Ne
       settleTimer = settleWork
       DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(450), execute: settleWork)
     }
+  }
+
+  private func recordHost(_ ip: String) -> Bool {
+    guard !seenHosts.contains(ip) else { return false }
+    seenHosts.insert(ip)
+    resolvedHosts.append(ip)
+    return true
   }
 
   private func extractIPv4(from data: Data) -> String? {
@@ -90,10 +112,13 @@ private final class SonosBonjourScanner: NSObject, NetServiceBrowserDelegate, Ne
     maxTimer = nil
     settleTimer?.cancel()
     settleTimer = nil
-    browser.stop()
-    browser.delegate = nil
+    browser?.stop()
+    browser?.remove(from: .main, forMode: .common)
+    browser?.delegate = nil
+    browser = nil
     for service in services {
       service.stop()
+      service.remove(from: .main, forMode: .common)
       service.delegate = nil
     }
     services.removeAll()
@@ -108,18 +133,20 @@ public final class SonosDiscoveryModule: Module {
     Name("SonosDiscovery")
 
     AsyncFunction("discoverSpeakers") { (timeoutMs: Int, promise: Promise) in
-      var scanner: SonosBonjourScanner?
-      scanner = SonosBonjourScanner { [weak self] hosts in
-        if let s = scanner {
-          self?.activeScanners.removeValue(forKey: ObjectIdentifier(s))
+      DispatchQueue.main.async { [weak self] in
+        var scanner: SonosBonjourScanner?
+        scanner = SonosBonjourScanner { [weak self] hosts in
+          if let s = scanner {
+            self?.activeScanners.removeValue(forKey: ObjectIdentifier(s))
+          }
+          promise.resolve(hosts)
         }
-        promise.resolve(hosts)
-      }
-      if let s = scanner {
-        self.activeScanners[ObjectIdentifier(s)] = s
-        s.start(timeoutMs: timeoutMs)
-      } else {
-        promise.resolve([String]())
+        if let s = scanner {
+          self?.activeScanners[ObjectIdentifier(s)] = s
+          s.start(timeoutMs: timeoutMs)
+        } else {
+          promise.resolve([String]())
+        }
       }
     }
   }
