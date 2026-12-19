@@ -11,7 +11,7 @@ const recentResponse = z.object({
       date: z.object({ uts: z.string() }).optional(),
       "@attr": z.object({ nowplaying: z.string().optional() }).optional(),
     })),
-    "@attr": z.object({ page: z.string(), totalPages: z.string() }),
+    "@attr": z.object({ page: z.string(), perPage: z.string(), total: z.string(), totalPages: z.string() }),
   }),
 });
 
@@ -26,7 +26,10 @@ export class LastFmClientError extends Error {
 }
 
 export function createLastFmClient({ username, apiKey, fetchFn = fetch }: { username: string; apiKey: string; fetchFn?: typeof fetch }) {
-  return async (options: { from: number; to?: number; page: number; limit: number; signal?: AbortSignal }): Promise<{ records: HistoryRecord[]; totalPages: number; page: number }> => {
+  return async (options: { from: number; to?: number; page: number; limit: number; signal?: AbortSignal }): Promise<{
+    records: HistoryRecord[]; page: number; totalPages: number; pageSize: number; total: number;
+    rawTrackCount: number; nowPlayingCount: number;
+  }> => {
     const url = new URL("https://ws.audioscrobbler.com/2.0/");
     for (const [key, value] of Object.entries({ method: "user.getRecentTracks", user: username, api_key: apiKey, format: "json", from: String(options.from), page: String(options.page), limit: String(options.limit), ...(options.to === undefined ? {} : { to: String(options.to) }) })) url.searchParams.set(key, value);
     let response: Response;
@@ -51,7 +54,16 @@ export function createLastFmClient({ username, apiKey, fetchFn = fetch }: { user
       counts.set(key, occurrence + 1);
       return [{ sourceEventKey: `${uts}:${occurrence}:${normalizeQueryText(artist)}:${normalizeQueryText(track)}`, artist, album: text(item.album) || null, track, mbid: item.mbid || null, startedAt: new Date(Number(uts) * 1000).toISOString() }];
     });
-    return { records, page: Number(parsed.recenttracks["@attr"].page), totalPages: Number(parsed.recenttracks["@attr"].totalPages) };
+    const metadata = parsed.recenttracks["@attr"];
+    return {
+      records,
+      page: Number(metadata.page),
+      totalPages: Number(metadata.totalPages),
+      pageSize: Number(metadata.perPage),
+      total: Number(metadata.total),
+      rawTrackCount: parsed.recenttracks.track.length,
+      nowPlayingCount: parsed.recenttracks.track.filter(item => item["@attr"]?.nowplaying === "true").length,
+    };
   };
 }
 

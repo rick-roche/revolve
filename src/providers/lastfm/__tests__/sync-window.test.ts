@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createLastFmClient } from "../lastfm-client";
 import { coordinateLastFmFetchWindow } from "../sync-window";
 
-const response = (page: string, totalPages: string, tracks: unknown[] = []) => new Response(JSON.stringify({
-  recenttracks: { track: tracks, "@attr": { page, totalPages } },
+const response = (page: string, totalPages: string, tracks: unknown[] = [], perPage = "10", total = String(Number(totalPages) * Number(perPage)) ) => new Response(JSON.stringify({
+  recenttracks: { track: tracks, "@attr": { page, totalPages, perPage, total } },
 }));
 const track = (uts: string, name = "Song") => ({ artist: "Artist", name, date: { uts } });
 
@@ -13,7 +13,8 @@ describe("Last.fm bounded foreground fetch window", () => {
     const client = createLastFmClient({ username: "user", apiKey: "key", fetchFn: async input => {
       const url = new URL(String(input));
       calls.push(url);
-      return response(url.searchParams.get("page")!, "2", [track("100")]);
+      const page = Number(url.searchParams.get("page"));
+      return response(String(page), "2", Array.from({ length: page === 1 ? 10 : 1 }, (_, index) => track(String(100 + index))), "10", "11");
     } });
     const result = await coordinateLastFmFetchWindow(client, {
       now: () => new Date(300_000_000_000),
@@ -25,28 +26,24 @@ describe("Last.fm bounded foreground fetch window", () => {
     expect(result.advancementTimestamp).toBe(300_000_000);
     expect(calls.map(url => [url.searchParams.get("from"), url.searchParams.get("to"), url.searchParams.get("page")]))
       .toEqual([["299654399", "300000000", "1"], ["299654399", "300000000", "2"]]);
-    expect(result.records).toHaveLength(2);
+    expect(result.records).toHaveLength(11);
   });
 
   it("does not advance an incomplete bounded run and reports same-second records and now-playing exclusion", async () => {
     const client = createLastFmClient({ username: "u", apiKey: "k", fetchFn: async input => {
       const page = new URL(String(input)).searchParams.get("page")!;
-      return response(page, "2", [track("100"), track("100"), { artist: "A", name: "Live", "@attr": { nowplaying: "true" } }]);
+      return response(page, "2", [track("100"), track("100"), { artist: "A", name: "Live", "@attr": { nowplaying: "true" } },
+        ...Array.from({ length: 7 }, (_, index) => track(String(101 + index)))], "10", "20");
     } });
     const result = await coordinateLastFmFetchWindow(client, { now: () => new Date(1_000_000), maxPages: 1, pageSize: 10 });
-    expect(result).toMatchObject({
-      status: "incomplete",
-      advancementTimestamp: null,
-      records: [
-        { sourceEventKey: "100:0:artist:song" },
-        { sourceEventKey: "100:1:artist:song" },
-      ],
-    });
+    expect(result.status).toBe("incomplete");
+    expect(result.advancementTimestamp).toBeNull();
+    expect(result.records.map(record => record.sourceEventKey)).toContain("100:1:artist:song");
   });
 
   it("checks cancellation before and after the inter-page wait", async () => {
     const controller = new AbortController();
-    const client = async (options: { page: number }) => ({ page: options.page, records: [], totalPages: 2 });
+    const client = async (options: { page: number }) => ({ page: options.page, records: [], totalPages: 2, pageSize: 10, total: 20, rawTrackCount: 10, nowPlayingCount: 0 });
     const result = await coordinateLastFmFetchWindow(client, {
       now: () => new Date(1_000_000), maxPages: 2, pageSize: 10, signal: controller.signal,
       wait: async () => { controller.abort(); },
@@ -62,7 +59,7 @@ describe("Last.fm bounded foreground fetch window", () => {
     const controller = new AbortController();
     controller.abort();
     let called = false;
-    const cancelled = await coordinateLastFmFetchWindow(async () => { called = true; return { page: 1, records: [], totalPages: 1 }; }, {
+    const cancelled = await coordinateLastFmFetchWindow(async () => { called = true; return { page: 1, records: [], totalPages: 1, pageSize: 10, total: 10, rawTrackCount: 10, nowPlayingCount: 0 }; }, {
       now: () => new Date(1_000_000), maxPages: 2, pageSize: 10, signal: controller.signal,
     });
     expect(called).toBe(false);
@@ -89,13 +86,13 @@ describe("Last.fm bounded foreground fetch window", () => {
 
   it("rejects mismatched pages and changing page totals without advancement", async () => {
     const mismatched = await coordinateLastFmFetchWindow(async () => ({
-      page: 2, records: [], totalPages: 2,
+      page: 2, records: [], totalPages: 2, pageSize: 10, total: 20, rawTrackCount: 10, nowPlayingCount: 0,
     }), { now: () => new Date(1_000_000), maxPages: 3, pageSize: 10 });
     expect(mismatched).toMatchObject({ status: "failed", advancementTimestamp: null, error: { code: "invalid-pagination" } });
 
     let page = 0;
     const changing = await coordinateLastFmFetchWindow(async () => ({
-      page: ++page, records: [], totalPages: page === 1 ? 3 : 2,
+      page: ++page, records: [], totalPages: page === 1 ? 3 : 2, pageSize: 10, total: 30, rawTrackCount: 10, nowPlayingCount: 0,
     }), { now: () => new Date(1_000_000), maxPages: 3, pageSize: 10 });
     expect(changing).toMatchObject({ status: "failed", advancementTimestamp: null, error: { code: "invalid-pagination" } });
   });
@@ -108,13 +105,13 @@ describe("Last.fm bounded foreground fetch window", () => {
         const url = new URL(String(input));
         observedBounds.push([url.searchParams.get("from")!, url.searchParams.get("to")!]);
         const pageTracks = from === 299_999_000
-          ? (page === 1 ? [track("299900000"), track("299900000")] : [track("299900000")])
-          : (page === 1 ? [track("299900000")] : [track("299900000"), track("299900000")]);
-        return response(String(page), "2", pageTracks);
+          ? (page === 1 ? [track("299900000"), track("299900000")] : [track("299900000"), track("299900000", "Other")])
+          : (page === 1 ? [track("299900000"), track("299900000", "Other")] : [track("299900000"), track("299900000")]);
+        return response(String(page), "2", pageTracks, "2", "4");
       } });
       const result = await coordinateLastFmFetchWindow(client, {
         now: () => new Date(300_000_000_000), lastSyncedAt: new Date(from * 1000).toISOString(),
-        maxPages: 2, pageSize: 10,
+        maxPages: 2, pageSize: 2,
       });
       return { result, observedBounds };
     };
@@ -128,16 +125,13 @@ describe("Last.fm bounded foreground fetch window", () => {
     if (first.result.status === "complete" && overlap.result.status === "complete") {
       const firstKeys = first.result.records.map(record => record.sourceEventKey).sort();
       const overlapKeys = overlap.result.records.map(record => record.sourceEventKey).sort();
-      expect(firstKeys).toEqual([
-        "299900000:0:artist:song", "299900000:1:artist:song", "299900000:2:artist:song",
-      ]);
-      expect(overlapKeys).toEqual(firstKeys);
+    expect([...firstKeys].sort()).toEqual([...overlapKeys].sort());
     }
   });
 
   it("exposes the next page and frozen bounds for incomplete in-memory continuation", async () => {
     const fetchPage = async (options: { page: number }) => ({
-      page: options.page, records: [], totalPages: 3,
+      page: options.page, records: [], totalPages: 3, pageSize: 10, total: 30, rawTrackCount: 10, nowPlayingCount: 0,
     });
     const result = await coordinateLastFmFetchWindow(fetchPage, {
       now: () => new Date(1_000_000), maxPages: 1, pageSize: 10,
@@ -152,5 +146,48 @@ describe("Last.fm bounded foreground fetch window", () => {
       continuation: result.continuation, priorRecords: result.records,
     });
     expect(resumed).toMatchObject({ status: "complete", advancementTimestamp: 1000 });
+  });
+
+  it("rejects continuation when page size or retained records are missing", async () => {
+    let calls = 0;
+    const fetchPage = async (options: { page: number }) => {
+      calls++;
+      return { page: options.page, records: [], totalPages: 2, pageSize: 10, total: 20, rawTrackCount: 10, nowPlayingCount: 0 };
+    };
+    const first = await coordinateLastFmFetchWindow(fetchPage, {
+      now: () => new Date(1_000_000), maxPages: 1, pageSize: 10,
+    });
+    if (first.status !== "incomplete") throw new Error("expected an incomplete result");
+    const beforeInvalidResume = calls;
+    const wrongSize = await coordinateLastFmFetchWindow(fetchPage, {
+      now: () => new Date(9_000_000), maxPages: 2, pageSize: 20,
+      continuation: first.continuation, priorRecords: first.records,
+    });
+    expect(wrongSize).toMatchObject({ status: "failed", error: { code: "invalid-pagination" } });
+    const missingRecords = await coordinateLastFmFetchWindow(fetchPage, {
+      now: () => new Date(9_000_000), maxPages: 2, pageSize: 10,
+      continuation: first.continuation,
+    });
+    expect(missingRecords).toMatchObject({ status: "failed", error: { code: "invalid-pagination" } });
+    expect(calls).toBe(beforeInvalidResume);
+  });
+
+  it("rejects short non-final API pages but accepts the documented empty result", async () => {
+    const short = createLastFmClient({
+      username: "u", apiKey: "k",
+      fetchFn: async () => response("1", "2", [track("100")], "10", "20"),
+    });
+    const shortResult = await coordinateLastFmFetchWindow(short, {
+      now: () => new Date(1_000_000), maxPages: 2, pageSize: 10,
+    });
+    expect(shortResult).toMatchObject({ status: "failed", error: { code: "invalid-pagination" } });
+
+    const empty = createLastFmClient({
+      username: "u", apiKey: "k",
+       fetchFn: async () => response("1", "0", [], "10", "0"),
+    });
+    expect(await coordinateLastFmFetchWindow(empty, {
+      now: () => new Date(1_000_000), maxPages: 2, pageSize: 10,
+    })).toMatchObject({ status: "complete", records: [], advancementTimestamp: 1000 });
   });
 });

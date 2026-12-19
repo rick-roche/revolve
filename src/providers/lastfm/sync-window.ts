@@ -7,9 +7,14 @@ type LastFmPageFetcher = (options: {
   page: number;
   limit: number;
   signal?: AbortSignal;
-}) => Promise<{ records: HistoryRecord[]; page: number; totalPages: number }>;
+}) => Promise<{
+  records: HistoryRecord[]; page: number; totalPages: number; pageSize: number;
+  total: number; rawTrackCount: number; nowPlayingCount: number;
+}>;
 
-export type LastFmWindowContinuation = { from: number; to: number; nextPage: number; totalPages: number };
+export type LastFmWindowContinuation = {
+  from: number; to: number; nextPage: number; totalPages: number; pageSize: number; total: number;
+};
 export type SyncWindowFailure = { code: "provider" | "invalid-pagination" | LastFmClientError["code"] };
 type SyncWindowOptions = {
   now: () => Date;
@@ -35,7 +40,9 @@ function assertPositiveCap(value: number, name: string): void {
 /**
  * An incomplete result can be resumed in memory with its continuation and records.
  * The caller must retain both until completion; this coordinator provides no durable
- * checkpoint, and a persisted checkpoint must not advance before complete records commit.
+ * checkpoint. Last.fm does not guarantee a snapshot across pages, even when metadata
+ * is coherent; this result alone is not proof for a durable checkpoint. A persisted
+ * checkpoint must not advance before complete records commit.
  */
 export async function coordinateLastFmFetchWindow(
   fetchPage: LastFmPageFetcher,
@@ -49,7 +56,9 @@ export async function coordinateLastFmFetchWindow(
   let totalPages = options.continuation?.totalPages;
   const firstPage = options.continuation?.nextPage ?? 1;
   if (options.continuation && (!Number.isSafeInteger(firstPage) || firstPage <= 1 ||
-    !Number.isSafeInteger(totalPages) || totalPages! < firstPage || !Number.isSafeInteger(from) || from < 0)) {
+    !Number.isSafeInteger(totalPages) || totalPages! < firstPage || !Number.isSafeInteger(from) || from < 0 ||
+    options.continuation.pageSize !== options.pageSize || !Number.isSafeInteger(options.continuation.total) ||
+    options.continuation.total < 0 || !options.priorRecords)) {
     return { status: "failed", records: [], advancementTimestamp: null, error: { code: "invalid-pagination" } };
   }
   const records: HistoryRecord[] = [...(options.priorRecords ?? [])];
@@ -66,11 +75,22 @@ export async function coordinateLastFmFetchWindow(
         ...(options.signal ? { signal: options.signal } : {}),
       });
       if (options.signal?.aborted) return { status: "cancelled", records, advancementTimestamp: null };
-      if (result.page !== page || !Number.isSafeInteger(result.totalPages) || result.totalPages < page ||
-        (totalPages !== undefined && result.totalPages !== totalPages)) {
+      const expectedPages = result.total === 0 ? 0 : Math.ceil(result.total / options.pageSize);
+      const expectedCount = Math.max(0, Math.min(options.pageSize, result.total - (page - 1) * options.pageSize));
+      const validRawCount = result.rawTrackCount === expectedCount ||
+        (result.nowPlayingCount === 1 && result.rawTrackCount === expectedCount + 1);
+      const emptyPage = result.total === 0 && result.totalPages === 0 && result.page === 1 &&
+        result.rawTrackCount === 0 && result.nowPlayingCount === 0;
+      if ((!emptyPage && result.page !== page) || result.pageSize !== options.pageSize ||
+        !Number.isSafeInteger(result.total) || result.total < 0 ||
+        !Number.isSafeInteger(result.totalPages) || result.totalPages !== expectedPages ||
+        result.nowPlayingCount < 0 || result.nowPlayingCount > 1 || (!emptyPage && !validRawCount) ||
+        (totalPages !== undefined && result.totalPages !== totalPages) ||
+        (options.continuation && result.total !== options.continuation.total)) {
         return { status: "failed", records, advancementTimestamp: null, error: { code: "invalid-pagination" } };
       }
       totalPages = result.totalPages;
+      if (emptyPage) return { status: "complete", records, advancementTimestamp: to };
       records.push(...result.records.map(record => {
         const key = recordOccurrenceKey(record);
         const occurrence = occurrences.get(key) ?? 0;
@@ -85,7 +105,7 @@ export async function coordinateLastFmFetchWindow(
       if (page - firstPage + 1 === options.maxPages) {
         return {
           status: "incomplete", records, advancementTimestamp: null,
-          continuation: { from, to, nextPage: page + 1, totalPages },
+          continuation: { from, to, nextPage: page + 1, totalPages, pageSize: options.pageSize, total: result.total },
         };
       }
       await options.wait?.();
@@ -102,7 +122,7 @@ export async function coordinateLastFmFetchWindow(
   }
   return {
     status: "incomplete", records, advancementTimestamp: null,
-    continuation: { from, to, nextPage: firstPage + options.maxPages, totalPages: totalPages! },
+    continuation: { from, to, nextPage: firstPage + options.maxPages, totalPages: totalPages!, pageSize: options.pageSize, total: options.continuation!.total },
   };
 }
 
