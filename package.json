@@ -6,7 +6,8 @@
   "main": "expo-router/entry",
   "scripts": {
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "pnpm routes:types && tsc --noEmit",
+    "routes:types": "node scripts/generate-route-types.cjs",
     "test": "vitest run",
     "test:contracts": "vitest run src/contracts",
     "test:db": "vitest run src/database",
