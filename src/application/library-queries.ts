@@ -3,6 +3,7 @@ export type {
   AlbumDetailDto,
   AlbumDto,
   ArtistDto,
+  FavouriteDto,
   GenreDto,
   LibraryEntity,
   LibrarySearchResult,

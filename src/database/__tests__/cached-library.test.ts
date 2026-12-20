@@ -261,6 +261,50 @@ it("persists independent album, artist, and track favourites across reopening", 
   }
 });
 
+it("lists cached album, artist, and track favourites with stable pages and unavailable identities", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "demo", deps);
+    await library.refresh(createDemoCatalogueSource());
+    const album = library.queries.listAlbums(0, 1).items[0]!;
+    const artist = library.queries.listArtists(0, 1).items[0]!;
+    const track = library.queries.listTracks(0, 1).items[0]!;
+    library.setFavourite(album.id, true);
+    library.setFavourite(artist.id, true);
+    library.setFavourite(track.id, true);
+    const all = library.queries.listFavourites();
+    expect(all.totalCount).toBe(3);
+    expect(all.items).toMatchObject([
+      { id: album.id, kind: "album", label: expect.stringContaining(album.title), available: true },
+      { id: artist.id, kind: "artist", label: expect.stringContaining(artist.name), available: true },
+      { id: track.id, kind: "track", label: expect.stringContaining(track.title), available: true, albumId: track.albumId },
+    ]);
+    expect(library.queries.listFavourites(0, 2).items).toEqual(all.items.slice(0, 2));
+    expect(library.queries.listFavourites(2, 2).items).toEqual(all.items.slice(2));
+    expect(library.queries.listFavourites(3, 2).items).toEqual([]);
+    expect(() => library.queries.listFavourites(-1)).toThrow(RangeError);
+    library.setFavourite(album.id, false);
+    expect(library.queries.listFavourites().totalCount).toBe(2);
+    library.setFavourite(album.id, true);
+
+    await library.refresh({ fetchPage: async () => ({
+      consistencyToken: "empty", nextCursor: null,
+      counts: { albums: 0, tracks: 0, genres: 0, artists: 0 },
+      snapshot: { artists: [], genres: [], albums: [], tracks: [] },
+    }) });
+    const unavailable = library.queries.listFavourites();
+    expect(unavailable.totalCount).toBe(3);
+    expect(unavailable.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: album.id, kind: "album", available: false, label: album.title }),
+      expect.objectContaining({ id: artist.id, kind: "artist", available: false, label: artist.name }),
+      expect.objectContaining({ id: track.id, kind: "track", available: false, label: track.title }),
+    ]));
+    expect(library.queries.listFavourites(100).totalCount).toBe(3);
+  } finally {
+    db.close();
+  }
+});
+
 it("publishes the demo albums, multi-disc tracks, and searchable synthetic genres", async () => {
   const db = new NodeSqliteDatabase(":memory:");
   try {

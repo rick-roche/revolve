@@ -11,10 +11,15 @@ export interface AlbumDetailDto extends AlbumDto { genres: GenreDto[] }
 export interface ArtistDetailDto extends ArtistDto { albums: AlbumDto[] }
 export interface GenreDetailDto extends GenreDto { albums: AlbumDto[]; tracks: TrackDto[] }
 export interface LibrarySearchResult { albums: AlbumDto[]; artists: ArtistDto[]; genres: GenreDto[]; tracks: TrackDto[] }
+export interface FavouriteDto { id: string; kind: "album" | "artist" | "track"; label: string; available: boolean; albumId?: string }
 const albumSchema = z.object({ id: z.string(), title: z.string(), artworkUri: z.string().nullable(), releaseYear: z.number().nullable(), trackCount: z.number(), artistId: z.string().nullable(), artistName: z.string().nullable() });
 const artistSchema = z.object({ id: z.string(), name: z.string(), sortName: z.string(), artworkUri: z.string().nullable() });
 const genreSchema = z.object({ id: z.string(), name: z.string() });
 const trackSchema = z.object({ id: z.string(), albumId: z.string(), title: z.string(), discNumber: z.number().nullable(), trackNumber: z.number().nullable(), durationSeconds: z.number().nullable(), albumTitle: z.string(), albumArtistName: z.string().nullable() });
+const favouriteSchema = z.object({
+  id: z.string(), kind: z.enum(["album", "artist", "track"]), label: z.string(),
+  available: z.number().int(), albumId: z.string().nullable(),
+});
 
 const pageArgs = (offset: number, limit: number): SqlValue[] => {
   if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) {
@@ -90,5 +95,43 @@ export function createLibraryQueries(db: SqlDatabase) {
     const genres = genreIds.length ? z.array(genreSchema).parse(db.prepare(`SELECT identity_id AS id, name FROM genres WHERE identity_id IN (${withIds(genreIds)}) ORDER BY name COLLATE NOCASE, identity_id`).all(...genreIds)) : [];
     return { albums, artists, genres, tracks };
   }
-  return { listAlbums, listArtists, listGenres, listTracks, getAlbum, getArtist, getGenre, search };
+  function listFavourites(offset = 0, limit = 50): Page<FavouriteDto> & { totalCount: number } {
+    const paging = pageArgs(offset, limit);
+    const totalCount = z.number().int().nonnegative().parse(db.prepare(
+      "SELECT count(*) AS count FROM favourites f JOIN identities i ON i.identity_id=f.identity_id WHERE i.entity_type IN ('album','artist','track')",
+    ).get()?.count);
+    const raw = db.prepare(`SELECT f.identity_id AS id, i.entity_type AS kind,
+      CASE
+        WHEN i.tombstoned_at IS NOT NULL OR (i.entity_type='album' AND a.identity_id IS NULL)
+          OR (i.entity_type='artist' AND artist.identity_id IS NULL)
+          OR (i.entity_type='track' AND (t.identity_id IS NULL OR album.identity_id IS NULL)) THEN i.canonical_name
+        WHEN i.entity_type='album' THEN a.title || ' · ' || COALESCE(album_artist.name, 'Unknown artist')
+        WHEN i.entity_type='artist' THEN artist.name
+        ELSE t.title || ' · ' || album.title
+      END AS label,
+      CASE WHEN i.tombstoned_at IS NULL AND (
+        (i.entity_type='album' AND a.identity_id IS NOT NULL)
+        OR (i.entity_type='artist' AND artist.identity_id IS NOT NULL)
+        OR (i.entity_type='track' AND t.identity_id IS NOT NULL AND album.identity_id IS NOT NULL
+          AND album_identity.tombstoned_at IS NULL)
+      ) THEN 1 ELSE 0 END AS available,
+      CASE WHEN i.entity_type='track' AND i.tombstoned_at IS NULL AND t.identity_id IS NOT NULL
+        AND album.identity_id IS NOT NULL AND album_identity.tombstoned_at IS NULL THEN t.album_id END AS albumId
+      FROM favourites f JOIN identities i ON i.identity_id=f.identity_id
+      LEFT JOIN albums a ON a.identity_id=i.identity_id
+      LEFT JOIN artists artist ON artist.identity_id=i.identity_id
+      LEFT JOIN artists album_artist ON album_artist.identity_id=a.album_artist_id
+      LEFT JOIN tracks t ON t.identity_id=i.identity_id
+      LEFT JOIN albums album ON album.identity_id=t.album_id
+      LEFT JOIN identities album_identity ON album_identity.identity_id=album.identity_id
+      WHERE i.entity_type IN ('album','artist','track')
+      ORDER BY CASE i.entity_type WHEN 'album' THEN 0 WHEN 'artist' THEN 1 ELSE 2 END,
+        label COLLATE NOCASE, f.identity_id LIMIT ? OFFSET ?`).all(...paging);
+    const items = z.array(favouriteSchema).parse(raw).map(({ albumId, available, ...item }) => ({
+      ...item, available: available === 1,
+      ...(albumId === null ? {} : { albumId }),
+    }));
+    return { items, offset, limit, totalCount };
+  }
+  return { listAlbums, listArtists, listGenres, listTracks, getAlbum, getArtist, getGenre, search, listFavourites };
 }
