@@ -56,30 +56,27 @@ if [[ -z "$DEVICE_ID" ]]; then
     const data = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
     const devices = data.devices ?? data.result?.devices ?? [];
     const iphones = devices.filter((device) => {
-      const props = device.deviceProperties ?? {};
-      const type = props.deviceTypeIdentifier ?? device.deviceTypeIdentifier ?? "";
-      const name = props.name ?? device.name ?? "";
-      const available = device.isAvailable ?? props.isAvailable;
-      return (String(type).startsWith("iPhone") || /^iPhone\b/.test(String(name))) &&
-        (available === true || available === undefined);
+      const hw = device.hardwareProperties ?? {};
+      const conn = device.connectionProperties ?? {};
+      const isPhysical = hw.reality === "physical";
+      const isIphone = hw.deviceType === "iPhone" || /^iPhone/i.test(String(hw.marketingName ?? device.deviceProperties?.name ?? ""));
+      const isConnected = conn.tunnelState === "connected" || conn.transportType === "wired" || conn.transportType === "localNetwork";
+      return isPhysical && isIphone && isConnected;
     });
     if (iphones.length !== 1) {
       console.error(iphones.length === 0
-        ? "Error: no connected iPhones found. Available iPhones:"
-        : "Error: multiple connected iPhones found; specify one with --device or IOS_DEVICE_ID. Available iPhones:");
-      for (const device of iphones) {
+        ? "Error: no connected physical iPhones found. Available devices:"
+        : "Error: multiple connected physical iPhones found; specify one with --device or IOS_DEVICE_ID. Available iPhones:");
+      const list = iphones.length > 0 ? iphones : devices;
+      for (const device of list) {
         const props = device.deviceProperties ?? {};
-        console.error(`  ${props.name ?? device.name ?? "iPhone"} (${device.identifier ?? device.udid ?? "unknown ID"})`);
-      }
-      if (iphones.length === 0) {
-        for (const device of devices) {
-          const props = device.deviceProperties ?? {};
-          console.error(`  ${props.name ?? device.name ?? "Unknown device"} (${device.identifier ?? device.udid ?? "unknown ID"})`);
-        }
+        const hw = device.hardwareProperties ?? {};
+        console.error(`  ${props.name ?? device.name ?? "Unknown device"} (${hw.udid ?? device.identifier ?? "unknown ID"}) [${hw.reality ?? "unknown"}]`);
       }
       process.exit(1);
     }
-    process.stdout.write(iphones[0].identifier ?? iphones[0].udid ?? "");
+    const chosen = iphones[0];
+    process.stdout.write(chosen.hardwareProperties?.udid ?? chosen.identifier ?? "");
   ' "$DEVICE_JSON")"
   if [[ -z "$DEVICE_ID" ]]; then
     echo "Error: devicectl returned an iPhone without a device ID." >&2
