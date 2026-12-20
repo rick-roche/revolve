@@ -1,13 +1,28 @@
-import { render, screen } from "@testing-library/react-native";
-import React from "react";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import React, { useEffect } from "react";
+import Settings from "../../app/settings";
 
 const mockHomeRails = jest.fn();
+const mockRouterPush = jest.fn();
+const mockUseEffect = useEffect;
 
 jest.mock("expo-router", () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockRouterPush }),
+  useFocusEffect: (callback: () => void | (() => void)) => mockUseEffect(callback, [callback]),
 }));
 
+jest.mock("expo-constants", () => ({
+  __esModule: true,
+  default: { expoConfig: { version: "2.3.4" } },
+}));
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
+jest.mock("../../src/application/mobile-library", () => ({
+  openMobileLibrary: () => ({
+    getAppearancePreference: () => "system",
+    getCatalogueRevision: () => undefined,
+    close: jest.fn(),
+  }),
+}));
 jest.mock("../../src/application/album-session", () => ({
   createAlbumSession: jest.fn(),
   createDemoAlbumSession: jest.fn(),
@@ -64,5 +79,18 @@ describe("Home demo entry boundary", () => {
     expect(screen.getByText("Open playback demo")).toBeTruthy();
     expect(screen.getByText("Open demo library")).toBeTruthy();
     expect(mockHomeRails).toHaveBeenCalledWith({ allowDemo: true });
+  });
+
+  it("navigates from Home to the mounted Settings route", () => {
+    setDevMode(false);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { default: Home } = require("../../app/(tabs)/index");
+    render(<Home />);
+
+    fireEvent.press(screen.getByRole("button", { name: "App Settings" }));
+    expect(mockRouterPush).toHaveBeenCalledWith("/settings");
+
+    render(<Settings />);
+    expect(screen.getByRole("header", { name: "Settings" })).toBeTruthy();
   });
 });
