@@ -38,9 +38,19 @@ describe("LibraryExplorer search type filter", () => {
   afterEach(() => jest.restoreAllMocks());
 
   it("offers album sort orders and resets paging when the order changes", () => {
-    render(<LibraryExplorer queries={queries} />);
+    (queries.listAlbums as jest.Mock).mockReturnValue({ items: [album] });
+    const view = render(<LibraryExplorer queries={queries} />);
+    const scrollToOffset = jest.fn();
+    const list = view.UNSAFE_getByType(FlatList);
+    if (list.props.ref && typeof list.props.ref === "object") list.props.ref.current = { scrollToOffset };
+    fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 720 } } });
     fireEvent.press(screen.getByLabelText("Sort by artist"));
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
     expect(queries.listAlbums).toHaveBeenLastCalledWith(0, 50, { entity: "albums", offset: 0, sort: "artist" });
+    expect(screen.getByLabelText("Sort by artist").props.accessibilityState).toEqual({ selected: true });
+    fireEvent.press(screen.getByRole("button", { name: "List view" }));
+    fireEvent.press(screen.getByLabelText("Blue · Artist"));
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
     expect(screen.getByLabelText("Sort by artist").props.accessibilityState).toEqual({ selected: true });
   });
 

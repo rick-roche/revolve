@@ -5,6 +5,25 @@ import { publishCatalogue } from "../catalogue-publisher";
 import { createLibraryQueries } from "../library-queries";
 
 describe("published catalogue queries", () => {
+  it("keeps stable IDs as deterministic ties across artist and year page boundaries", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, { providerId: "fixture", revision: "sorting-ties", snapshot: {
+      artists: [{ sourceKey: "artist", name: "Equal" }],
+      genres: [],
+      albums: ["one", "two", "three"].map(sourceKey => ({
+        sourceKey, title: "Same", albumArtistKey: "artist", releaseYear: 2000,
+      })),
+      tracks: [],
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `tie-${++n}`; })() });
+    const q = createLibraryQueries(db);
+    const stableIds = q.listAlbums(0, 3).items.map(item => item.id);
+    for (const sort of ["artist", "year"] as const) {
+      expect([...q.listAlbums(0, 1, { sort }).items, ...q.listAlbums(1, 2, { sort }).items].map(item => item.id)).toEqual(stableIds);
+    }
+    db.close();
+  });
+
   it("orders albums globally by artist or newest year with unknown years last across pages", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);

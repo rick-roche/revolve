@@ -409,7 +409,8 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
             setAlbumSort(sort);
             setPage(current => ({ ...current, offset: 0 }));
             browseScrollOffset.current = 0;
-            pendingScroll.current = { offset: 0 };
+            pendingScroll.current = null;
+            listRef.current?.scrollToOffset({ offset: 0, animated: false });
           }} style={card}><Text>{sort[0]!.toUpperCase() + sort.slice(1)}</Text></Pressable>)}
       </View>}
        {!searchMode && !albumId && !artistDetailId && !favouritesMode && (!page.genreId || !loading) && <View style={{ flexDirection: "row" }}>
