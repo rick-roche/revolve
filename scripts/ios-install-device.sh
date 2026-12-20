@@ -92,6 +92,7 @@ xcodebuild \
   -destination "id=$DEVICE_ID" \
   -derivedDataPath "$DERIVED_DATA" \
   -allowProvisioningUpdates \
+  ENABLE_USER_SCRIPT_SANDBOXING=NO \
   build
 
 APP_PATH="$DERIVED_DATA/Build/Products/Release-iphoneos/revolve.app"
