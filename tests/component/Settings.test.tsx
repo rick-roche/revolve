@@ -164,6 +164,23 @@ describe("Settings route", () => {
     expect(push).toHaveBeenNthCalledWith(2, "/personal-data");
   });
 
+  it("opens the cached Library without refreshing or selecting demo", () => {
+    const refresh = jest.fn();
+    (openMobileLibrary as jest.Mock).mockReturnValue({
+      getAppearancePreference: () => "system",
+      getCatalogueRevision: () => undefined,
+      refresh,
+      close: mockClose,
+    });
+
+    render(<Settings />);
+    fireEvent.press(screen.getByRole("link", { name: "Open Library to import or refresh" }));
+
+    expect(push).toHaveBeenCalledWith("/library");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(openMobileLibrary).toHaveBeenCalledWith("sonos");
+  });
+
   it("shows the last published catalogue timestamp and counts", () => {
     render(<Settings />);
 

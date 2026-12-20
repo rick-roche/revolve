@@ -167,6 +167,7 @@ export default function Settings() {
         ) : (
           <Text style={{ color: colors.textSecondary, fontSize: typography.body }}>Loading local catalogue status…</Text>
         )}
+        {link("Open Library to import or refresh", () => router.push("/library"))}
         {link("History & enrichment", () => router.push("/integrations"))}
         {link("Personal data", () => router.push("/personal-data"))}
       </ScrollView>
