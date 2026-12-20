@@ -8,8 +8,8 @@ Implementation and automated-test status are not hardware acceptance. Real-syste
 | P02 catalogue/cached | 06,00 | M0.3,M2.1–2 | T04 pagination/completeness, T05 offline cache; gated |
 | P03 six rails | 05,02 | M4.2–3,M6.2 | T06 default order, T07 date unknown, T08 history unavailable |
 | P04 custom home | 02,05 | M4.3,M5.3 | T09 reorder/hide/pin/refresh, T10 stable seed/View all |
-| P05 browse/search | 02,06 | M2.4–5 | T11 album/artist/genre/track journeys including Search type filtering and result-to-detail routing, T12 FTS diacritics/punctuation |
-| P06 detail/favourites | 02,06 | M2.4,M4.3 | T13 multidisc order, T14 favourite persistence |
+| P05 browse/search | 02,06 | M2.4–5 | T11 album/artist/genre/track journeys including Search type filtering and result-to-detail routing; [cached Favourites detail navigation](../tests/component/library-explorer.test.tsx) covered in mounted tests at `a670af7`, full journeys still open. T12 FTS diacritics/punctuation |
+| P06 detail/favourites | 02,06 | M2.4,M4.3 | T13 multidisc order. T14 favourite persistence; partial automated coverage at `a670af7`: [mounted Library](../tests/component/library-explorer.test.tsx) covers paging, removal, unavailable/empty states and retry; [host SQLite](../src/database/__tests__/cached-library.test.ts) covers album/artist/track listing, persistence across database close/reopen, and unavailable identities after refresh. App relaunch on a physical device remains unverified. |
 | P07 query engine | 05,08 | M4.1,M5.1,3 | T15 reference evaluator parity, T16 invalid/SQL injection, T17 nulls/dates/pagination |
 | P08 playlists/mixes | 05,06 | M5.1,3 | T18 static ordering/duplicates, T19 smart dynamic/pin |
 | P09 playback modes | 05,07 | M0.4,M3.2,M5.2,M7.1 | T20 seeded permutation, T21 complete albums/caps, T22 play next/append, T23 empty selection no command; gated |
