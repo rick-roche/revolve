@@ -38,6 +38,17 @@ describe("LibraryExplorer search type filter", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it("keeps the album title and accessible Play action above a scrollable track list", () => {
+    const onPlayAlbum = jest.fn();
+    (queries.listTracks as jest.Mock).mockReturnValue({ items: [track] });
+    render(<LibraryExplorer queries={queries} initialAlbumId="album-1" onPlayAlbum={onPlayAlbum} />);
+    expect(screen.getByRole("header", { name: "Blue" })).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Play album Blue" }));
+    expect(onPlayAlbum).toHaveBeenCalledWith("album-1");
+    expect(screen.getByRole("button", { name: "Back to library" })).toBeTruthy();
+    expect(screen.getByText("1. Blue Song")).toBeTruthy();
+  });
+
   it("offers album sort orders and resets paging when the order changes", () => {
     (queries.listAlbums as jest.Mock).mockReturnValue({ items: [album] });
     const view = render(<LibraryExplorer queries={queries} />);
