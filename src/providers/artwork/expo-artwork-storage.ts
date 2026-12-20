@@ -2,7 +2,7 @@ import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import { MAX_IMAGE_BYTES, validImage, type ArtworkStorage } from "./artwork-cache";
 
-const CACHE = new Directory(Paths.cache, "revolve-artwork");
+const CACHE = new Directory(Paths.document, "revolve-artwork");
 const MAX_ENTRIES = 80;
 const EXTENSIONS = ["jpg", "png", "gif", "webp"];
 
