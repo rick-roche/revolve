@@ -1,7 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useColorScheme } from "react-native";
 import { HomeRails } from "../../src/components/home-rails";
 import { theme } from "../../src/components/theme";
+
+const mockPush = jest.fn();
 
 jest.mock("expo-router", () => {
   let lastCallback: (() => void) | undefined;
@@ -12,7 +14,7 @@ jest.mock("expo-router", () => {
         callback();
       }
     },
-    useRouter: () => ({ push: jest.fn() }),
+    useRouter: () => ({ push: mockPush }),
   };
 });
 
@@ -22,6 +24,11 @@ jest.mock("../../src/application/mobile-artwork", () => ({
 jest.mock("../../src/application/mobile-library", () => ({
   openMobileLibrary: () => ({
     getHomeRails: () => [{
+      id: "recently-added",
+      title: "Recently added",
+      items: [],
+      isRandom: false,
+    }, {
       id: "favourite-albums",
       title: "Favourite albums",
       items: [],
@@ -36,6 +43,20 @@ jest.mock("../../src/components/AlbumArtwork", () => ({
 }));
 
 describe("Home rails appearance", () => {
+  it("opens the selected cached Home rail", async () => {
+    mockPush.mockClear();
+
+    render(<HomeRails allowDemo={false} />);
+
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "View all" })).toHaveLength(2));
+    fireEvent.press(screen.getAllByRole("button", { name: "View all" })[1]!);
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/section",
+      params: { mode: "cached", railId: "favourite-albums" },
+    });
+  });
+
   it.each([
     ["light", theme.light],
     ["dark", theme.dark],
