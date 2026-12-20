@@ -1,5 +1,6 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { FlatList } from "react-native";
 import { LibraryExplorer } from "../../src/components/library-explorer";
 import type { createLibraryQueries } from "../../src/application/library-queries";
 
@@ -48,6 +49,44 @@ describe("LibraryExplorer search type filter", () => {
     fireEvent.press(screen.getByRole("button", { name: "Tracks" }));
     expect(screen.getByText("No tracks found")).toBeTruthy();
     expect(screen.getByLabelText("Search library").props.value).toBe("blue");
+  });
+
+  it("restores ordinary browse scroll after cached album detail and resets detail scroll", () => {
+    jest.useFakeTimers();
+    (queries.listAlbums as jest.Mock).mockReturnValue({
+      items: Array.from({ length: 50 }, (_, index) => ({ ...album, id: `album-${index}` })),
+    });
+    const view = render(<LibraryExplorer queries={queries} />);
+    const scrollToOffset = jest.fn();
+    const attachScrollSpy = () => {
+      const currentList = view.UNSAFE_getByType(FlatList);
+      if (currentList.props.ref && typeof currentList.props.ref === "object") currentList.props.ref.current = { scrollToOffset };
+      return currentList;
+    };
+
+    let list = attachScrollSpy();
+    fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 840 } } });
+    fireEvent.press(screen.getAllByLabelText("Blue · Artist")[0]!);
+    list = attachScrollSpy();
+    list.props.onContentSizeChange?.(320, 900);
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+    fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 500 } } });
+
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    list = attachScrollSpy();
+    list.props.onContentSizeChange?.(320, 3200);
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 840, animated: false });
+
+    fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 0 } } });
+    fireEvent.press(screen.getAllByLabelText("Blue · Artist")[0]!);
+    list = attachScrollSpy();
+    list.props.onContentSizeChange?.(320, 900);
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    list = attachScrollSpy();
+    list.props.onContentSizeChange?.(320, 3200);
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+    act(() => jest.runOnlyPendingTimers());
+    jest.useRealTimers();
   });
 
   it("shows cached favourites and removes an active favourite from the visible list", () => {
