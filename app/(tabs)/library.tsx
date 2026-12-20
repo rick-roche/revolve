@@ -17,6 +17,7 @@ import { PlaylistBrowser } from "../../src/components/playlist-browser";
 import { librarySelectionKey } from "../../src/navigation/library-routes";
 import { rejectsLibraryDemoRoute, resolveLibraryScreenMode, resolveLibraryScreenSelection, type LibraryScreenSelection } from "../../src/navigation/library-screen-mode";
 import { theme } from "../../src/components/theme";
+import NowPlayingBar from "../../src/components/NowPlayingBar";
 
 type MobileLibrary = ReturnType<typeof openMobileLibrary>;
 
@@ -328,7 +329,8 @@ function LibraryScreenContent({ params }: { params: LibraryRouteParams }) {
             mode: mode === "demo" ? "sonos" : "demo",
             showSelection: false,
           }));
-        }} />
+      }} />
+      <NowPlayingBar />
     </SafeAreaView>
   );
 }

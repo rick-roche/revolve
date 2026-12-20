@@ -29,6 +29,13 @@ jest.mock("../../src/application/album-session", () => ({
 }));
 jest.mock("../../src/application/library-playback", () => ({ prepareLibraryPlayback: jest.fn() }));
 jest.mock("../../src/components/AlbumArtwork", () => ({ AlbumArtwork: () => null, CachedAlbumArtwork: () => null }));
+jest.mock("../../src/components/NowPlayingBar", () => {
+  const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
+  function MockNowPlayingBar() {
+    return <Text>Now playing dock</Text>;
+  }
+  return MockNowPlayingBar;
+});
 
 const params = jest.mocked(useLocalSearchParams);
 const openLibrary = jest.mocked(openMobileLibrary);
@@ -112,6 +119,7 @@ describe("library route demo-mode boundary", () => {
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).toHaveBeenCalledWith("sonos");
     expect(screen.queryByText("Open demo library")).toBeNull();
+    expect(screen.getByText("Now playing dock")).toBeTruthy();
   });
 
   it("discovers named rooms and selects a playback room without starting playback", async () => {

@@ -170,6 +170,8 @@ export default function Settings() {
         {link("Open Library to import or refresh", () => router.push("/library"))}
         {link("History & enrichment", () => router.push("/integrations"))}
         {link("Personal data", () => router.push("/personal-data"))}
+        {link("Edit Home", () => router.push("/home-editor"))}
+        {__DEV__ && link("Playback Demo", () => router.push("/playback-demo"))}
       </ScrollView>
     </SafeAreaView>
   );

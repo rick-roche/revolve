@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { resolveColorScheme, theme } from "../../src/components/theme";
+import NowPlayingBar from "../../src/components/NowPlayingBar";
 
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import {
@@ -86,6 +87,7 @@ export default function SearchScreen() {
           </View>
         ))}
       </ScrollView>
+      <NowPlayingBar />
     </SafeAreaView>
   );
 }

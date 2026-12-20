@@ -12,6 +12,7 @@ import { createSeededRandom } from "../../src/domain/random";
 import { SimulatorProvider } from "../../src/providers/simulator/simulator-provider";
 import { isDemoModeBlocked, isDemoModeInput } from "../../src/routes/demo-mode";
 import { theme } from "../../src/components/theme";
+import NowPlayingBar from "../../src/components/NowPlayingBar";
 
 type Library = ReturnType<typeof openMobileLibrary>;
 export default function MixesScreen({ mode: suppliedMode }: { mode?: string }) {
@@ -92,5 +93,6 @@ function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (ty
       <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: "700", color: palette.textPrimary }}>Mixes & playlists</Text>
       <Text style={{ color: palette.textSecondary }}>No catalogue has been published on this device yet. Import a local library before building mixes.</Text>
     </View>}
+    <NowPlayingBar />
   </SafeAreaView>;
 }

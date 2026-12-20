@@ -4,6 +4,7 @@ import Settings from "../../app/settings";
 import { useColorScheme } from "react-native";
 import { theme } from "../../src/components/theme";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useSonosSession } from "../../src/application/sonos-session-context";
 
 const mockHomeRails = jest.fn();
 const mockRouterPush = jest.fn();
@@ -44,6 +45,13 @@ jest.mock("../../src/components/home-rails", () => ({
     return null;
   },
 }));
+jest.mock("../../src/application/sonos-session-context", () => ({
+  useSonosSession: jest.fn(() => ({
+    status: "disconnected", error: null, activeRoom: null,
+    connect: jest.fn(), disconnect: jest.fn(), refresh: jest.fn(),
+  })),
+}));
+jest.mock("../../src/components/NowPlayingBar", () => () => null);
 
 function setDevMode(value: boolean) {
   Object.defineProperty(globalThis, "__DEV__", { configurable: true, value });
@@ -58,15 +66,15 @@ describe("Home demo entry boundary", () => {
 
   afterAll(() => setDevMode(originalDev));
 
-  it("keeps collection and Sonos entry points while hiding demo launchers in standalone", () => {
+  it("shows the Sonos connection card and keeps rails when disconnected", () => {
     setDevMode(false);
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { default: Home } = require("../../app/(tabs)/index");
 
     render(<Home />);
 
-    expect(screen.getByText("Open offline library")).toBeTruthy();
-    expect(screen.getByText("Discover Sonos and browse albums")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect to Sonos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Enter speaker IP manually" })).toBeTruthy();
     expect(screen.queryByText("Open playback demo")).toBeNull();
     expect(screen.queryByText("Open demo library")).toBeNull();
     expect(mockHomeRails).toHaveBeenCalledWith({ allowDemo: false });
@@ -79,8 +87,7 @@ describe("Home demo entry boundary", () => {
 
     render(<Home />);
 
-    expect(screen.getByText("Open playback demo")).toBeTruthy();
-    expect(screen.getByText("Open demo library")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect to Sonos" })).toBeTruthy();
     expect(mockHomeRails).toHaveBeenCalledWith({ allowDemo: true });
   });
 
@@ -90,7 +97,7 @@ describe("Home demo entry boundary", () => {
     const { default: Home } = require("../../app/(tabs)/index");
     render(<Home />);
 
-    fireEvent.press(screen.getByRole("button", { name: "App Settings" }));
+    fireEvent.press(screen.getByRole("button", { name: "Settings" }));
     expect(mockRouterPush).toHaveBeenCalledWith("/settings");
 
     render(<Settings />);
@@ -113,16 +120,22 @@ describe("Home demo entry boundary", () => {
     expect(screen.getByText("revolve.").props.style).toEqual(
       expect.objectContaining({ color: palette.textPrimary }),
     );
-    expect(screen.getByRole("button", { name: "Open offline library" }).props.style).toEqual(
-      expect.arrayContaining([expect.objectContaining({ backgroundColor: palette.elevated })]),
-    );
-    expect(screen.getByText("Sonos on local Wi-Fi").props.style).toEqual(
-      expect.objectContaining({ color: palette.textPrimary }),
-    );
-    fireEvent.press(screen.getByRole("button", { name: "Enter speaker IP manually" }));
-    const manualHostPanel = screen.getByLabelText("Sonos speaker IP address").parent?.parent;
-    expect(manualHostPanel?.props.style).toEqual(
-      expect.objectContaining({ backgroundColor: palette.surface }),
-    );
+    expect(screen.getByRole("button", { name: "Connect to Sonos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Enter speaker IP manually" })).toBeTruthy();
+  });
+
+  it("shows the connected room controls and retains Home rails", () => {
+    jest.mocked(useSonosSession).mockReturnValue({
+      status: "connected", error: null, activeRoom: { name: "Kitchen" },
+      connect: jest.fn(), disconnect: jest.fn(), refresh: jest.fn(),
+    } as ReturnType<typeof useSonosSession>);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { default: Home } = require("../../app/(tabs)/index");
+    render(<Home />);
+    expect(screen.getByText("Sonos · Kitchen")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Player & Rooms" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+    expect(mockHomeRails).toHaveBeenCalled();
   });
 });

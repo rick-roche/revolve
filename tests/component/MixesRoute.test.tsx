@@ -51,6 +51,13 @@ jest.mock("../../src/providers/simulator/simulator-provider", () => ({
 jest.mock("../../src/application/album-session", () => ({
   createAlbumSession: () => ({ preparePlayTracks: mockPrepareTracks }),
 }));
+jest.mock("../../src/components/NowPlayingBar", () => {
+  const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
+  function MockNowPlayingBar() {
+    return <Text>Now playing dock</Text>;
+  }
+  return MockNowPlayingBar;
+});
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
 
 const params = jest.mocked(useLocalSearchParams);
