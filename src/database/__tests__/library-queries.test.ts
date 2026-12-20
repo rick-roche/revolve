@@ -97,6 +97,57 @@ describe("published catalogue queries", () => {
     db.close();
   });
 
+  it("filters albums by direct or linked-track genre, deduplicates results, and composes artist", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, { providerId: "fixture", revision: "album-genre-filter", snapshot: {
+      artists: [{ sourceKey: "a", name: "Alpha" }, { sourceKey: "b", name: "Beta" }],
+      genres: [{ sourceKey: "direct", name: "Direct" }, { sourceKey: "track", name: "Track" }],
+      albums: [
+        { sourceKey: "one", title: "One", albumArtistKey: "a", genreKeys: ["direct", "track"] },
+        { sourceKey: "two", title: "Two", albumArtistKey: "b" },
+      ],
+      tracks: [
+        { sourceKey: "one-track", albumKey: "one", title: "One track", genreKeys: ["track"], playableRef: "one" },
+        { sourceKey: "two-track", albumKey: "two", title: "Two track", genreKeys: ["track"], playableRef: "two" },
+      ],
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `ag-${++n}`; })() });
+    const q = createLibraryQueries(db);
+    const genres = q.listGenres(0, 50).items;
+    const artists = q.listAlbumArtists(0, 50).items;
+    const albums = q.listAlbums(0, 50).items;
+    const albumIds = albums.map(item => item.id).sort();
+    expect(q.listAlbums(0, 50, { genreId: genres.find(item => item.name === "Direct")!.id }).items).toHaveLength(1);
+    expect(q.listAlbums(0, 50, { genreId: genres.find(item => item.name === "Track")!.id }).items.map(item => item.id).sort()).toEqual(albumIds);
+    expect(q.listAlbums(0, 50, { genreId: genres[0]!.id, artistId: artists[0]!.id }).items.map(item => item.id)).toEqual([albums.find(item => item.artistId === artists[0]!.id)!.id]);
+    expect(q.listAlbumGenres(0, 50).items.map(item => item.id)).toEqual(genres.map(item => item.id));
+    db.close();
+  });
+
+  it("lists only genres attached to albums or tracks in cached albums, with stable paging", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, { providerId: "fixture", revision: "album-genre-options", snapshot: {
+      artists: [],
+      genres: [
+        { sourceKey: "unused", name: "Unused" },
+        { sourceKey: "track-only", name: "Track only" },
+        { sourceKey: "direct", name: "Direct" },
+        { sourceKey: "sparse", name: "Sparse" },
+      ],
+      albums: [
+        { sourceKey: "direct-album", title: "Direct album", genreKeys: ["direct"] },
+        { sourceKey: "track-album", title: "Track album" },
+      ],
+      tracks: [{ sourceKey: "track", albumKey: "track-album", title: "Track", genreKeys: ["track-only"], playableRef: "synthetic" }],
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `option-${++n}`; })() });
+    const q = createLibraryQueries(db);
+    expect(q.listAlbumGenres(0, 1).items.map(item => item.name)).toEqual(["Direct"]);
+    expect(q.listAlbumGenres(1, 1).items.map(item => item.name)).toEqual(["Track only"]);
+    expect(q.listAlbumGenres(2, 1).items).toEqual([]);
+    db.close();
+  });
+
   it("pages and filters real SQLite rows and searches punctuation safely across entity types", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);

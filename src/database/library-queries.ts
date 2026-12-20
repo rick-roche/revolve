@@ -33,7 +33,7 @@ export function createLibraryQueries(db: SqlDatabase) {
     const args: SqlValue[] = [];
     const where: string[] = [];
     if (filters.artistId) { where.push("a.album_artist_id = ?"); args.push(filters.artistId); }
-    if (filters.genreId) { where.push("EXISTS (SELECT 1 FROM album_genres ag WHERE ag.album_id = a.identity_id AND ag.genre_id = ?)"); args.push(filters.genreId); }
+    if (filters.genreId) { where.push("(EXISTS (SELECT 1 FROM album_genres ag WHERE ag.album_id = a.identity_id AND ag.genre_id = ?) OR EXISTS (SELECT 1 FROM track_genres tg JOIN tracks t ON t.identity_id=tg.track_id WHERE t.album_id=a.identity_id AND tg.genre_id=?))"); args.push(filters.genreId, filters.genreId); }
     const paging = pageArgs(offset, limit);
     const order = filters.sort === "artist"
       ? "COALESCE(ar.name, '') COLLATE NOCASE, a.sort_title COLLATE NOCASE, a.identity_id"
@@ -47,6 +47,9 @@ export function createLibraryQueries(db: SqlDatabase) {
   }
   function listAlbumArtists(offset = 0, limit = 50): Page<ArtistDto> {
     return { items: z.array(artistSchema).parse(db.prepare("SELECT ar.identity_id AS id, ar.name, ar.sort_name AS sortName, ar.artwork_uri AS artworkUri FROM artists ar WHERE EXISTS (SELECT 1 FROM albums a WHERE a.album_artist_id=ar.identity_id) ORDER BY ar.sort_name COLLATE NOCASE, ar.identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
+  }
+  function listAlbumGenres(offset = 0, limit = 50): Page<GenreDto> {
+    return { items: z.array(genreSchema).parse(db.prepare("SELECT g.identity_id AS id, g.name FROM (SELECT genre_id FROM album_genres UNION SELECT tg.genre_id FROM track_genres tg JOIN tracks t ON t.identity_id=tg.track_id JOIN albums a ON a.identity_id=t.album_id) eligible JOIN genres g ON g.identity_id=eligible.genre_id ORDER BY g.name COLLATE NOCASE, g.identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
   }
   function listGenres(offset = 0, limit = 50): Page<GenreDto> {
     return { items: z.array(genreSchema).parse(db.prepare("SELECT identity_id AS id, name FROM genres ORDER BY name COLLATE NOCASE, identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
@@ -153,5 +156,5 @@ export function createLibraryQueries(db: SqlDatabase) {
       "SELECT count(*) AS count FROM favourites f JOIN identities i ON i.identity_id=f.identity_id WHERE i.entity_type IN ('album','artist','track')",
     ).get()?.count);
   }
-  return { listAlbums, listArtists, listAlbumArtists, listGenres, listTracks, getAlbum, getTrack, getArtist, getGenre, search, listFavourites, countAlbums, countArtists, countGenres, countTracks, countFavourites };
+  return { listAlbums, listArtists, listAlbumArtists, listAlbumGenres, listGenres, listTracks, getAlbum, getTrack, getArtist, getGenre, search, listFavourites, countAlbums, countArtists, countGenres, countTracks, countFavourites };
 }

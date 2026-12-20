@@ -16,6 +16,7 @@ const queries = {
   getGenre: jest.fn(() => ({ ...genre, albums: [], tracks: [] })),
   listTracks: jest.fn(() => ({ items: [track] })),
   listAlbums: jest.fn(() => ({ items: [] })),
+  listAlbumGenres: jest.fn(() => ({ items: [{ id: "genre-stable-id", name: "Jazz" }] })),
   listArtists: jest.fn(() => ({ items: [{ id: "artist-1", name: "Artist", sortName: "Artist", artworkUri: null }] })),
   listGenres: jest.fn(() => ({ items: [] })),
   countAlbums: jest.fn(() => 1),
@@ -92,10 +93,111 @@ describe("LibraryExplorer search type filter", () => {
     render(<LibraryExplorer queries={queries} />);
     fireEvent.press(screen.getByRole("button", { name: "Filter albums by artist" }));
     fireEvent.press(screen.getByRole("button", { name: "Album owner" }));
-    expect(screen.getByText("No albums for this artist")).toBeTruthy();
+    expect(screen.getByText("No albums match these filters")).toBeTruthy();
     expect(screen.queryByText("No items in this library")).toBeNull();
     fireEvent.press(screen.getByRole("button", { name: "Clear album artist filter" }));
     expect(screen.getByText("No items in this library")).toBeTruthy();
+  });
+
+  it("composes genre and artist filters, and clears genre independently", () => {
+    (queries.listAlbums as jest.Mock).mockReturnValue({ items: [album] });
+    (queries as unknown as { listAlbumArtists: jest.Mock }).listAlbumArtists = jest.fn(() => ({
+      items: [{ id: "artist-stable-id", name: "Album owner", sortName: "Album owner", artworkUri: null }],
+    }));
+    render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: "Filter albums by artist" }));
+    fireEvent.press(screen.getByRole("button", { name: "Album owner" }));
+    fireEvent.press(screen.getByRole("button", { name: "Filter albums by genre" }));
+    fireEvent.press(screen.getByRole("button", { name: "Jazz" }));
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(0, 50, expect.objectContaining({ artistId: "artist-stable-id", genreId: "genre-stable-id" }));
+    fireEvent.press(screen.getByLabelText("Blue · Artist"));
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(0, 50, expect.objectContaining({ artistId: "artist-stable-id", genreId: "genre-stable-id" }));
+    expect(screen.getByText("Album genre: Jazz")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Clear album genre filter" }));
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(0, 50, expect.objectContaining({ artistId: "artist-stable-id" }));
+    expect(screen.getByText("Album artist: Album owner")).toBeTruthy();
+  });
+
+  it("shows later cached genres in the album list header and selects one", () => {
+    (queries.listAlbumGenres as jest.Mock).mockImplementation((offset = 0, limit = 50) => ({
+      items: Array.from({ length: offset === 0 ? limit : 1 }, (_, index) => {
+        const number = offset + index;
+        return { id: `genre-${number}`, name: `Genre ${number}` };
+      }),
+    }));
+    (queries.listAlbums as jest.Mock).mockReturnValue({ items: [album] });
+    const view = render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: "Filter albums by genre" }));
+    expect(view.getByLabelText("Album genre choices").props.style).toBeUndefined();
+    fireEvent.press(screen.getByLabelText("Next album genre choices"));
+    expect(screen.getByRole("button", { name: "Genre 50" })).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Previous album genre choices"));
+    expect(screen.getByRole("button", { name: "Genre 0" })).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Next album genre choices"));
+    fireEvent.press(screen.getByRole("button", { name: "Genre 50" }));
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(0, 50, expect.objectContaining({ genreId: "genre-50" }));
+    expect(screen.getByText("Album genre: Genre 50")).toBeTruthy();
+  });
+
+  it("keeps ordinary album filters and their complete paging controls inside the album list scroll surface", () => {
+    (queries as unknown as { listAlbumArtists: jest.Mock }).listAlbumArtists = jest.fn((offset = 0, limit = 50) => ({
+      items: Array.from({ length: limit }, (_, index) => ({ id: `artist-${offset + index}`, name: `Artist ${offset + index}`, sortName: `Artist ${offset + index}`, artworkUri: null })),
+    }));
+    (queries.listAlbumGenres as jest.Mock).mockImplementation((offset = 0, limit = 50) => ({
+      items: Array.from({ length: limit }, (_, index) => ({ id: `genre-${offset + index}`, name: `Genre ${offset + index}` })),
+    }));
+    (queries.listAlbums as jest.Mock).mockImplementation((offset = 0, limit = 50) => ({
+      items: Array.from({ length: limit }, (_, index) => ({ ...album, id: `album-${offset + index}` })),
+    }));
+    const view = render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByLabelText("Filter albums by artist"));
+    fireEvent.press(screen.getByLabelText("Filter albums by genre"));
+    fireEvent.press(screen.getByLabelText("Next album artist choices"));
+    fireEvent.press(screen.getByLabelText("Next album genre choices"));
+    expect(view.getByLabelText("Album artist choices").props.style).toBeUndefined();
+    expect(view.getByLabelText("Album genre choices").props.style).toBeUndefined();
+    const lists = view.UNSAFE_getAllByType(FlatList);
+    const albumList = lists.find(list => JSON.stringify(list.props.data).includes("album-1"));
+    expect(albumList).toBeDefined();
+    expect(albumList?.props.style).toEqual(expect.objectContaining({ flex: 1 }));
+    const header = albumList?.props.ListHeaderComponent;
+    expect(header).toBeTruthy();
+    const headerLabels: string[] = [];
+    const collectLabels = (node: React.ReactNode): void => {
+      React.Children.forEach(node, child => {
+        if (!React.isValidElement(child)) return;
+        const label = child.props.accessibilityLabel;
+        if (typeof label === "string") headerLabels.push(label);
+        collectLabels(child.props.children);
+      });
+    };
+    collectLabels(header);
+    for (const label of ["Filter albums by artist", "Filter albums by genre", "Next album artist choices", "Next album genre choices", "Next page"]) {
+      expect(headerLabels).toContain(label);
+    }
+    expect(headerLabels).toContain("Artist 50");
+    expect(headerLabels).toContain("Genre 50");
+    expect(headerLabels).toContain("Previous album artist choices");
+    expect(headerLabels).toContain("Previous album genre choices");
+    (queries as unknown as { listAlbumArtists: jest.Mock }).listAlbumArtists = jest.fn(() => ({
+      items: [{ id: "artist-1", name: "Artist", sortName: "Artist", artworkUri: null }],
+    }));
+  });
+
+  it("reports empty genre choices and retries failed genre-choice loading", () => {
+    (queries.listAlbumGenres as jest.Mock)
+      .mockReturnValueOnce({ items: [] })
+      .mockImplementationOnce(() => { throw new Error("offline"); })
+      .mockReturnValue({ items: [{ id: "genre-stable-id", name: "Jazz" }] });
+    render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: "Filter albums by genre" }));
+    expect(screen.getByText("No cached album genres")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Filter albums by genre" }));
+    fireEvent.press(screen.getByRole("button", { name: "Filter albums by genre" }));
+    expect(screen.getByText("Couldn’t load album genres. Please try again.")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Retry album genres"));
+    expect(screen.getByRole("button", { name: "Jazz" })).toBeTruthy();
   });
 
   it("opens track detail from search and navigates to its parent album without playing", () => {
