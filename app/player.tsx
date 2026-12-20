@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, Text, useColorScheme, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSonosSession } from "../src/application/sonos-session-context";
 import type { PlaybackCommand } from "../src/contracts/providers";
-import { resolveColorScheme, theme, typography } from "../src/components/theme";
+import { AlbumArtwork } from "../src/components/AlbumArtwork";
+import { resolveColorScheme, radius, theme, typeScale } from "../src/components/theme";
 
 let sequence = 0;
 type Tab = "Now Playing" | "Queue" | "Rooms";
@@ -13,8 +14,10 @@ const seconds = (value?: number) => `${Math.floor((value ?? 0) / 60)}:${String(M
 export default function Player() {
   const session = useSonosSession();
   const router = useRouter();
+  const { width, height } = useWindowDimensions();
   const [tab, setTab] = useState<Tab>("Now Playing");
   const [error, setError] = useState("");
+  const [groupRooms, setGroupRooms] = useState<string[]>([]);
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const state = session.playbackState;
   const activeTarget = session.targets.find(target => target.roomIds.includes(session.activeRoom?.uuid ?? ""));
@@ -23,68 +26,114 @@ export default function Player() {
     setError("");
     void session.executeCommand({ ...fields, commandId: `player-${++sequence}` }).catch(cause => setError(cause instanceof Error ? cause.message : "Sonos command failed."));
   };
-  const action = (label: string, onPress: () => void, role: "button" | "tab" = "button", selected = false) =>
-    <Pressable key={label} accessibilityRole={role} accessibilityLabel={label} accessibilityState={role === "tab" ? { selected } : undefined} onPress={onPress} style={{ minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", paddingHorizontal: 10, borderRadius: 8, backgroundColor: selected ? colors.accent : colors.surface, borderWidth: 1, borderColor: colors.border }}>
-      <Text style={{ color: selected ? colors.onAccent : colors.textPrimary }}>{label}</Text>
+  const action = (label: string, onPress: () => void, role: "button" | "tab" = "button", selected = false, primary = false) =>
+    <Pressable key={label} accessibilityRole={role} accessibilityLabel={label} accessibilityState={role === "tab" ? { selected } : undefined} onPress={onPress}
+      style={{ minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: primary ? colors.accent : selected ? colors.raised : "transparent" }}>
+      <Text style={{ color: primary ? colors.onAccent : colors.textPrimary, fontWeight: selected || primary ? "600" : "400" }}>{label}</Text>
     </Pressable>;
   const run = (type: "play" | "pause" | "stop" | "next" | "previous") => activeTarget && send({ type, targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId });
   const setVolume = (volume: number) => activeTarget && send({ type: "setVolume", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, volume: Math.max(0, Math.min(100, volume)) });
-  const textStyle = { color: colors.textPrimary };
+  const repeat = (state as (typeof state & { repeat?: "off" | "all" | "one" }) | null)?.repeat ?? "off";
+  const repeatNext = repeat === "off" ? "all" : repeat === "all" ? "one" : "off";
+  const artworkSize = Math.max(120, Math.min(300, width - 40, height < 700 ? height * 0.34 : width - 40));
+  const targets = session.targets ?? [];
+  const activeTargetName = activeTarget?.name ?? session.activeRoom?.name ?? "No room selected";
+  const selectedGroupRooms = groupRooms.length ? groupRooms : [...new Set([...(activeTarget?.roomIds ?? []), ...targets.filter(target => target.id !== activeTarget?.id && activeGroup?.members.some(member => target.roomIds.includes(member.uuid))).flatMap(target => target.roomIds)])];
   return <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: 48 }}>
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, gap: 8 }}>
       {action("Close", () => router.back())}
-      <Text accessibilityRole="header" style={{ ...textStyle, fontSize: typography.section, fontWeight: "700" }}>{session.activeRoom?.name ?? "Player"}</Text>
+      <Text accessibilityRole="header" numberOfLines={1} style={{ color: colors.textPrimary, fontSize: typeScale.section.size, fontWeight: "700", flex: 1, textAlign: "center" }}>
+        {activeTargetName}{(activeTarget?.roomIds.length ?? 0) > 1 ? ` · ${activeTarget?.roomIds.length} rooms` : ""}
+      </Text>
       {action("Refresh", () => { void session.refresh().catch(cause => setError(cause instanceof Error ? cause.message : "Refresh failed.")); })}
     </View>
-    <View style={{ flexDirection: "row", gap: 8, padding: 12 }}>
+    <View style={{ flexDirection: "row", alignSelf: "center", margin: 12, padding: 3, borderRadius: radius.pill, backgroundColor: colors.surface }}>
       {(["Now Playing", "Queue", "Rooms"] as const).map(value => action(value, () => setTab(value), "tab", tab === value))}
     </View>
-    {!!(error || session.error) && <Text accessibilityRole="alert" style={{ color: colors.danger, padding: 12 }}>{error || session.error}</Text>}
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+    {!!(error || session.error) && <Text accessibilityRole="alert" style={{ color: colors.error, paddingHorizontal: 16, paddingVertical: 8 }}>{error || session.error}</Text>}
+    {session.status === "disconnected" ? <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 8 }}>
+      <Text style={{ color: colors.textSecondary }}>Connect to control your Sonos rooms.</Text>
+      {action("Connect to Sonos", () => { void session.connect().catch(cause => setError(cause instanceof Error ? cause.message : "Connection failed.")); }, "button", false, true)}
+      {action("Close", () => router.back())}
+    </View> : <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 12 }}>
       {tab === "Now Playing" && <>
-        <Text accessibilityRole="header" style={{ ...textStyle, fontSize: typography.nowPlayingTitle, fontWeight: "700" }}>{state?.title ?? "Nothing playing"}</Text>
-        <Text style={{ color: colors.textSecondary }}>{session.activeRoom?.name ?? "No active room"}</Text>
-        {state?.source === "external" && <Text accessibilityRole="alert" style={{ color: colors.textPrimary, backgroundColor: colors.elevated, padding: 12 }}>External source active. Queue controls may not control this playback.</Text>}
-        <Text style={textStyle}>{seconds(state?.positionSeconds)} / {seconds(state?.durationSeconds)}</Text>
-        <View style={{ flexDirection: "row", gap: 8 }}>{action("Seek -15s", () => activeTarget && send({ type: "seek", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, seconds: Math.max(0, (state?.positionSeconds ?? 0) - 15) }))}{action("Seek +15s", () => activeTarget && send({ type: "seek", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, seconds: (state?.positionSeconds ?? 0) + 15 }))}</View>
-        <View style={{ flexDirection: "row", gap: 8 }}>{action("Previous", () => run("previous"))}{action(state?.status === "playing" ? "Pause" : "Play", () => run(state?.status === "playing" ? "pause" : "play"))}{action("Next", () => run("next"))}{action("Stop", () => run("stop"))}</View>
-        <View style={{ flexDirection: "row", gap: 8 }}>{action("Shuffle On", () => activeTarget && send({ type: "setShuffle", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, enabled: true }))}{action("Shuffle Off", () => activeTarget && send({ type: "setShuffle", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, enabled: false }))}</View>
-        <View style={{ flexDirection: "row", gap: 8 }}>{(["off", "all", "one"] as const).map(mode => action(`Repeat ${mode[0]!.toUpperCase()}${mode.slice(1)}`, () => activeTarget && send({ type: "setRepeat", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, mode })))}</View>
-        <View style={{ flexDirection: "row", gap: 8 }}>{action("Decrease volume", () => setVolume((state?.volume ?? 0) - 5))}<Text accessibilityLabel={`Volume ${state?.volume ?? 0}%`} style={{ color: colors.textPrimary, minHeight: 44, textAlignVertical: "center" }}>{state?.volume ?? "—"}%</Text>{action("Increase volume", () => setVolume((state?.volume ?? 0) + 5))}{action("Mute", () => activeTarget && send({ type: "setMute", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, muted: true }))}{action("Unmute", () => activeTarget && send({ type: "setMute", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, muted: false }))}</View>
+        <View style={{ alignItems: "center", paddingVertical: 2 }}>
+          <AlbumArtwork uri={null} label={state?.title ?? "Nothing playing"} seed={state?.title ?? session.activeRoom?.name ?? "revolve"} size={artworkSize} />
+        </View>
+        <Text accessibilityRole="header" numberOfLines={2} style={{ color: colors.textPrimary, fontSize: typeScale.albumTitle.size, lineHeight: typeScale.albumTitle.line, fontWeight: "700", textAlign: "center" }}>{state?.title ?? "Nothing playing"}</Text>
+        <Text style={{ color: colors.textSecondary, textAlign: "center" }}>{activeTargetName}{state?.source === "external" ? " · External source" : state ? " · Local library" : ""}</Text>
+        {state?.source === "external" && <Text accessibilityRole="alert" style={{ color: colors.textSecondary, textAlign: "center" }}>External source active. Queue controls may not control this playback.</Text>}
+        <View style={{ gap: 6 }}>
+          <View accessibilityRole="progressbar" accessibilityLabel="Playback progress" accessibilityValue={{ min: 0, max: state?.durationSeconds ?? 0, now: state?.positionSeconds ?? 0 }} style={{ height: 4, backgroundColor: colors.raised, borderRadius: 2, overflow: "hidden" }}>
+            <View style={{ height: 4, width: `${Math.min(100, (state?.durationSeconds ? (state.positionSeconds ?? 0) / state.durationSeconds : 0) * 100)}%`, backgroundColor: colors.accent }} />
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+            <Text style={{ color: colors.textSecondary, fontVariant: ["tabular-nums"] }}>{seconds(state?.positionSeconds)}</Text>
+            <Text style={{ color: colors.textSecondary, fontVariant: ["tabular-nums"] }}>{seconds(state?.durationSeconds)}</Text>
+          </View>
+        </View>
+        <View style={{ flexDirection: "row", justifyContent: "center", gap: 16 }}>{action("Seek -15s", () => activeTarget && send({ type: "seek", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, seconds: Math.max(0, (state?.positionSeconds ?? 0) - 15) }))}{action("Seek +15s", () => activeTarget && send({ type: "seek", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, seconds: (state?.positionSeconds ?? 0) + 15 }))}</View>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 18 }}>
+          {action("Previous", () => run("previous"))}
+          <Pressable accessibilityRole="button" accessibilityLabel={state?.status === "playing" ? "Pause" : "Play"} onPress={() => run(state?.status === "playing" ? "pause" : "play")} style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: colors.onAccent, fontSize: 20, fontWeight: "700" }}>{state?.status === "playing" ? "Ⅱ" : "▶"}</Text>
+          </Pressable>
+          {action("Next", () => run("next"))}
+        </View>
+        <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8 }}>
+          {action("Shuffle", () => activeTarget && send({ type: "setShuffle", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, enabled: !(state as (typeof state & { shuffle?: boolean }) | null)?.shuffle }), "button", !!(state as (typeof state & { shuffle?: boolean }) | null)?.shuffle)}
+          {action(`Repeat: ${repeat[0]!.toUpperCase()}${repeat.slice(1)}`, () => activeTarget && send({ type: "setRepeat", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, mode: repeatNext }), "button", repeat !== "off")}
+          {action("Stop", () => run("stop"))}
+        </View>
+        <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
+          {action("Decrease volume", () => setVolume((state?.volume ?? 0) - 5))}
+          <View style={{ width: 64, height: 4, backgroundColor: colors.raised, borderRadius: 2, overflow: "hidden" }}><View style={{ width: `${state?.volume ?? 0}%`, height: 4, backgroundColor: colors.accent }} /></View>
+          <Text accessibilityLabel={`Volume ${state?.volume ?? 0}%`} style={{ color: colors.textPrimary, minWidth: 34, textAlign: "center", fontVariant: ["tabular-nums"] }}>{state?.volume ?? "—"}%</Text>
+          {action("Increase volume", () => setVolume((state?.volume ?? 0) + 5))}
+          {action("Mute", () => activeTarget && send({ type: "setMute", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, muted: true }))}
+          {action("Unmute", () => activeTarget && send({ type: "setMute", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, muted: false }))}
+        </View>
       </>}
       {tab === "Queue" && <>
-        <Text accessibilityRole="header" style={{ ...textStyle, fontSize: typography.section }}>Queue · {session.queue?.items.length ?? 0}</Text>
-        {(session.queue?.items ?? []).length === 0 ? <Text style={textStyle}>Queue is empty.</Text> : session.queue?.items.map((item, index) => <View key={item.occurrenceId} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text style={{ ...textStyle, flex: 1 }}>{index + 1}. {item.title}</Text>
-          {index > 0 && action(`Move Up ${item.title}`, () => activeTarget && session.queue && send({ type: "reorderQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision, toIndex: index - 1 }))}
-          {index < (session.queue?.items.length ?? 0) - 1 && action(`Move Down ${item.title}`, () => activeTarget && session.queue && send({ type: "reorderQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision, toIndex: index + 1 }))}
-          {action(`Remove ${item.title}`, () => activeTarget && session.queue && send({ type: "removeQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision }))}
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typeScale.section.size, fontWeight: "600" }}>{activeTargetName} · {session.queue?.items.length ?? 0} items</Text>
+          {action("Clear queue", () => Alert.alert("Clear queue?", "This removes all items from the Sonos queue.", [{ text: "Cancel", style: "cancel" }, { text: "Clear", style: "destructive", onPress: () => activeTarget && session.queue && send({ type: "clearQueue", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, expectedQueueRevision: session.queue.revision }) }]))}
+        </View>
+        {(session.queue?.items ?? []).length === 0 ? <Text style={{ color: colors.textSecondary }}>Queue is empty.</Text> : session.queue?.items.map((item, index) => <View key={item.occurrenceId} style={{ borderBottomWidth: 1, borderBottomColor: colors.hairline, paddingVertical: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text style={{ color: colors.textTertiary, fontVariant: ["tabular-nums"] }}>{String(index + 1).padStart(2, "0")}</Text>
+            <Text numberOfLines={2} style={{ color: colors.textPrimary, flex: 1 }}>{item.title}</Text>
+          </View>
+          <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+            {index > 0 && action(`Move up ${item.title}`, () => activeTarget && session.queue && send({ type: "reorderQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision, toIndex: index - 1 }))}
+            {index < (session.queue?.items.length ?? 0) - 1 && action(`Move down ${item.title}`, () => activeTarget && session.queue && send({ type: "reorderQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision, toIndex: index + 1 }))}
+            {action(`Remove ${item.title}`, () => activeTarget && session.queue && send({ type: "removeQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision }))}
+          </View>
         </View>)}
-        {action("Clear Queue", () => Alert.alert("Clear queue?", "This removes all items from the Sonos queue.", [{ text: "Cancel", style: "cancel" }, { text: "Clear", style: "destructive", onPress: () => activeTarget && session.queue && send({ type: "clearQueue", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, expectedQueueRevision: session.queue.revision }) }]))}
       </>}
       {tab === "Rooms" && <>
-        {(session.targets ?? []).map(target => {
+        <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typeScale.section.size }}>Select a room</Text>
+        {targets.map(target => {
           const room = session.topology?.visibleRooms.find(item => item.uuid === target.coordinatorId) ?? session.topology?.visibleRooms.find(item => target.roomIds.includes(item.uuid));
-          const grouped = !!room && room.groupId === activeGroup?.groupId;
-          return <View key={target.id} style={{ gap: 8, padding: 10, backgroundColor: colors.surface, borderRadius: 8 }}>
-            {action(`${target.name}${target.roomIds.length > 1 ? ` · ${target.roomIds.length} rooms` : ""}`, () => room && void session.selectRoom(room.uuid), "button", target.roomIds.includes(session.activeRoom?.uuid ?? ""))}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {room && action(`Select ${target.name}`, () => void session.selectRoom(room.uuid))}
-              {activeTarget && target.id !== activeTarget.id && action(`${grouped ? "Ungroup" : "Group"} ${target.name}`, () => {
-                const roomIds = grouped
-                  ? activeGroup?.members.filter(member => !target.roomIds.includes(member.uuid)).map(member => member.uuid) ?? [session.activeRoom!.uuid]
-                  : [...new Set([...activeTarget.roomIds, ...target.roomIds])];
-                send({ type: "setGroup", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, roomIds });
-              })}
-              {target.roomIds.includes(session.activeRoom?.uuid ?? "") && state?.volume !== undefined
-                ? <>{action(`Decrease ${target.name} volume`, () => setVolume((state.volume ?? 0) - 5))}{action(`Increase ${target.name} volume`, () => setVolume((state.volume ?? 0) + 5))}</>
-                : [25, 50, 75].map(volume => action(`${target.name} volume ${volume}%`, () => send({ type: "setVolume", targetId: target.id, expectedCoordinatorId: target.coordinatorId, volume })))}
-              {action(`Mute ${target.name}`, () => send({ type: "setMute", targetId: target.id, expectedCoordinatorId: target.coordinatorId, muted: true }))}
-              {action(`Unmute ${target.name}`, () => send({ type: "setMute", targetId: target.id, expectedCoordinatorId: target.coordinatorId, muted: false }))}
-            </View>
-          </View>;
+          const selected = target.id === activeTarget?.id;
+          return <Pressable key={target.id} accessibilityRole="button" accessibilityLabel={`Select ${target.name}`} accessibilityState={{ selected }} onPress={() => room && void session.selectRoom(room.uuid)} style={{ minHeight: 56, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: colors.hairline }}>
+            <Text style={{ color: colors.textPrimary, fontSize: typeScale.body.size }}>{target.name}{target.roomIds.length > 1 ? ` · ${target.roomIds.length} rooms` : ""}</Text>
+            {selected && <Text style={{ color: colors.accent, fontWeight: "600" }}>✓ Selected</Text>}
+          </Pressable>;
         })}
+        <View style={{ marginTop: 12, padding: 16, gap: 8, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: radius.sheet }}>
+          <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typeScale.section.size }}>Group rooms</Text>
+          <Text style={{ color: colors.textSecondary }}>Choose rooms to play together. This does not change the selected view until applied.</Text>
+          {targets.map(target => {
+            const included = selectedGroupRooms.some(id => target.roomIds.includes(id));
+            return action(`${included ? "✓ " : ""}${target.name}`, () => setGroupRooms(current => {
+              const base = current.length ? current : selectedGroupRooms;
+              return included ? base.filter(id => !target.roomIds.includes(id)) : [...new Set([...base, ...target.roomIds])];
+            }), "button", included);
+          })}
+          {action("Apply group", () => activeTarget && send({ type: "setGroup", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, roomIds: selectedGroupRooms }), "button", false, true)}
+        </View>
       </>}
-    </ScrollView>
+    </ScrollView>}
   </View>;
 }

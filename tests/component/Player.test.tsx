@@ -77,13 +77,23 @@ describe("Player", () => {
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setMute", muted: true }));
   });
 
+  it("shows artwork and truthful playback metadata with compact mode controls", async () => {
+    render(<Player />);
+    expect(screen.getByLabelText("Track One artwork unavailable")).toBeTruthy();
+    expect(screen.getByText("Kitchen · Local library")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByLabelText("Shuffle")));
+    expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setShuffle", enabled: true }));
+    await act(async () => fireEvent.press(screen.getByLabelText("Repeat: Off")));
+    expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setRepeat", mode: "all" }));
+  });
+
   it("removes queue entries and confirms clearing the queue", async () => {
     const alert = jest.spyOn(Alert, "alert");
     render(<Player />);
     fireEvent.press(screen.getByLabelText("Queue"));
     await act(async () => fireEvent.press(screen.getByLabelText("Remove Track One")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "removeQueueItem", occurrenceId: "occ-1" }));
-    fireEvent.press(screen.getByLabelText("Clear Queue"));
+    fireEvent.press(screen.getByLabelText("Clear queue"));
     const confirm = alert.mock.calls[0]?.[2]?.[1]?.onPress;
     expect(confirm).toBeDefined();
     await act(async () => confirm?.());
@@ -96,7 +106,16 @@ describe("Player", () => {
     fireEvent.press(screen.getByLabelText("Rooms"));
     await act(async () => fireEvent.press(screen.getByLabelText("Select Bedroom")));
     expect(mockSession.selectRoom).toHaveBeenCalledWith("room-b");
-    await act(async () => fireEvent.press(screen.getByLabelText("Group Bedroom")));
+    await act(async () => fireEvent.press(screen.getByLabelText("Bedroom")));
+    await act(async () => fireEvent.press(screen.getByLabelText("Apply group")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setGroup", roomIds: ["room-a", "room-b"] }));
+  });
+
+  it("offers an explicit connection action while disconnected", async () => {
+    (useSonosSession as jest.Mock).mockReturnValue({ ...mockSession, status: "disconnected" });
+    render(<Player />);
+    expect(screen.getByText("Connect to Sonos")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByLabelText("Connect to Sonos")));
+    expect(mockSession.connect).toHaveBeenCalled();
   });
 });
