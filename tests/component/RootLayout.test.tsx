@@ -48,6 +48,7 @@ describe("root appearance restoration", () => {
     expect(close).toHaveBeenCalledTimes(1);
     expect(mockStackScreenNames).toContain("(tabs)");
     expect(mockStackScreenNames).toContain("settings");
+    expect(mockStackScreenNames).toContain("player");
   });
 
   it("returns an unset system appearance to OS control", () => {

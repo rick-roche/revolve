@@ -1,6 +1,7 @@
 import { NativeTabs } from "expo-router/unstable-native-tabs";
-import { Platform } from "react-native";
+import { Platform, View } from "react-native";
 import { primaryTabs } from "../../src/navigation/primary-tabs";
+import NowPlayingBar from "../../src/components/NowPlayingBar";
 
 const androidTabIcons = {
   index: require("../../assets/tab-icons/home.png"),
@@ -11,13 +12,16 @@ const androidTabIcons = {
 
 export default function TabLayout() {
   return (
-    <NativeTabs minimizeBehavior="never">
-      {primaryTabs.map(({ name, title, sf }) => (
-        <NativeTabs.Trigger key={name} name={name} options={{
-          title,
-          icon: Platform.select({ ios: { sf }, android: { src: androidTabIcons[name] }, default: { sf } }),
-        }} />
-      ))}
-    </NativeTabs>
+    <View style={{ flex: 1 }}>
+      <NativeTabs minimizeBehavior="never">
+        {primaryTabs.map(({ name, title, sf }) => (
+          <NativeTabs.Trigger key={name} name={name} options={{
+            title,
+            icon: Platform.select({ ios: { sf }, android: { src: androidTabIcons[name] }, default: { sf } }),
+          }} />
+        ))}
+      </NativeTabs>
+      <NowPlayingBar />
+    </View>
   );
 }

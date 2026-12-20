@@ -29,6 +29,7 @@ export default function RootLayout() {
         <Stack.Screen name="integrations" />
         <Stack.Screen name="personal-data" />
         <Stack.Screen name="playback-demo" />
+        <Stack.Screen name="player" options={{ presentation: "modal" }} />
       </Stack>
     </SonosSessionProvider>
   );
