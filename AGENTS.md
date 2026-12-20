@@ -3,8 +3,8 @@
 ## Mission and precedence
 Build the product described in README and docs. The latest accepted A+ Native architecture supersedes all earlier PWA/server proposals. Product requirements and accepted ADRs outrank implementation convenience. If documents conflict, record the conflict and use the narrower safe interpretation; ask the owner only for decisions that alter scope or feasibility. Never silently add a backend, streaming provider, music scanner or audio engine.
 
-## First task
-M0 only: read docs/00-feasibility.md and primary sources; establish a permissible integration before touching real Sonos APIs. Do not bypass Sonos security, restricted interfaces or platform entitlements. If access cannot be established, mark BLOCKED and deliver evidence. Do not claim a simulator is hardware validation. No autonomous spend, account enrollment, real speaker actions or public distribution without owner permission.
+## Current phase
+M0–M5 are implemented and real Sonos discovery/playback has been validated on physical iOS hardware. Do not bypass Sonos security, restricted interfaces, or platform entitlements. Do not claim a simulator is hardware validation. No autonomous spend, account enrollment, or public distribution without owner permission.
 
 ## Work loop
 - Select one backlog task and its requirement IDs. State intended change, acceptance tests and dependencies.
