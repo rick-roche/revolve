@@ -11,10 +11,11 @@ const genre = { id: "genre-1", name: "Jazz" };
 const queries = {
   search: jest.fn(() => ({ albums: [album], artists: [{ id: "artist-1", name: "Artist" }], genres: [{ id: "genre-1", name: "Jazz" }], tracks: [track] })),
   getAlbum: jest.fn(() => ({ ...album, artistId: "artist-1", trackCount: 1 })),
+  getArtist: jest.fn(() => ({ id: "artist-1", name: "Artist", sortName: "Artist", artworkUri: null })),
   getGenre: jest.fn(() => ({ ...genre, albums: [], tracks: [] })),
   listTracks: jest.fn(() => ({ items: [track] })),
   listAlbums: jest.fn(() => ({ items: [] })),
-  listArtists: jest.fn(() => ({ items: [] })),
+  listArtists: jest.fn(() => ({ items: [{ id: "artist-1", name: "Artist", sortName: "Artist", artworkUri: null }] })),
   listGenres: jest.fn(() => ({ items: [] })),
   countAlbums: jest.fn(() => 1),
   countArtists: jest.fn(() => 1),
@@ -61,6 +62,68 @@ describe("LibraryExplorer search type filter", () => {
     fireEvent.press(screen.getByRole("button", { name: "Tracks" }));
     expect(screen.getByText("No tracks found")).toBeTruthy();
     expect(screen.getByLabelText("Search library").props.value).toBe("blue");
+  });
+
+  it("opens artist details with independent album-artist and credited-track pages, then restores its origin", () => {
+    const albums = Array.from({ length: 51 }, (_, index) => ({ ...album, id: `artist-album-${index}`, title: `Artist album ${index}` }));
+    const tracks = Array.from({ length: 51 }, (_, index) => ({ ...track, id: `artist-track-${index}`, title: `Artist track ${index}` }));
+    (queries.listAlbums as jest.Mock).mockImplementation((offset = 0, limit = 50, filters = {}) =>
+      "artistId" in filters ? { items: albums.slice(offset, offset + limit) } : { items: [] });
+    (queries.listTracks as jest.Mock).mockImplementation((offset = 0, limit = 50, filters = {}) =>
+      "artistId" in filters ? { items: tracks.slice(offset, offset + limit) } : { items: [track] });
+    render(<LibraryExplorer queries={queries} />);
+
+    fireEvent.press(screen.getByRole("button", { name: "Artists (1)" }));
+    fireEvent.press(screen.getByLabelText("Artist"));
+    expect(queries.getArtist).toHaveBeenLastCalledWith("artist-1");
+    expect(screen.getByText("Artist")).toBeTruthy();
+    expect(screen.getByLabelText("Artist album 0 · Artist")).toBeTruthy();
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Artist track 0 · Blue" }));
+
+    fireEvent.press(screen.getByRole("button", { name: "Next album page" }));
+    expect(screen.getByLabelText("Artist album 50 · Artist")).toBeTruthy();
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Artist track 0 · Blue" }));
+    fireEvent.press(screen.getByRole("button", { name: "Next track page" }));
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Artist track 50 · Blue" }));
+    expect(screen.getByLabelText("Artist album 50 · Artist")).toBeTruthy();
+
+    const trackRow = screen.UNSAFE_getByType(FlatList).props.data.find((row: { label: string }) => row.label === "Artist track 50 · Blue");
+    act(() => trackRow.action());
+    fireEvent.press(screen.getByRole("button", { name: "Back to artist" }));
+    expect(screen.getByLabelText("Artist album 50 · Artist")).toBeTruthy();
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Artist track 50 · Blue" }));
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.getByRole("button", { name: "Artists (1)" })).toBeTruthy();
+  });
+
+  it("opens an artist from search and returns to the same search results", () => {
+    render(<LibraryExplorer queries={queries} />);
+    fireEvent.changeText(screen.getByLabelText("Search library"), "artist");
+    fireEvent.press(screen.getByLabelText("Artist"));
+    expect(screen.getByText("Albums")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Back to search results" }));
+    expect(screen.getByLabelText("Artist")).toBeTruthy();
+    expect(screen.getByLabelText("Search library").props.value).toBe("artist");
+  });
+
+  it("reports missing artists and retries artist query failures", () => {
+    (queries.listAlbums as jest.Mock).mockReturnValue({ items: [] });
+    (queries.listTracks as jest.Mock).mockReturnValue({ items: [] });
+    (queries.getArtist as jest.Mock).mockReturnValueOnce(undefined);
+    const missing = render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: "Artists (1)" }));
+    fireEvent.press(screen.getByLabelText("Artist"));
+    expect(screen.getByText("This artist is no longer available in the local library")).toBeTruthy();
+    missing.unmount();
+
+    (queries.getArtist as jest.Mock).mockImplementationOnce(() => { throw new Error("temporary query failure"); });
+    render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: "Artists (1)" }));
+    fireEvent.press(screen.getByLabelText("Artist"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load this artist. Please try again.");
+    fireEvent.press(screen.getByLabelText("Retry artist"));
+    expect(screen.getByText("No albums by this artist")).toBeTruthy();
+    expect(screen.getByText("No credited tracks for this artist")).toBeTruthy();
   });
 
   it("browses genre albums and tracks with independent pages and restores genre then search", () => {

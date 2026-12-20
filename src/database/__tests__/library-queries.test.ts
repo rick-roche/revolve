@@ -5,6 +5,28 @@ import { publishCatalogue } from "../catalogue-publisher";
 import { createLibraryQueries } from "../library-queries";
 
 describe("published catalogue queries", () => {
+  it("separates album-artist albums from explicitly credited tracks by stable artist ID", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, {
+      providerId: "fixture", revision: "artist-roles",
+      snapshot: {
+        artists: [{ sourceKey: "album-artist", name: "Shared Name" }, { sourceKey: "guest", name: "Shared Name" }],
+        genres: [],
+        albums: [{ sourceKey: "album", title: "Guest Appearance", albumArtistKey: "album-artist" }],
+        tracks: [{ sourceKey: "track", albumKey: "album", title: "Guest Track", artistKeys: ["guest"], playableRef: "synthetic" }],
+      },
+    }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `role-${++n}`; })() });
+    const queries = createLibraryQueries(db);
+
+    expect(queries.getArtist("role-2")).toMatchObject({ id: "role-2", name: "Shared Name" });
+    expect(queries.listAlbums(0, 50, { artistId: "role-2" }).items).toEqual([]);
+    expect(queries.listTracks(0, 50, { artistId: "role-2" }).items.map(item => item.id)).toEqual(["role-4"]);
+    expect(queries.listAlbums(0, 50, { artistId: "role-1" }).items.map(item => item.id)).toEqual(["role-3"]);
+    expect(queries.listTracks(0, 50, { artistId: "role-1" }).items).toEqual([]);
+    db.close();
+  });
+
   it("pages and filters real SQLite rows and searches punctuation safely across entity types", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);
@@ -23,7 +45,7 @@ describe("published catalogue queries", () => {
     expect(q.listTracks(0, 10, { artistId: "id-1" }).items[0]).toMatchObject({ title: "Army of Me" });
     expect(q.getAlbum("id-3")).toMatchObject({ artistId: "id-1", genres: [{ id: "id-2", name: "Art-Pop" }] });
     expect(q.listTracks(0, 10, { albumId: "id-3" }).items).toHaveLength(1);
-    expect(q.getArtist("id-1")?.albums).toHaveLength(1);
+    expect(q.getArtist("id-1")).toEqual({ id: "id-1", name: "Björk", sortName: "Björk", artworkUri: null });
     expect(q.getGenre("id-2")?.albums).toHaveLength(1);
     expect(q.search('Björk" OR *').artists).toHaveLength(0);
     expect(q.search("bjork").artists).toHaveLength(1);

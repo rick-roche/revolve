@@ -8,7 +8,6 @@ export interface ArtistDto { id: string; name: string; sortName: string; artwork
 export interface GenreDto { id: string; name: string }
 export interface TrackDto { id: string; albumId: string; title: string; discNumber: number | null; trackNumber: number | null; durationSeconds: number | null; albumTitle: string; albumArtistName: string | null }
 export interface AlbumDetailDto extends AlbumDto { genres: GenreDto[] }
-export interface ArtistDetailDto extends ArtistDto { albums: AlbumDto[] }
 export interface GenreDetailDto extends GenreDto { albums: AlbumDto[]; tracks: TrackDto[] }
 export interface LibrarySearchResult { albums: AlbumDto[]; artists: ArtistDto[]; genres: GenreDto[]; tracks: TrackDto[] }
 export interface FavouriteDto { id: string; kind: "album" | "artist" | "track"; label: string; available: boolean; albumId?: string }
@@ -58,9 +57,9 @@ export function createLibraryQueries(db: SqlDatabase) {
     const row = db.prepare("SELECT a.identity_id AS id, a.title, a.artwork_uri AS artworkUri, a.release_year AS releaseYear, a.track_count AS trackCount, a.album_artist_id AS artistId, ar.name AS artistName FROM albums a LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id WHERE a.identity_id=?").get(id);
     return row ? { ...albumSchema.parse(row), genres: z.array(genreSchema).parse(db.prepare("SELECT g.identity_id AS id, g.name FROM album_genres ag JOIN genres g ON g.identity_id=ag.genre_id WHERE ag.album_id=? ORDER BY g.name COLLATE NOCASE, g.identity_id").all(id)) } : undefined;
   }
-  function getArtist(id: string): ArtistDetailDto | undefined {
+  function getArtist(id: string): ArtistDto | undefined {
     const artist = db.prepare("SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists WHERE identity_id=?").get(id);
-    return artist ? { ...artistSchema.parse(artist), albums: listAlbums(0, 500, { artistId: id }).items } : undefined;
+    return artist ? artistSchema.parse(artist) : undefined;
   }
   function getGenre(id: string): GenreDetailDto | undefined {
     const genre = db.prepare("SELECT identity_id AS id, name FROM genres WHERE identity_id=?").get(id);
