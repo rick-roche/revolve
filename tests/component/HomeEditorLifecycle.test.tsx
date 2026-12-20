@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Alert } from "react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import HomeEditor from "../../app/home-editor";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 
@@ -15,6 +16,13 @@ const openLibrary = jest.mocked(openMobileLibrary);
 
 describe("HomeEditor library lifecycle", () => {
   beforeEach(() => openLibrary.mockReset());
+
+  const alertButtons = jest.fn();
+  beforeEach(() => {
+    jest.spyOn(Alert, "alert").mockImplementation((_title, _message, buttons) => alertButtons(buttons));
+    alertButtons.mockReset();
+  });
+  afterEach(() => jest.restoreAllMocks());
 
   it("uses one live handle for initial load and mutations, then closes it on unmount", async () => {
     let closed = false;
@@ -138,6 +146,105 @@ describe("HomeEditor library lifecycle", () => {
     expect(screen.getByText("Before · Shown")).toBeTruthy();
     expect(screen.getByRole("alert").props.children).not.toContain("private");
     expect(library.close).not.toHaveBeenCalled();
+  });
+
+  it("uses a native confirmation and consumes confirm callbacks before resetting once", async () => {
+    const library = {
+      close: jest.fn(), listHomeSections: jest.fn(() => [{ id: "one", title: "Custom", enabled: true }]),
+      listPlaylists: jest.fn(() => []), listBuiltinQueries: jest.fn(() => []),
+      resetHomeSections: jest.fn(),
+    };
+    openLibrary.mockReturnValue(library as ReturnType<typeof openMobileLibrary>);
+    render(<HomeEditor mode="cached" />);
+    await waitFor(() => expect(screen.getByText("Custom · Shown")).toBeTruthy());
+
+    fireEvent.press(screen.getByLabelText("Reset to defaults"));
+    const buttons = alertButtons.mock.calls[0][0] as { text: string; onPress?: () => void }[];
+    const options = jest.mocked(Alert.alert).mock.calls[0][3];
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Reset Home sections?",
+      "Reset all Home sections to the default configuration? This replaces your current Home sections.",
+      expect.any(Array),
+      { cancelable: true, onDismiss: expect.any(Function) },
+    );
+    expect(library.resetHomeSections).not.toHaveBeenCalled();
+    act(() => options?.onDismiss?.());
+    act(() => buttons.find(button => button.text === "Reset to defaults")?.onPress?.());
+    expect(library.resetHomeSections).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByLabelText("Reset to defaults"));
+    const current = alertButtons.mock.calls[1][0] as { text: string; onPress?: () => void }[];
+    fireEvent.press(screen.getByLabelText("Reset to defaults"));
+    const superseding = alertButtons.mock.calls[2][0] as { text: string; onPress?: () => void }[];
+    act(() => current.find(button => button.text === "Reset to defaults")?.onPress?.());
+    expect(library.resetHomeSections).not.toHaveBeenCalled();
+    const confirm = superseding.find(button => button.text === "Reset to defaults")?.onPress;
+    expect(confirm).toBeDefined();
+    act(() => { confirm?.(); confirm?.(); });
+    expect(library.resetHomeSections).toHaveBeenCalledTimes(1);
+    expect(library.listHomeSections).toHaveBeenCalledTimes(2);
+  });
+
+  it("rejects a pending native confirmation when the source changes", async () => {
+    const makeLibrary = (title: string) => ({
+      close: jest.fn(), listHomeSections: jest.fn(() => [{ id: title, title, enabled: true }]),
+      listPlaylists: jest.fn(() => []), listBuiltinQueries: jest.fn(() => []), resetHomeSections: jest.fn(),
+    });
+    const cached = makeLibrary("Cached");
+    const demo = makeLibrary("Demo");
+    openLibrary.mockReturnValueOnce(cached as ReturnType<typeof openMobileLibrary>)
+      .mockReturnValueOnce(demo as ReturnType<typeof openMobileLibrary>);
+    const view = render(<HomeEditor mode="cached" />);
+    await waitFor(() => expect(screen.getByText("Cached · Shown")).toBeTruthy());
+    fireEvent.press(screen.getByLabelText("Reset to defaults"));
+    const buttons = alertButtons.mock.calls[0][0] as { text: string; onPress?: () => void }[];
+
+    view.rerender(<HomeEditor mode="demo" />);
+    await waitFor(() => expect(screen.getByText("Demo · Shown")).toBeTruthy());
+    act(() => buttons.find(button => button.text === "Reset to defaults")?.onPress?.());
+    expect(cached.resetHomeSections).not.toHaveBeenCalled();
+    expect(demo.resetHomeSections).not.toHaveBeenCalled();
+  });
+
+  it("rejects stale retry and unmount callbacks and sanitizes reset failure", async () => {
+    let reads = 0;
+    const failingRefresh = {
+      close: jest.fn(), listHomeSections: jest.fn(() => {
+        reads += 1;
+        if (reads > 1) throw new Error("read failure");
+        return [{ id: "one", title: "First", enabled: true }];
+      }),
+      listPlaylists: jest.fn(() => []), listBuiltinQueries: jest.fn(() => []),
+      resetHomeSections: jest.fn(), removeHomeSection: jest.fn(),
+    };
+    const library = {
+      close: jest.fn(), listHomeSections: jest.fn(() => [{ id: "active", title: "Active", enabled: true }]),
+      listPlaylists: jest.fn(() => []), listBuiltinQueries: jest.fn(() => []),
+      resetHomeSections: jest.fn(() => { throw new Error("private reset detail"); }),
+    };
+    openLibrary.mockReturnValueOnce(failingRefresh as ReturnType<typeof openMobileLibrary>)
+      .mockReturnValueOnce(library as ReturnType<typeof openMobileLibrary>);
+    const view = render(<HomeEditor mode="cached" />);
+    await waitFor(() => expect(screen.getByText("First · Shown")).toBeTruthy());
+    fireEvent.press(screen.getByLabelText("Reset to defaults"));
+    const stale = alertButtons.mock.calls[0][0] as { text: string; onPress?: () => void }[];
+    fireEvent.press(screen.getByLabelText("Remove"));
+    await waitFor(() => expect(screen.getByLabelText("Retry")).toBeTruthy());
+    fireEvent.press(screen.getByLabelText("Retry"));
+    await waitFor(() => expect(screen.getByText("Active · Shown")).toBeTruthy());
+    act(() => stale.find(button => button.text === "Reset to defaults")?.onPress?.());
+    expect(failingRefresh.resetHomeSections).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByLabelText("Reset to defaults"));
+    const current = alertButtons.mock.calls[1][0] as { text: string; onPress?: () => void }[];
+    act(() => current.find(button => button.text === "Reset to defaults")?.onPress?.());
+    expect(screen.getByText("Home could not be updated.")).toBeTruthy();
+    expect(screen.getByText("Home could not be updated.").props.children).not.toContain("private");
+
+    fireEvent.press(screen.getByLabelText("Reset to defaults"));
+    const afterPrompt = alertButtons.mock.calls[2][0] as { text: string; onPress?: () => void }[];
+    view.unmount();
+    act(() => afterPrompt.find(button => button.text === "Reset to defaults")?.onPress?.());
+    expect(library.resetHomeSections).toHaveBeenCalledTimes(1);
   });
 
   it("does not let throwing close escape unmount", async () => {

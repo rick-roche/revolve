@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../src/application/mobile-library";
 import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
@@ -36,6 +36,9 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   const libraryRef = useRef<Library | undefined>(undefined);
+  const generationRef = useRef(0);
+  const promptRef = useRef(0);
+  const mountedRef = useRef(false);
   const refresh = useCallback((current: Library) => {
     try {
       const next = {
@@ -60,6 +63,9 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
   }, []);
   useEffect(() => {
     let active = true;
+    const generation = ++generationRef.current;
+    mountedRef.current = true;
+    promptRef.current += 1;
     setSnapshot(undefined); setNames({}); setError(undefined); setLoading(true);
     let current: Library | undefined;
     try {
@@ -72,6 +78,11 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
     if (active) setLoading(false);
     return () => {
       active = false;
+      if (generationRef.current === generation) {
+        generationRef.current += 1;
+        promptRef.current += 1;
+        mountedRef.current = false;
+      }
       if (libraryRef.current === current) {
         libraryRef.current = undefined;
         if (current) closeLibrary(current);
@@ -88,6 +99,33 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
     setLoading(true);
     refresh(current);
     setLoading(false);
+  };
+  const requestReset = () => {
+    const current = libraryRef.current;
+    if (!current) { setError("Home library is unavailable. Retry to load it."); return; }
+    const generation = generationRef.current;
+    const prompt = ++promptRef.current;
+    const isCurrentPrompt = () => mountedRef.current && generationRef.current === generation &&
+      promptRef.current === prompt && libraryRef.current === current;
+    const dismiss = () => {
+      if (isCurrentPrompt()) promptRef.current += 1;
+    };
+    Alert.alert(
+      "Reset Home sections?",
+      "Reset all Home sections to the default configuration? This replaces your current Home sections.",
+      [
+        { text: "Cancel", style: "cancel", onPress: dismiss },
+        { text: "Reset to defaults", style: "destructive", onPress: () => {
+          if (!isCurrentPrompt()) return;
+          promptRef.current += 1;
+          mutate(lib => {
+            if (lib !== current) return;
+            lib.resetHomeSections();
+          });
+        } },
+      ],
+      { cancelable: true, onDismiss: dismiss },
+    );
   };
   const buttonFor = (label: string, action: () => void, disabled = false) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={action} style={[button, { opacity: disabled ? 0.5 : 1 }]}><Text>{label}</Text></Pressable>;
   return <SafeAreaView style={{ flex: 1, backgroundColor: "#f8f8fb" }}><ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
@@ -111,6 +149,6 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
     <Text accessibilityRole="header">Add saved smart playlist</Text>
     {snapshot?.playlists.filter(p => p.kind === "smart").map(p => buttonFor(`Pin ${p.name} to Home`, () => mutate(lib => lib.pinPlaylistToHome(p.id)), p.pinned))}
     {snapshot && snapshot.playlists.every(p => p.kind !== "smart") && <Text>No saved smart playlists to add.</Text>}
-    {buttonFor("Reset to defaults", () => mutate(lib => lib.resetHomeSections()))}
+    {buttonFor("Reset to defaults", requestReset)}
   </ScrollView></SafeAreaView>;
 }
