@@ -300,7 +300,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
       {!loading && page.genreId && genreLoad?.status === "missing" && <Text>This genre is no longer available in the local library</Text>}
       {!loading && artistDetailId && artistLoad?.status === "error" && <View><Text accessibilityRole="alert">Couldn’t load this artist. Please try again.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry artist" onPress={() => setArtistRetryVersion(value => value + 1)} style={card}><Text>Retry</Text></Pressable></View>}
       {!loading && artistDetailId && artistLoad?.status === "missing" && <Text>This artist is no longer available in the local library</Text>}
-      {!loading && !favouritesMode && !page.genreId && rows.length === 0 && <Text>{searchMode ? searchType === "all" ? "No results found" : `No ${searchType} found` : albumId ? "This album is no longer available in the local library" : "No items in this library"}</Text>}
+      {!loading && !favouritesMode && !page.genreId && !artistDetailId && rows.length === 0 && <Text>{searchMode ? searchType === "all" ? "No results found" : `No ${searchType} found` : albumId ? "This album is no longer available in the local library" : "No items in this library"}</Text>}
       <FlatList key={albumId ? "detail" : "library"} ref={listRef} data={!albumId && (page.genreId || artistDetailId) && loading ? [] : rows} keyExtractor={row => row.key}
       onScroll={event => {
         if (!albumId && !searchMode && !favouritesMode) browseScrollOffset.current = event.nativeEvent.contentOffset.y;

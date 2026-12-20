@@ -114,6 +114,7 @@ describe("LibraryExplorer search type filter", () => {
     fireEvent.press(screen.getByRole("button", { name: "Artists (1)" }));
     fireEvent.press(screen.getByLabelText("Artist"));
     expect(screen.getByText("This artist is no longer available in the local library")).toBeTruthy();
+    expect(screen.queryByText("No items in this library")).toBeNull();
     missing.unmount();
 
     (queries.getArtist as jest.Mock).mockImplementationOnce(() => { throw new Error("temporary query failure"); });
@@ -121,6 +122,7 @@ describe("LibraryExplorer search type filter", () => {
     fireEvent.press(screen.getByRole("button", { name: "Artists (1)" }));
     fireEvent.press(screen.getByLabelText("Artist"));
     expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t load this artist. Please try again.");
+    expect(screen.queryByText("No items in this library")).toBeNull();
     fireEvent.press(screen.getByLabelText("Retry artist"));
     expect(screen.getByText("No albums by this artist")).toBeTruthy();
     expect(screen.getByText("No credited tracks for this artist")).toBeTruthy();
