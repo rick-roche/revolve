@@ -167,11 +167,32 @@ describe("Settings route", () => {
   it("shows the last published catalogue timestamp and counts", () => {
     render(<Settings />);
 
+    expect(screen.getByText("Local diagnostics")).toBeTruthy();
     expect(screen.getByText("Last local catalogue")).toBeTruthy();
     expect(screen.getByText("Published: 2026-12-19T10:00:00.000Z")).toBeTruthy();
     expect(screen.getByText("Albums: 2 · Artists: 3 · Tracks: 4")).toBeTruthy();
     expect(openMobileLibrary).toHaveBeenCalledWith("sonos");
     expect(mockClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits malformed timestamps and only renders allowlisted local catalogue diagnostics", () => {
+    (openMobileLibrary as jest.Mock).mockReturnValue({
+      getAppearancePreference: () => "system",
+      getCatalogueRevision: () => ({
+        revision: "private-revision", providerId: "provider-secret",
+        publishedAt: "yesterday <script>private-token</script>",
+        albumCount: 2, artistCount: 3, trackCount: 4,
+        id: "private-id", hostname: "speaker.internal", path: "/private/catalogue.db",
+        token: "private-token", uri: "sonos://private", listeningRecords: ["private-record"],
+      }),
+      close: mockClose,
+    });
+
+    render(<Settings />);
+
+    expect(screen.getByText("Local diagnostics")).toBeTruthy();
+    expect(screen.queryByText(/yesterday|private-revision|provider-secret|private-id|speaker\.internal|catalogue\.db|private-token|sonos:|private-record/)).toBeNull();
+    expect(screen.getByText("Catalogue status unavailable. Try again when the local library is available.")).toBeTruthy();
   });
 
   it("shows an honest empty state when no catalogue has been published", () => {
@@ -190,14 +211,14 @@ describe("Settings route", () => {
   it("shows an error state when local catalogue metadata cannot be read", () => {
     const close = jest.fn();
     (openMobileLibrary as jest.Mock).mockReturnValue({
-      getCatalogueRevision: jest.fn(() => { throw new Error("SQLITE_FAIL /private/app/catalogue.db private-token"); }),
+      getCatalogueRevision: jest.fn(() => { throw new Error("SQLITE_FAIL /private/app/catalogue.db private-token speaker.internal sonos://host revision-123 provider-456 listening-record"); }),
       close,
     });
 
     render(<Settings />);
 
     expect(screen.getByText("Catalogue status unavailable. Try again when the local library is available.")).toBeTruthy();
-    expect(screen.queryByText(/SQLITE_FAIL|private-token|catalogue\.db/)).toBeNull();
+    expect(screen.queryByText(/SQLITE_FAIL|private-token|catalogue\.db|speaker\.internal|sonos:|revision-123|provider-456|listening-record/)).toBeNull();
     expect(close).toHaveBeenCalledTimes(1);
   });
 });

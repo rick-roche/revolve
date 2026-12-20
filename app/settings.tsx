@@ -39,6 +39,8 @@ export default function Settings() {
           setCatalogueStatus({ kind: "empty" });
         } else if (
           typeof revision.publishedAt === "string" &&
+          Number.isFinite(Date.parse(revision.publishedAt)) &&
+          new Date(revision.publishedAt).toISOString() === revision.publishedAt &&
           Number.isSafeInteger(revision.albumCount) && Number(revision.albumCount) >= 0 &&
           Number.isSafeInteger(revision.artistCount) && Number(revision.artistCount) >= 0 &&
           Number.isSafeInteger(revision.trackCount) && Number(revision.trackCount) >= 0
@@ -118,6 +120,9 @@ export default function Settings() {
         <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.page, fontWeight: "700" }}>Settings</Text>
         <Text style={{ color: colors.textSecondary, fontSize: typography.body }}>
           Version: {version || "Version unavailable"}
+        </Text>
+        <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.body, fontWeight: "700" }}>
+          Local diagnostics
         </Text>
         <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.body, fontWeight: "700" }}>
           Appearance
