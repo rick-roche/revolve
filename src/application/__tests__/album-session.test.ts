@@ -90,6 +90,22 @@ describe("createAlbumSession", () => {
     expect(await session.getState()).toMatchObject({ status: "playing", queueCount: 2, playMode: "NORMAL" });
   });
 
+  it("allows paused transport while preparing playback, but aborts if another controller starts playback", async () => {
+    const speaker = offline();
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    speaker.pausedAfterQueueSelection = true;
+    await expect(playAlbum(session, "A:ALBUM/A&B")).resolves.toBeUndefined();
+    expect(speaker.status).toBe("PLAYING");
+
+    const playingSpeaker = offline();
+    const playingSession = createAlbumSession(host, playingSpeaker.fetchFn);
+    await playingSession.listAlbums(null);
+    playingSpeaker.playingAfterSeek = true;
+    await expect(playAlbum(playingSession, "A:ALBUM/A&B")).rejects.toThrow(/unconfirmed after Seek/i);
+    expect(playingSpeaker.writes).not.toContain("Play");
+  });
+
   it("replaces the queue with explicitly selected tracks in mix order", async () => {
     const speaker = offline();
     const session = createAlbumSession(host, speaker.fetchFn);
@@ -331,6 +347,8 @@ function offline() {
     loseStopReply: false,
     loseClearReply: false,
     addFailure: undefined as "wrong position" | "wrong URI" | "lost reply" | undefined,
+    pausedAfterQueueSelection: false,
+    playingAfterSeek: false,
     async fetchFn(url: string, init?: RequestInit) {
       expect(new URL(url).host).toBe(`${host}:1400`);
       expect(init?.redirect).toBe("error");
@@ -394,6 +412,7 @@ function offline() {
           expect(value("CurrentURI")).toBe(`x-rincon-queue:${uuid}#0`);
           speaker.source = value("CurrentURI")!;
           speaker.mode = "SHUFFLE_NOREPEAT";
+          if (speaker.pausedAfterQueueSelection) speaker.status = "PAUSED_PLAYBACK";
           payload = "";
           break;
         case "SetPlayMode":
@@ -405,6 +424,7 @@ function offline() {
           speaker.writes.push(action);
           expect(value("Unit")).toBe("TRACK_NR");
           speaker.selected = Number(value("Target"));
+          if (speaker.playingAfterSeek) speaker.status = "PLAYING";
           payload = "";
           break;
         case "Play":

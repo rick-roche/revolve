@@ -333,6 +333,14 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
         if (await transportState(av) !== "stopped") throw new Error("Sonos must be stopped before editing the queue.");
         await guardQueue();
       };
+      const guardPlaybackPreparation = async () => {
+        await guardGroup();
+        const status = await transportState(av);
+        if (status !== "stopped" && status !== "paused") {
+          throw new Error("Sonos started playing before album playback was ready.");
+        }
+        await guardQueue();
+      };
       const confirmQueue = async (expected: string[]) => {
         const observed = await readQueue(targetHost);
         if (observed.updateId === queue.updateId || !sameOrder(observed.uris, expected)) {
@@ -390,12 +398,12 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       await guard();
       await send("SetAVTransportURI", { CurrentURI: source, CurrentURIMetaData: "" });
       await confirmQueueSource(av, source);
-      await guard();
+      await guardPlaybackPreparation();
       await send("SetPlayMode", { NewPlayMode: "NORMAL" });
       if (await playMode(av) !== "NORMAL") throw new Error("Sonos did not turn off shuffle and repeat.");
-      await guard();
+      await guardPlaybackPreparation();
       await send("Seek", { Unit: "TRACK_NR", Target: target });
-      await guard();
+      await guardPlaybackPreparation();
       await confirmQueueSource(av, source);
       await confirmTrack();
       if (await playMode(av) !== "NORMAL") throw new Error("The Sonos play mode changed before playback.");
