@@ -1,9 +1,10 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from "react-native";
 import { createMobileArtwork } from "../application/mobile-artwork";
 import { openMobileLibrary, type LibraryMode } from "../application/mobile-library";
 import { AlbumArtwork, CachedAlbumArtwork } from "./AlbumArtwork";
+import { resolveColorScheme, theme } from "./theme";
 
 type Rails = NonNullable<ReturnType<ReturnType<typeof openMobileLibrary>["getHomeRails"]>>;
 const emptyCopy: Record<string, string> = {
@@ -17,6 +18,8 @@ const emptyCopy: Record<string, string> = {
 
 function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void }) {
   const router = useRouter();
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
+  const styles = createStyles(colors);
   const resolveArtwork = useMemo(() => createMobileArtwork(false), []);
   const [rails, setRails] = useState<Rails | null>();
   const [failed, setFailed] = useState(false);
@@ -114,6 +117,8 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
 export function HomeRails() {
   const [mode, setMode] = useState<LibraryMode>("sonos");
   const [attempt, setAttempt] = useState(0);
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
+  const styles = createStyles(colors);
   return (
     <View style={styles.section}>
       <Pressable accessibilityRole="button" onPress={() => setMode(mode === "demo" ? "sonos" : "demo")} style={styles.button}>
@@ -125,12 +130,14 @@ export function HomeRails() {
   );
 }
 
-const styles = StyleSheet.create({
-  section: { gap: 12 },
-  heading: { color: "#202b45", fontSize: 22, fontWeight: "700" },
-  copy: { color: "#515a6d", fontSize: 15 },
-  button: { minHeight: 48, justifyContent: "center", padding: 12, borderRadius: 10, backgroundColor: "#eef0f5" },
-  buttonText: { color: "#202b45", fontSize: 16, fontWeight: "600" },
-  cards: { gap: 10, paddingBottom: 8 },
-  card: { width: 156, padding: 12, borderRadius: 12, backgroundColor: "white", gap: 5 },
-});
+function createStyles(colors: typeof theme.light | typeof theme.dark) {
+  return StyleSheet.create({
+    section: { gap: 12 },
+    heading: { color: colors.textPrimary, fontSize: 22, fontWeight: "700" },
+    copy: { color: colors.textSecondary, fontSize: 15 },
+    button: { minHeight: 48, justifyContent: "center", padding: 12, borderRadius: 10, backgroundColor: colors.elevated },
+    buttonText: { color: colors.textPrimary, fontSize: 16, fontWeight: "600" },
+    cards: { gap: 10, paddingBottom: 8 },
+    card: { width: 156, padding: 12, borderRadius: 12, backgroundColor: colors.surface, gap: 5 },
+  });
+}
