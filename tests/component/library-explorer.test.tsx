@@ -54,6 +54,50 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByLabelText("Sort by artist").props.accessibilityState).toEqual({ selected: true });
   });
 
+  it("filters only cached album browsing by album artist, resets scroll and page, and retains the filter through album detail", () => {
+    const albums = Array.from({ length: 51 }, (_, index) => ({ ...album, id: `owned-${index}`, title: `Owned ${index}` }));
+    (queries.listAlbums as jest.Mock).mockImplementation((offset = 0, limit = 50, filters = {}) =>
+      "artistId" in filters ? { items: albums.slice(offset, offset + limit) } : { items: albums.slice(offset, offset + limit) });
+    (queries as unknown as { listAlbumArtists: jest.Mock }).listAlbumArtists = jest.fn(() => ({
+      items: [{ id: "artist-stable-id", name: "Album owner", sortName: "Album owner", artworkUri: null }],
+    }));
+    const view = render(<LibraryExplorer queries={queries} />);
+    const scrollToOffset = jest.fn();
+    const list = view.UNSAFE_getByType(FlatList);
+    if (list.props.ref && typeof list.props.ref === "object") list.props.ref.current = { scrollToOffset };
+
+    fireEvent.press(screen.getByRole("button", { name: "Filter albums by artist" }));
+    fireEvent.press(screen.getByRole("button", { name: "Album owner" }));
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(0, 50, expect.objectContaining({ artistId: "artist-stable-id", sort: "title" }));
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+    expect(screen.getByText("Album artist: Album owner")).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText("Next page"));
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(50, 50, expect.objectContaining({ artistId: "artist-stable-id" }));
+    fireEvent.press(screen.getByLabelText("Owned 50 · Artist"));
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.getByText("Album artist: Album owner")).toBeTruthy();
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(50, 50, expect.objectContaining({ artistId: "artist-stable-id" }));
+
+    fireEvent.press(screen.getByRole("button", { name: "Clear album artist filter" }));
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(0, 50, expect.objectContaining({ sort: "title" }));
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+  });
+
+  it("distinguishes no cached albums for the selected artist and allows clearing the filter", () => {
+    (queries.listAlbums as jest.Mock).mockReturnValue({ items: [] });
+    (queries as unknown as { listAlbumArtists: jest.Mock }).listAlbumArtists = jest.fn(() => ({
+      items: [{ id: "artist-stable-id", name: "Album owner", sortName: "Album owner", artworkUri: null }],
+    }));
+    render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: "Filter albums by artist" }));
+    fireEvent.press(screen.getByRole("button", { name: "Album owner" }));
+    expect(screen.getByText("No albums for this artist")).toBeTruthy();
+    expect(screen.queryByText("No items in this library")).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "Clear album artist filter" }));
+    expect(screen.getByText("No items in this library")).toBeTruthy();
+  });
+
   it("opens track detail from search and navigates to its parent album without playing", () => {
     const onPlayTrack = jest.fn();
     render(<LibraryExplorer queries={queries} onPlayTrack={onPlayTrack} />);

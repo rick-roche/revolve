@@ -45,6 +45,9 @@ export function createLibraryQueries(db: SqlDatabase) {
   function listArtists(offset = 0, limit = 50): Page<ArtistDto> {
     return { items: z.array(artistSchema).parse(db.prepare("SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists ORDER BY sort_name COLLATE NOCASE, identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
   }
+  function listAlbumArtists(offset = 0, limit = 50): Page<ArtistDto> {
+    return { items: z.array(artistSchema).parse(db.prepare("SELECT ar.identity_id AS id, ar.name, ar.sort_name AS sortName, ar.artwork_uri AS artworkUri FROM artists ar WHERE EXISTS (SELECT 1 FROM albums a WHERE a.album_artist_id=ar.identity_id) ORDER BY ar.sort_name COLLATE NOCASE, ar.identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
+  }
   function listGenres(offset = 0, limit = 50): Page<GenreDto> {
     return { items: z.array(genreSchema).parse(db.prepare("SELECT identity_id AS id, name FROM genres ORDER BY name COLLATE NOCASE, identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
   }
@@ -150,5 +153,5 @@ export function createLibraryQueries(db: SqlDatabase) {
       "SELECT count(*) AS count FROM favourites f JOIN identities i ON i.identity_id=f.identity_id WHERE i.entity_type IN ('album','artist','track')",
     ).get()?.count);
   }
-  return { listAlbums, listArtists, listGenres, listTracks, getAlbum, getTrack, getArtist, getGenre, search, listFavourites, countAlbums, countArtists, countGenres, countTracks, countFavourites };
+  return { listAlbums, listArtists, listAlbumArtists, listGenres, listTracks, getAlbum, getTrack, getArtist, getGenre, search, listFavourites, countAlbums, countArtists, countGenres, countTracks, countFavourites };
 }

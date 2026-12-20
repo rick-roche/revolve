@@ -69,6 +69,34 @@ describe("published catalogue queries", () => {
     db.close();
   });
 
+  it("lists album artists by album ownership and filters before deterministic sorting and paging", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, { providerId: "fixture", revision: "album-artist-filter", snapshot: {
+      artists: [
+        { sourceKey: "album", name: "Shared Name" },
+        { sourceKey: "guest", name: "Shared Name" },
+        { sourceKey: "other", name: "Zulu" },
+      ],
+      genres: [],
+      albums: [
+        { sourceKey: "a", title: "Zulu", albumArtistKey: "album" },
+        { sourceKey: "b", title: "Alpha", albumArtistKey: "album" },
+        { sourceKey: "c", title: "Middle", albumArtistKey: "other" },
+      ],
+      tracks: [{ sourceKey: "track", albumKey: "c", title: "Guest credit", artistKeys: ["guest"], playableRef: "synthetic" }],
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `album-role-${++n}`; })() });
+    const queries = createLibraryQueries(db);
+
+    expect(queries.listAlbumArtists(0, 1).items.map(artist => artist.id)).toEqual(["album-role-1"]);
+    expect(queries.listAlbumArtists(1, 1).items.map(artist => artist.id)).toEqual(["album-role-3"]);
+    expect(queries.listAlbumArtists(2, 1).items).toEqual([]);
+    expect(queries.listAlbums(0, 1, { artistId: "album-role-1", sort: "title" }).items.map(album => album.title)).toEqual(["Alpha"]);
+    expect(queries.listAlbums(1, 1, { artistId: "album-role-1", sort: "title" }).items.map(album => album.title)).toEqual(["Zulu"]);
+    expect(queries.listAlbums(0, 10, { artistId: "album-role-2" }).items).toEqual([]);
+    db.close();
+  });
+
   it("pages and filters real SQLite rows and searches punctuation safely across entity types", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);
