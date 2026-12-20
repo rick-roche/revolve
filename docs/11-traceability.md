@@ -30,6 +30,10 @@ At `4f0eb3c`, [mounted Home Editor tests](../tests/component/HomeEditorLifecycle
 
 At `4f04cbd`, [mounted Library tests](../tests/component/library-explorer.test.tsx) cover applying and clearing the cached Album artist filter, restarting pagination and scrolling to the top, retaining the filter after album detail Back, and the empty-results state. [Host SQLite tests](../src/database/__tests__/library-queries.test.ts) cover filtering by stable album-artist ID before paging and excluding albums where the artist has only a track credit. Native scroll behavior remains open.
 
+### P05/T11 Album genre filter
+
+At `58afe57`, [mounted Library tests](../tests/component/library-explorer.test.tsx) cover selecting a later-page cached genre from the album list header and retrying a failed genre-choice load. [Host SQLite tests](../src/database/__tests__/library-queries.test.ts) cover genres associated directly with cached albums or through their tracks, deduplicated album results, composition with the artist filter, and stable genre paging. Native scrolling and real Sonos genre mapping remain unverified.
+
 ## Real-system gate status
 
 The current G0–G11 status is in [M0 feasibility](00-feasibility.md#capability-matrix-status-updated-2026-12-19), with details and provenance in [M0 report](evidence/M0-report.md). The personal-use decision for G0 is not vendor authorization or public distribution clearance. Physical acceptance remains incomplete; the summary is not a substitute for the per-test evidence below.
