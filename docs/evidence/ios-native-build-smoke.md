@@ -59,6 +59,20 @@ This revision includes launch artwork and predates the standalone Settings scree
 
 The operator captured `home-light.png` and `home-dark.png` in the same temporary directory as the build log, using `xcrun simctl io … screenshot` after requesting each appearance with `xcrun simctl ui … appearance`. The two files are byte-identical; both show light Home. A second dark capture, `home-dark-settled.png`, still shows light Home after `xcrun simctl ui … appearance` reported `dark`. Dark rendering and the final visual review remain open.
 
+## Integrated Settings build
+
+**PASS — clean unsigned iOS Simulator Release compile; simulator install and launch recorded by the operator.** On December 20, 2026, the operator recorded archiving `12e9ed964c6e5cadfa9043e87e45398bbd160f1b`, running `pnpm install --frozen-lockfile --offline`, regenerating iOS with `CI=1 EXPO_NO_TELEMETRY=1 pnpm exec expo prebuild --platform ios --clean`, and using the `xcodebuild` command above with `-jobs 3`. The captured log records the selected revision, setup output, Xcode `27.3` (`27C47`) and `** BUILD SUCCEEDED **`. The full build invocation, including the signing and job flags, comes from the operator's record. The app (`com.rickroche.revolve`, version `0.1.0`, build `1`) contains a 3.6 MiB embedded JavaScript bundle.
+
+The operator recorded installing the app on an isolated iPhone 13 mini simulator (iOS 27.3), confirming the installed executable and JavaScript bundle matched the build products byte-for-byte, and checking that no listener was present on Metro's default port `8081` before launch. `smoke.log` records the build-product hashes, a successful launch, and the candidate screenshot write. The operator recorded that the settled Home capture showed an empty library, light colors while the simulator was set to Dark, and visible demo launchers.
+
+The operator recorded cold-launching Settings in each simulator appearance using `xcrun devicectl device process launch --device <simulator-udid> --terminate-existing --payload-url 'revolve:///settings' com.rickroche.revolve`, and observing the appearance controls with System selected and an empty catalogue in both palettes. The settings launch logs record successful process launches only. Preference selection and persistence after relaunch were not tested. All launches and captures in this section were simulator-only and provide no physical-device acceptance.
+
+Local artifacts are under `/private/var/folders/c5/j425fjqd65957k6kprvdd8xc0000gn/T/opencode/revolve-clean-ios-simulator.UHIahY/`:
+
+- `build.log`, `smoke.log`, `settings-launch-light.log`, and `settings-launch-dark.log`
+- `DerivedData/Build/Products/Release-iphonesimulator/revolve.app`
+- `home-light-candidate.png` (recorded in `smoke.log`); additional captures: `home-light.png`, `home-dark.png`, `settings-light-payload.png`, and `settings-dark-payload.png`
+
 ## Scope and limits
 
 These compile runs confirm the recorded revisions can generate the native iOS project, resolve pods, bundle JavaScript, and compile a Release simulator app without signing. The compile runs do not establish physical-device behavior, accessibility, Sonos interoperability, signing or distribution.
@@ -66,9 +80,9 @@ These compile runs confirm the recorded revisions can generate the native iOS pr
 Keep the requirement evidence distinct:
 
 - **P01:** this is narrow native-build evidence only; it is not a signed standalone release/install result.
-- **P16:** the simulator captures show only the empty Home state; responsive layout and accessibility remain unverified.
+- **P16:** the simulator captures show empty Home and Settings in the System appearance mode; responsive layout and accessibility remain unverified.
 - **T01:** not satisfied by this unsigned simulator build; signed standalone physical-device validation remains separate.
 - **T02:** the operator recorded launching Home on this simulator and revision without a listener on the default Metro port. The final signed artifact remains untested.
-- **T43:** the empty Home captures do not establish light/dark, artwork-led, or multi-screen acceptance.
+- **T43:** the captures verify both system palettes for Settings only. Artwork-led, appearance persistence, and full multi-screen acceptance remain open.
 
 Re-run this exact native build on the integrated revision before release. For that rerun, capture `git rev-parse HEAD` and the selected source/archive command, record the tool versions and exact frozen-install and prebuild commands/results, and preserve the `xcodebuild` log so the setup evidence and compile evidence are explicit and separately reviewable. This smoke does not change the M0 hardware or integration gates.
