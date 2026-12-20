@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
+import type { SonosFetch } from "../upnp-soap";
 
 import {
   getSonosTransportState,
   getSonosPlayMode,
   sendSonosTransportCommand,
   setSonosPlayMode,
+  sendSonosNext,
+  seekSonosTime,
 } from "../upnp-transport";
 
 describe("UPnP AVTransport", () => {
@@ -15,6 +18,14 @@ describe("UPnP AVTransport", () => {
     await expect(setSonosPlayMode("192.168.1.25", "NORMAL", { fetchFn })).resolves.toEqual({ success: true, data: undefined });
     await expect(getSonosPlayMode("192.168.1.25", { fetchFn })).resolves.toEqual({ success: true, data: "NORMAL" });
     expect(fetchFn.mock.calls[0]?.[1]?.body).toContain("<InstanceID>0</InstanceID><NewPlayMode>NORMAL</NewPlayMode>");
+  });
+
+  it("sends Next and formats relative seek time", async () => {
+    const fetchFn = vi.fn<SonosFetch>(async () => ({ ok: true, status: 200, text: async () => "<SeekResponse/>" }));
+    await sendSonosNext("192.168.1.25", { fetchFn });
+    await seekSonosTime("192.168.1.25", 3661, { fetchFn });
+    expect(fetchFn.mock.calls[0]?.[1]?.headers).toMatchObject({ SOAPAction: '"urn:schemas-upnp-org:service:AVTransport:1#Next"' });
+    expect(fetchFn.mock.calls[1]?.[1]?.body).toContain("<Unit>REL_TIME</Unit><Target>01:01:01</Target>");
   });
 
   it("does not confirm NORMAL when the device reports another play mode", async () => {
