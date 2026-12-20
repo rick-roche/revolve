@@ -1,15 +1,17 @@
 import { fetch as expoFetch } from "expo/fetch";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { createMobileArtwork } from "../src/application/mobile-artwork";
-import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../src/application/album-session";
-import { prepareLibraryPlayback } from "../src/application/library-playback";
-import { openMobileLibrary, type LibraryMode } from "../src/application/mobile-library";
-import { AlbumArtwork, CachedAlbumArtwork } from "../src/components/AlbumArtwork";
-import { LibraryExplorer } from "../src/components/library-explorer";
+import { createMobileArtwork } from "../../src/application/mobile-artwork";
+import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../../src/application/album-session";
+import { prepareLibraryPlayback } from "../../src/application/library-playback";
+import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
+import { AlbumArtwork, CachedAlbumArtwork } from "../../src/components/AlbumArtwork";
+import { LibraryExplorer } from "../../src/components/library-explorer";
+import { librarySelectionKey } from "../../src/navigation/library-routes";
+import { rejectsLibraryDemoRoute, resolveLibraryScreenMode, resolveLibraryScreenSelection, type LibraryScreenSelection } from "../../src/navigation/library-screen-mode";
 
 type MobileLibrary = ReturnType<typeof openMobileLibrary>;
 
@@ -31,8 +33,8 @@ function LibraryButton({ title, onPress, disabled = false }: {
   );
 }
 
-function LibraryContent({ mode, toggleMode, albumId, artistId }: {
-  mode: LibraryMode; toggleMode: () => void; albumId: string | undefined; artistId: string | undefined;
+function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreId }: {
+  mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined;
 }) {
   const [library, setLibrary] = useState<MobileLibrary>();
   const [sonosHost, setSonosHost] = useState<string | null>(null);
@@ -175,10 +177,10 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
           <LibraryButton title={downloadArtwork ? "Stop artwork downloads" : "Load Sonos artwork over Wi-Fi"}
             onPress={() => setDownloadArtwork((enabled) => !enabled)} />
         )}
-        <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} />
+        {allowDemo && <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} />}
       </View>
       {library && revision && (
-        <LibraryExplorer key={revision} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId}
+        <LibraryExplorer key={revision} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
           onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
           favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
           renderArtwork={({ title, artworkUri }) => (
@@ -191,12 +193,38 @@ function LibraryContent({ mode, toggleMode, albumId, artistId }: {
   );
 }
 
+type LibraryRouteParams = {
+  mode?: string | string[];
+  albumId?: string;
+  artistId?: string;
+  genreId?: string;
+  selectionId?: string;
+};
+
 export default function LibraryScreen() {
+  const params = useLocalSearchParams<LibraryRouteParams>();
+  if (rejectsLibraryDemoRoute(params.mode, __DEV__)) return <Redirect href="/" />;
+  return <LibraryScreenContent params={params} />;
+}
+
+function LibraryScreenContent({ params }: { params: LibraryRouteParams }) {
   const router = useRouter();
-  const params = useLocalSearchParams();
-  const initialMode = params.mode === "demo" ? "demo" : "sonos";
-  const [mode, setMode] = useState<LibraryMode>(initialMode);
-  const [showSelection, setShowSelection] = useState(true);
+  const requestedMode = resolveLibraryScreenMode(params.mode, __DEV__);
+  const routeKey = librarySelectionKey({
+    mode: requestedMode,
+    ...(typeof params.albumId === "string" ? { albumId: params.albumId } : {}),
+    ...(typeof params.artistId === "string" ? { artistId: params.artistId } : {}),
+    ...(typeof params.genreId === "string" ? { genreId: params.genreId } : {}),
+    ...(typeof params.selectionId === "string" ? { selectionId: params.selectionId } : {}),
+  });
+  const [selection, setSelection] = useState<LibraryScreenSelection>(() => ({
+    key: routeKey,
+    mode: requestedMode,
+    showSelection: true,
+  }));
+  const currentSelection = resolveLibraryScreenSelection(routeKey, requestedMode, selection);
+  if (currentSelection !== selection) setSelection(currentSelection);
+  const { mode } = currentSelection;
   return (
     <SafeAreaView style={styles.screen}>
       <View style={styles.navigation}>
@@ -205,12 +233,16 @@ export default function LibraryScreen() {
           else router.replace("/");
         }} />
       </View>
-      <LibraryContent key={mode} mode={mode}
-        albumId={showSelection && typeof params.albumId === "string" ? params.albumId : undefined}
-        artistId={showSelection && typeof params.artistId === "string" ? params.artistId : undefined}
+      <LibraryContent key={`${mode}:${routeKey}`} mode={mode} allowDemo={__DEV__}
+        albumId={currentSelection.showSelection && typeof params.albumId === "string" ? params.albumId : undefined}
+        artistId={currentSelection.showSelection && typeof params.artistId === "string" ? params.artistId : undefined}
+        genreId={currentSelection.showSelection && typeof params.genreId === "string" ? params.genreId : undefined}
         toggleMode={() => {
-          setShowSelection(false);
-          setMode(mode === "demo" ? "sonos" : "demo");
+          setSelection(current => ({
+            ...current,
+            mode: mode === "demo" ? "sonos" : "demo",
+            showSelection: false,
+          }));
         }} />
     </SafeAreaView>
   );

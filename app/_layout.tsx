@@ -18,5 +18,15 @@ export default function RootLayout() {
     }
   }
 
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="(tabs)" />
+      <Stack.Screen name="settings" />
+      <Stack.Screen name="section" />
+      <Stack.Screen name="home-editor" />
+      <Stack.Screen name="integrations" />
+      <Stack.Screen name="personal-data" />
+      <Stack.Screen name="playback-demo" />
+    </Stack>
+  );
 }

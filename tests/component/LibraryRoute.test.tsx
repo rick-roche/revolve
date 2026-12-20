@@ -1,0 +1,65 @@
+import { render, screen } from "@testing-library/react-native";
+import { useLocalSearchParams } from "expo-router";
+import * as mockReact from "react";
+import { Text as mockText } from "react-native";
+import LibraryScreen from "../../app/(tabs)/library";
+import { openMobileLibrary } from "../../src/application/mobile-library";
+
+jest.mock("expo-router", () => ({
+  useLocalSearchParams: jest.fn(),
+  useRouter: () => ({ back: jest.fn(), canGoBack: () => false, replace: jest.fn() }),
+  Redirect: ({ href }: { href: string }) => mockReact.createElement(mockText, { testID: "redirect" }, href),
+}));
+jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
+jest.mock("../../src/application/mobile-library", () => ({ openMobileLibrary: jest.fn() }));
+jest.mock("../../src/application/mobile-artwork", () => ({ createMobileArtwork: jest.fn(() => jest.fn()) }));
+jest.mock("../../src/application/album-session", () => ({
+  createAlbumSession: jest.fn(),
+  createDemoAlbumSession: jest.fn(),
+}));
+jest.mock("../../src/application/library-playback", () => ({ prepareLibraryPlayback: jest.fn() }));
+jest.mock("../../src/components/AlbumArtwork", () => ({ AlbumArtwork: () => null, CachedAlbumArtwork: () => null }));
+jest.mock("../../src/components/library-explorer", () => ({ LibraryExplorer: () => null }));
+
+const params = jest.mocked(useLocalSearchParams);
+const openLibrary = jest.mocked(openMobileLibrary);
+
+function setDevMode(value: boolean) {
+  Object.defineProperty(globalThis, "__DEV__", { configurable: true, value });
+}
+
+describe("library route demo-mode boundary", () => {
+  const originalDev = (globalThis as typeof globalThis & { __DEV__?: boolean }).__DEV__;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    params.mockReturnValue({});
+    setDevMode(false);
+    openLibrary.mockReturnValue({
+      close: jest.fn(),
+      getRevision: jest.fn(() => "cached-revision"),
+      getActiveSonosHost: jest.fn(() => null),
+    } as ReturnType<typeof openMobileLibrary>);
+  });
+
+  afterAll(() => setDevMode(originalDev ?? true));
+
+  it.each(["demo", ["cached", "demo"]])("redirects release requests containing demo (%p) before opening a library", mode => {
+    params.mockReturnValue({ mode } as ReturnType<typeof useLocalSearchParams>);
+
+    render(<LibraryScreen />);
+
+    expect(screen.getByTestId("redirect")).toHaveTextContent("/");
+    expect(openLibrary).not.toHaveBeenCalled();
+  });
+
+  it("mounts the ordinary cached library route", () => {
+    params.mockReturnValue({ mode: "cached" });
+
+    render(<LibraryScreen />);
+
+    expect(screen.queryByTestId("redirect")).toBeNull();
+    expect(openLibrary).toHaveBeenCalledWith("sonos");
+    expect(screen.queryByText("Open demo library")).toBeNull();
+  });
+});

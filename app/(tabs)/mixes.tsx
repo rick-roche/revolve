@@ -2,10 +2,10 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Text, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { openMobileLibrary } from "../src/application/mobile-library";
-import { MixBuilder } from "../src/components/mix-builder";
-import { createSeededRandom } from "../src/domain/random";
-import { SimulatorProvider } from "../src/providers/simulator/simulator-provider";
+import { openMobileLibrary } from "../../src/application/mobile-library";
+import { MixBuilder } from "../../src/components/mix-builder";
+import { createSeededRandom } from "../../src/domain/random";
+import { SimulatorProvider } from "../../src/providers/simulator/simulator-provider";
 
 type Library = ReturnType<typeof openMobileLibrary>;
 export default function MixesScreen({ mode: suppliedMode }: { mode?: "cached" | "demo" }) {

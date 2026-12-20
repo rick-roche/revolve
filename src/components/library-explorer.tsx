@@ -7,6 +7,7 @@ type Props = {
   queries: Queries;
   initialAlbumId?: string | undefined;
   initialArtistId?: string | undefined;
+  initialGenreId?: string | undefined;
   loading?: boolean;
   renderArtwork?: (album: { title: string; artworkUri: string | null }) => ReactNode;
   onPlayTrack?: (trackId: string, albumId: string) => void;
@@ -19,9 +20,9 @@ const size = 50;
 const card = { padding: 14, marginVertical: 4, backgroundColor: "white", borderRadius: 10 } as const;
 
 /** Cached, local-only library explorer. The composition root supplies query and playback dependencies. */
-export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum, favourites }: Props) {
+export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, initialGenreId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum, favourites }: Props) {
   const [page, setPage] = useState<PageState>({
-    entity: "albums", offset: 0, ...(initialArtistId ? { artistId: initialArtistId } : {}),
+    entity: "albums", offset: 0, ...(initialArtistId ? { artistId: initialArtistId } : {}), ...(initialGenreId ? { genreId: initialGenreId } : {}),
   });
   const [albumId, setAlbumId] = useState<string | undefined>(initialAlbumId);
   const [detailOffset, setDetailOffset] = useState(0);

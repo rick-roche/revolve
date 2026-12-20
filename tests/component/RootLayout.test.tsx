@@ -1,15 +1,20 @@
 import { render } from "@testing-library/react-native";
+import * as mockReact from "react";
 import { Appearance } from "react-native";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import RootLayout from "../../app/_layout";
 
 let mockColorSchemeApplied = false;
 let mockStackSawAppliedScheme = false;
+let mockStackScreenNames: string[] = [];
 jest.mock("expo-router", () => ({
-  Stack: () => {
+  Stack: Object.assign(({ children }: { children?: mockReact.ReactNode }) => {
     mockStackSawAppliedScheme = mockColorSchemeApplied;
+    mockStackScreenNames = mockReact.Children.toArray(children).map(child =>
+      mockReact.isValidElement<{ name: string }>(child) ? child.props.name : "",
+    );
     return null;
-  },
+  }, { Screen: () => null }),
 }));
 jest.mock("../../src/application/mobile-library", () => ({ openMobileLibrary: jest.fn() }));
 
@@ -20,6 +25,7 @@ describe("root appearance restoration", () => {
     jest.clearAllMocks();
     mockColorSchemeApplied = false;
     mockStackSawAppliedScheme = false;
+    mockStackScreenNames = [];
     jest.spyOn(Appearance, "setColorScheme").mockImplementation(() => {
       mockColorSchemeApplied = true;
     });
@@ -36,6 +42,8 @@ describe("root appearance restoration", () => {
     expect(openMobileLibrary).toHaveBeenCalledWith("sonos");
     expect(Appearance.setColorScheme).toHaveBeenCalledWith("dark");
     expect(close).toHaveBeenCalledTimes(1);
+    expect(mockStackScreenNames).toContain("(tabs)");
+    expect(mockStackScreenNames).toContain("settings");
   });
 
   it("returns an unset system appearance to OS control", () => {

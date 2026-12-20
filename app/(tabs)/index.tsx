@@ -13,11 +13,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { createAlbumSession, createDemoAlbumSession, type AlbumSession, type AlbumSessionAlbum } from "../src/application/album-session";
-import { loadSavedSonosConnection, saveSonosConnection } from "../src/application/sonos-connection-store";
-import { discoverSonosHousehold } from "../src/application/sonos-discovery";
-import { HomeRails } from "../src/components/home-rails";
-import type { SonosMember, SonosTopology } from "../src/providers/sonos/upnp-topology";
+import { createAlbumSession, createDemoAlbumSession, type AlbumSession, type AlbumSessionAlbum } from "../../src/application/album-session";
+import { loadSavedSonosConnection, saveSonosConnection } from "../../src/application/sonos-connection-store";
+import { discoverSonosHousehold } from "../../src/application/sonos-discovery";
+import { HomeRails } from "../../src/components/home-rails";
+import { setActiveLibraryMode } from "../../src/navigation/active-library-mode";
+import type { SonosMember, SonosTopology } from "../../src/providers/sonos/upnp-topology";
 
 type AlbumDetails = Awaited<ReturnType<AlbumSession["getAlbum"]>>;
 type PlayerState = Awaited<ReturnType<AlbumSession["getState"]>>;
@@ -130,6 +131,7 @@ export default function HomeScreen() {
 
   const resetLibrary = () => {
     sessionRef.current = null;
+    setActiveLibraryMode(null);
     setMode(null);
     setTopology(null);
     setSelectedRoom(null);
@@ -144,6 +146,7 @@ export default function HomeScreen() {
     resetLibrary();
     if (nextMode === "demo") {
       sessionRef.current = createDemoAlbumSession();
+      setActiveLibraryMode("demo");
       setMode("demo");
       await loadAlbums(null, true);
       await refreshState();
@@ -173,6 +176,7 @@ export default function HomeScreen() {
     });
 
     sessionRef.current = createAlbumSession(chosenRoom.host, expoFetch);
+    setActiveLibraryMode("sonos");
     if (mountedRef.current) {
       setTopology(discovered.topology);
       setSelectedRoom(chosenRoom);
