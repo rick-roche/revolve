@@ -22,6 +22,10 @@ Implementation and automated-test status are not hardware acceptance. Real-syste
 | P16 design/accessibility | 02,03,09 | M1.2,M8.3,M9.2 | T43 visual screenshots ([Home and Settings](evidence/ios-native-build-smoke.md#integrated-home-settings-and-demo-link-rendering), [rejected demo links](evidence/ios-native-build-smoke.md#rejected-demo-link-appearance-rerun); partial simulator evidence), T44 accessibility, T45 65k performance, T46 Android device |
 | P17 settings/health | 02,06 | M8.2 | T47 status/sync/retry/coverage ([Settings link rendering only](evidence/ios-native-build-smoke.md#integrated-home-settings-and-demo-link-rendering); navigation and sync not run in simulator), T48 diagnostics redaction |
 
+### P05/T11 Album artist filter
+
+At `4f04cbd`, [mounted Library tests](../tests/component/library-explorer.test.tsx) cover applying and clearing the cached Album artist filter, restarting pagination and scrolling to the top, retaining the filter after album detail Back, and the empty-results state. [Host SQLite tests](../src/database/__tests__/library-queries.test.ts) cover filtering by stable album-artist ID before paging and excluding albums where the artist has only a track credit. Native scroll behavior remains open.
+
 ## Real-system gate status
 
 The current G0–G11 status is in [M0 feasibility](00-feasibility.md#capability-matrix-status-updated-2026-12-19), with details and provenance in [M0 report](evidence/M0-report.md). The personal-use decision for G0 is not vendor authorization or public distribution clearance. Physical acceptance remains incomplete; the summary is not a substitute for the per-test evidence below.
