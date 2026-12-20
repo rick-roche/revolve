@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import React, { useEffect } from "react";
 import Settings from "../../app/settings";
+import { useColorScheme } from "react-native";
+import { theme } from "../../src/components/theme";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 const mockHomeRails = jest.fn();
 const mockRouterPush = jest.fn();
@@ -92,5 +95,34 @@ describe("Home demo entry boundary", () => {
 
     render(<Settings />);
     expect(screen.getByRole("header", { name: "Settings" })).toBeTruthy();
+  });
+
+  it.each([
+    ["light", theme.light],
+    ["dark", theme.dark],
+  ] as const)("uses the system %s palette for the Home shell", (scheme, palette) => {
+    setDevMode(false);
+    jest.mocked(useColorScheme).mockReturnValue(scheme);
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { default: Home } = require("../../app/(tabs)/index");
+    render(<Home />);
+
+    expect(screen.UNSAFE_getByType(SafeAreaView).props.style).toEqual(
+      expect.objectContaining({ backgroundColor: palette.canvas }),
+    );
+    expect(screen.getByText("revolve.").props.style).toEqual(
+      expect.objectContaining({ color: palette.textPrimary }),
+    );
+    expect(screen.getByRole("button", { name: "Open offline library" }).props.style).toEqual(
+      expect.arrayContaining([expect.objectContaining({ backgroundColor: palette.elevated })]),
+    );
+    expect(screen.getByText("Sonos on local Wi-Fi").props.style).toEqual(
+      expect.objectContaining({ color: palette.textPrimary }),
+    );
+    fireEvent.press(screen.getByRole("button", { name: "Enter speaker IP manually" }));
+    const manualHostPanel = screen.getByLabelText("Sonos speaker IP address").parent?.parent;
+    expect(manualHostPanel?.props.style).toEqual(
+      expect.objectContaining({ backgroundColor: palette.surface }),
+    );
   });
 });

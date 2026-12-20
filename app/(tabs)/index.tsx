@@ -9,6 +9,7 @@ import {
   ScrollView,
   Text,
   TextInput,
+  useColorScheme,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -17,6 +18,7 @@ import { createAlbumSession, createDemoAlbumSession, type AlbumSession, type Alb
 import { loadSavedSonosConnection, saveSonosConnection } from "../../src/application/sonos-connection-store";
 import { discoverSonosHousehold } from "../../src/application/sonos-discovery";
 import { HomeRails } from "../../src/components/home-rails";
+import { theme } from "../../src/components/theme";
 import { setActiveLibraryMode } from "../../src/navigation/active-library-mode";
 import type { SonosMember, SonosTopology } from "../../src/providers/sonos/upnp-topology";
 
@@ -45,6 +47,7 @@ function ActionButton({
   primary?: boolean;
   accessibilityLabel?: string;
 }) {
+  const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   return (
     <Pressable
       accessibilityRole="button"
@@ -54,10 +57,10 @@ function ActionButton({
       onPress={onPress}
       style={[
         buttonStyle,
-        { backgroundColor: primary ? "#202b45" : "#eef0f5", opacity: disabled ? 0.55 : 1 },
+        { backgroundColor: primary ? palette.accent : palette.elevated, opacity: disabled ? 0.55 : 1 },
       ]}
     >
-      <Text style={{ color: primary ? "white" : "#202b45", fontSize: 16, fontWeight: "600", textAlign: "center" }}>
+      <Text style={{ color: primary ? palette.onAccent : palette.textPrimary, fontSize: 16, fontWeight: "600", textAlign: "center" }}>
         {label}
       </Text>
     </Pressable>
@@ -66,6 +69,7 @@ function ActionButton({
 
 export default function HomeScreen() {
   const router = useRouter();
+  const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   const [albums, setAlbums] = useState<AlbumSessionAlbum[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [selectedAlbum, setSelectedAlbum] = useState<AlbumDetails | null>(null);
@@ -268,15 +272,15 @@ export default function HomeScreen() {
   const canEditQueue = !!playerState && (mode === "demo" || playerState.status === "stopped");
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#f8f8fb" }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: palette.canvas }}>
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={{ padding: 22, gap: 18 }}
         refreshControl={mode ? <RefreshControl refreshing={refreshing} onRefresh={refreshAll} /> : undefined}
       >
         <View style={{ gap: 5 }}>
-          <Text accessibilityRole="header" style={{ fontSize: 32, fontWeight: "800", color: "#202b45" }}>revolve.</Text>
-          <Text style={{ color: "#515a6d", fontSize: 16 }}>Your local music library</Text>
+          <Text accessibilityRole="header" style={{ fontSize: 32, fontWeight: "800", color: palette.textPrimary }}>revolve.</Text>
+          <Text style={{ color: palette.textSecondary, fontSize: 16 }}>Your local music library</Text>
         </View>
         <ActionButton label="Open offline library" onPress={() => router.push("/library")} disabled={loading} />
         <ActionButton label="Open mixes & playlists" onPress={() => router.push({ pathname: "/mixes", params: mode === "demo" ? { mode: "demo" } : {} })} disabled={loading} />
@@ -289,8 +293,8 @@ export default function HomeScreen() {
 
         {!mode && (
           <View style={{ gap: 10 }}>
-            <Text style={{ fontSize: 16, fontWeight: "600" }}>Sonos on local Wi-Fi</Text>
-            <Text style={{ color: "#515a6d", lineHeight: 20 }}>
+            <Text style={{ fontSize: 16, fontWeight: "600", color: palette.textPrimary }}>Sonos on local Wi-Fi</Text>
+            <Text style={{ color: palette.textSecondary, lineHeight: 20 }}>
               Allow Revolve to access your local network when iOS asks. Revolve discovers your Sonos household automatically—solo rooms, grouped rooms, stereo pairs, and bonded home theatre speakers all work.
             </Text>
             <ActionButton label="Discover Sonos and browse albums" primary onPress={() => connectAndLoad("sonos")} disabled={loading} />
@@ -300,8 +304,8 @@ export default function HomeScreen() {
               disabled={loading}
             />
             {showManualIp && (
-              <View style={{ gap: 8, backgroundColor: "white", borderRadius: 12, padding: 14 }}>
-                <Text style={{ color: "#515a6d", fontSize: 14 }}>
+              <View style={{ gap: 8, backgroundColor: palette.surface, borderRadius: 12, padding: 14 }}>
+                <Text style={{ color: palette.textSecondary, fontSize: 14 }}>
                   Optional fallback for multi-VLAN networks where Bonjour does not cross subnets:
                 </Text>
                 <TextInput
@@ -312,11 +316,13 @@ export default function HomeScreen() {
                   onChangeText={setManualIp}
                   placeholder="e.g. 192.168.1.50"
                   style={{
-                    borderColor: "#cfd5e2",
+                    borderColor: palette.border,
                     borderRadius: 8,
                     borderWidth: 1,
                     minHeight: 44,
                     paddingHorizontal: 12,
+                    color: palette.textPrimary,
+                    backgroundColor: palette.elevated,
                   }}
                   value={manualIp}
                 />
@@ -333,7 +339,7 @@ export default function HomeScreen() {
 
         {mode && (
           <View style={{ gap: 8 }}>
-            <Text style={{ color: "#515a6d" }}>
+            <Text style={{ color: palette.textSecondary }}>
               {mode === "demo"
                 ? "Demo library · No speaker connected"
                 : selectedRoom
@@ -342,7 +348,7 @@ export default function HomeScreen() {
             </Text>
             {mode === "sonos" && topology && topology.visibleRooms.length > 1 && (
               <View style={{ gap: 6 }}>
-                <Text style={{ fontSize: 14, fontWeight: "600", color: "#202b45" }}>Rooms in your household</Text>
+                <Text style={{ fontSize: 14, fontWeight: "600", color: palette.textPrimary }}>Rooms in your household</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                   {topology.visibleRooms.map(room => {
                     const active = selectedRoom?.uuid === room.uuid;
@@ -359,10 +365,10 @@ export default function HomeScreen() {
                           paddingHorizontal: 12,
                           paddingVertical: 6,
                           borderRadius: 999,
-                          backgroundColor: active ? "#202b45" : "#dfe3ed",
+                          backgroundColor: active ? palette.accent : palette.elevated,
                         }}
                       >
-                        <Text style={{ color: active ? "white" : "#202b45", fontWeight: "600", fontSize: 14 }}>
+                        <Text style={{ color: active ? palette.onAccent : palette.textPrimary, fontWeight: "600", fontSize: 14 }}>
                           {room.name}{room.isCoordinator ? "" : " · grouped"}
                         </Text>
                       </Pressable>
@@ -380,11 +386,11 @@ export default function HomeScreen() {
         )}
 
         {playerState && (
-          <View accessibilityLiveRegion="polite" style={{ backgroundColor: "white", borderRadius: 12, padding: 16, gap: 8 }}>
-            <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: "700" }}>Now playing</Text>
-            <Text>{playerState.title ?? "Nothing playing"}</Text>
-            <Text>State: {playerState.status} · Queue: {playerState.queueCount}</Text>
-            {playerState.playMode && <Text>Play mode: {playerState.playMode}</Text>}
+          <View accessibilityLiveRegion="polite" style={{ backgroundColor: palette.surface, borderRadius: 12, padding: 16, gap: 8 }}>
+            <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: "700", color: palette.textPrimary }}>Now playing</Text>
+            <Text style={{ color: palette.textPrimary }}>{playerState.title ?? "Nothing playing"}</Text>
+            <Text style={{ color: palette.textSecondary }}>State: {playerState.status} · Queue: {playerState.queueCount}</Text>
+            {playerState.playMode && <Text style={{ color: palette.textSecondary }}>Play mode: {playerState.playMode}</Text>}
             <View style={{ flexDirection: "row", gap: 8 }}>
               <View style={{ flex: 1 }}><ActionButton label="Play" onPress={() => control("play")} disabled={loading || playerState.queueCount === 0 || playerState.status === "playing"} /></View>
               <View style={{ flex: 1 }}><ActionButton label="Pause" onPress={() => control("pause")} disabled={loading || playerState.status !== "playing"} /></View>
@@ -395,11 +401,11 @@ export default function HomeScreen() {
         )}
 
         {error && (
-          <View accessibilityRole="alert" style={{ backgroundColor: "#fff1f0", borderRadius: 10, padding: 14, gap: 6 }}>
-            <Text style={{ color: "#8a2019", fontWeight: "700" }}>Couldn’t complete the request</Text>
-            <Text style={{ color: "#8a2019" }}>{error}</Text>
+          <View accessibilityRole="alert" style={{ backgroundColor: palette.elevated, borderRadius: 10, padding: 14, gap: 6 }}>
+            <Text style={{ color: palette.danger, fontWeight: "700" }}>Couldn’t complete the request</Text>
+            <Text style={{ color: palette.danger }}>{error}</Text>
             {mode === "sonos" && !selectedAlbum && albums.length === 0 &&
-              <Text style={{ color: "#8a2019" }}>Check Wi-Fi and Revolve’s Local Network permission in Settings.</Text>}
+              <Text style={{ color: palette.danger }}>Check Wi-Fi and Revolve’s Local Network permission in Settings.</Text>}
             {mode && <ActionButton label="Refresh" onPress={refreshAll} disabled={loading} />}
           </View>
         )}
@@ -413,7 +419,7 @@ export default function HomeScreen() {
 
         {!selectedAlbum && albums.length > 0 && (
           <View style={{ gap: 12 }}>
-            <Text accessibilityRole="header" style={{ fontSize: 23, fontWeight: "700", color: "#202b45" }}>Albums</Text>
+            <Text accessibilityRole="header" style={{ fontSize: 23, fontWeight: "700", color: palette.textPrimary }}>Albums</Text>
             {albums.map((album) => (
               <Pressable
                 key={album.id}
@@ -422,10 +428,10 @@ export default function HomeScreen() {
                 accessibilityState={{ disabled: loading }}
                 disabled={loading}
                 onPress={() => selectAlbum(album)}
-                style={{ backgroundColor: "white", borderRadius: 12, padding: 15, borderWidth: 1, borderColor: "#e0e2e8" }}
+                style={{ backgroundColor: palette.surface, borderRadius: 12, padding: 15, borderWidth: 1, borderColor: palette.border }}
               >
-                <Text style={{ fontSize: 17, fontWeight: "700" }}>{album.title}</Text>
-                <Text style={{ marginTop: 4, color: "#515a6d" }}>{album.artist}</Text>
+                <Text style={{ fontSize: 17, fontWeight: "700", color: palette.textPrimary }}>{album.title}</Text>
+                <Text style={{ marginTop: 4, color: palette.textSecondary }}>{album.artist}</Text>
               </Pressable>
             ))}
             {nextCursor && <ActionButton label="Load more albums" onPress={loadMore} disabled={loading} />}
@@ -433,27 +439,27 @@ export default function HomeScreen() {
         )}
 
         {!loading && mode && albums.length === 0 && !error && (
-          <View style={{ backgroundColor: "white", borderRadius: 12, padding: 16, gap: 6 }}>
-            <Text style={{ fontSize: 18, fontWeight: "700" }}>No albums found</Text>
-            <Text>Pull down to refresh the library.</Text>
+          <View style={{ backgroundColor: palette.surface, borderRadius: 12, padding: 16, gap: 6 }}>
+            <Text style={{ fontSize: 18, fontWeight: "700", color: palette.textPrimary }}>No albums found</Text>
+            <Text style={{ color: palette.textSecondary }}>Pull down to refresh the library.</Text>
           </View>
         )}
 
         {selectedAlbum && (
-          <View style={{ backgroundColor: "white", borderRadius: 14, padding: 16, gap: 12 }}>
-            <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: "800" }}>{selectedAlbum.title}</Text>
-            <Text style={{ color: "#515a6d", fontSize: 16 }}>{selectedAlbum.artist}</Text>
-            {mode === "sonos" && playerState && !canEditQueue && <Text>Stop Sonos before editing its queue.</Text>}
+          <View style={{ backgroundColor: palette.surface, borderRadius: 14, padding: 16, gap: 12 }}>
+            <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: "800", color: palette.textPrimary }}>{selectedAlbum.title}</Text>
+            <Text style={{ color: palette.textSecondary, fontSize: 16 }}>{selectedAlbum.artist}</Text>
+            {mode === "sonos" && playerState && !canEditQueue && <Text style={{ color: palette.textSecondary }}>Stop Sonos before editing its queue.</Text>}
             <ActionButton label="Play album" primary onPress={() => confirmPlay(selectedAlbum)} disabled={loading || !canEditQueue || selectedAlbum.tracks.length === 0} />
             <ActionButton label="Add album to queue" onPress={() => confirmAppend(selectedAlbum)} disabled={loading || !canEditQueue || selectedAlbum.tracks.length === 0} />
-            <Text style={{ fontWeight: "700", marginTop: 4 }}>Tracks ({selectedAlbum.tracks.length})</Text>
+            <Text style={{ fontWeight: "700", marginTop: 4, color: palette.textPrimary }}>Tracks ({selectedAlbum.tracks.length})</Text>
             {selectedAlbum.tracks.map((track) => (
-              <View key={track.id} style={{ borderTopWidth: 1, borderColor: "#eceef2", paddingTop: 10, gap: 8 }}>
-                <Text style={{ fontSize: 16 }}>{track.disc}.{track.position}  {track.title}</Text>
+              <View key={track.id} style={{ borderTopWidth: 1, borderColor: palette.border, paddingTop: 10, gap: 8 }}>
+                <Text style={{ fontSize: 16, color: palette.textPrimary }}>{track.disc}.{track.position}  {track.title}</Text>
                 <ActionButton label={`Play ${track.title}`} accessibilityLabel={`Play ${track.title}, disc ${track.disc}, track ${track.position}`} onPress={() => confirmPlay(selectedAlbum, track.id)} disabled={loading || !canEditQueue} />
               </View>
             ))}
-            {selectedAlbum.tracks.length === 0 && <Text>No tracks in this album.</Text>}
+            {selectedAlbum.tracks.length === 0 && <Text style={{ color: palette.textSecondary }}>No tracks in this album.</Text>}
           </View>
         )}
       </ScrollView>
