@@ -69,7 +69,7 @@ function GroupEditor({ group, change, depth, options }: { group: Group; change: 
     {depth < 7 && children.length < 99 && <Button title="Add subgroup" onPress={() => change({ [key]: [...children, { all: [] }] })} />}
   </View>;
 }
-export function MixBuilder({ library, simulator }: { library: Library; simulator: PlaybackProvider }) {
+export function MixBuilder({ library, simulator }: { library: Library; simulator?: PlaybackProvider }) {
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const [entity, setEntity] = useState<"album" | "artist" | "track">("album");
   const [filter, setFilter] = useState<Group>({ all: [] });
@@ -117,7 +117,7 @@ export function MixBuilder({ library, simulator }: { library: Library; simulator
     } catch (error) { Alert.alert("Could not build mix", error instanceof Error ? error.message : "Local library snapshot is unavailable."); }
   };
   const playMix = async () => {
-    if (!mixPlan) return;
+    if (!simulator || !mixPlan) return;
     const outcome = await executeMixPlan({ provider: simulator, targetId: "sim-room-0", plan: mixPlan, idGenerator: () => `mix-${Date.now()}-${Math.random()}` });
     const rooms = await simulator.listTargets();
     const targetName = rooms.ok ? rooms.value.find(target => target.id === "sim-room-0")?.name ?? "unknown room" : "unknown room";
@@ -133,8 +133,8 @@ export function MixBuilder({ library, simulator }: { library: Library; simulator
       <Text>Queued: {mixPlan.queuedCount}</Text><Text>Remaining eligible: {mixPlan.remainingEligibleCount}</Text>
       <Text>Skipped albums: {mixPlan.skippedAlbums.length ? mixPlan.skippedAlbums.map(item => `${item.id} (${item.reason})`).join(", ") : "None"}</Text>
       <Text>Unavoidable repeats: {mixPlan.unavoidableRepeats ?? 0}</Text>
-      <Button title="Play mix in simulator" onPress={() => { void playMix(); }} />
-      {playOutcome && <Text accessibilityRole="alert">Playback outcome · {playOutcome}</Text>}
+      {simulator && <Button title="Play mix in simulator" onPress={() => { void playMix(); }} />}
+      {simulator && playOutcome && <Text accessibilityRole="alert">Playback outcome · {playOutcome}</Text>}
     </View>}
     <Text>Entity: {entity}</Text>{(["album", "artist", "track"] as const).map(value => <Button key={value} title={`Select ${value}`} onPress={() => setEntity(value)} />)}
     <GroupEditor group={filter} change={setFilter} depth={0} options={{ artists, genres }} />

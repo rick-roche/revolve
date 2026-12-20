@@ -1,0 +1,101 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import React from "react";
+import { useLocalSearchParams } from "expo-router";
+import MixesScreen from "../../app/(tabs)/mixes";
+import { openMobileLibrary } from "../../src/application/mobile-library";
+
+const effects = { simulatorConstructions: 0 };
+
+jest.mock("expo-router", () => ({
+  useLocalSearchParams: jest.fn(),
+  useRouter: () => ({ back: jest.fn(), canGoBack: () => false, replace: jest.fn() }),
+  Redirect: ({ href }: { href: string }) => {
+    const { Text } = jest.requireActual("react-native");
+    return <Text testID="redirect">{href}</Text>;
+  },
+}));
+
+jest.mock("../../src/application/mobile-library", () => ({
+  openMobileLibrary: jest.fn(() => ({
+    close: jest.fn(),
+    getRevision: () => "published",
+    previewQuery: () => ({ ok: true, totalMatches: 1, items: [{ id: "track-1", title: "Test track" }] }),
+    listPlaylists: () => [],
+    saveSmartPlaylist: jest.fn(),
+    saveStaticPlaylist: jest.fn(),
+    deletePlaylist: jest.fn(),
+    getHomeRails: () => [],
+    pinPlaylistToHome: jest.fn(),
+    unpinPlaylistFromHome: jest.fn(),
+    queries: {
+      listAlbums: () => ({ items: [] }),
+      listArtists: () => ({ items: [] }),
+      listGenres: () => ({ items: [] }),
+      listTracks: () => ({ items: [] }),
+    },
+  })),
+}));
+
+jest.mock("../../src/providers/simulator/simulator-provider", () => ({
+  SimulatorProvider: class {
+    constructor() {
+      effects.simulatorConstructions += 1;
+    }
+  },
+}));
+
+const params = jest.mocked(useLocalSearchParams);
+const openLibrary = jest.mocked(openMobileLibrary);
+
+function setDevMode(value: boolean) {
+  Object.defineProperty(globalThis, "__DEV__", { configurable: true, value });
+}
+
+describe("Mixes simulator boundary", () => {
+  const originalDev = (globalThis as typeof globalThis & { __DEV__?: boolean }).__DEV__;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    effects.simulatorConstructions = 0;
+    params.mockReturnValue({});
+    setDevMode(false);
+  });
+
+  afterAll(() => setDevMode(originalDev ?? true));
+
+  it.each([
+    ["single demo mode", "demo"],
+    ["repeated demo mode", ["cached", "demo"]],
+  ])("blocks a production %s link before opening fixtures", (_name, mode) => {
+    params.mockReturnValue({ mode });
+
+    render(<MixesScreen />);
+
+    expect(screen.getByTestId("redirect")).toHaveTextContent("/");
+    expect(openLibrary).not.toHaveBeenCalled();
+    expect(effects.simulatorConstructions).toBe(0);
+  });
+
+  it("omits simulator construction and controls from an ordinary production Mixes screen", async () => {
+    render(<MixesScreen />);
+
+    expect(openLibrary).toHaveBeenCalledWith("sonos");
+    expect(await screen.findByText("Test track")).toBeTruthy();
+    fireEvent.press(screen.getByText("Surprise me"));
+    expect(screen.queryByText("Play mix in simulator")).toBeNull();
+    expect(effects.simulatorConstructions).toBe(0);
+  });
+
+  it("preserves the development demo lifecycle and simulator control", async () => {
+    setDevMode(true);
+    params.mockReturnValue({ mode: "demo" });
+
+    render(<MixesScreen />);
+
+    expect(openLibrary).toHaveBeenCalledWith("demo");
+    expect(await screen.findByText("Test track")).toBeTruthy();
+    fireEvent.press(screen.getByText("Surprise me"));
+    expect(screen.getByText("Play mix in simulator")).toBeTruthy();
+    expect(effects.simulatorConstructions).toBe(1);
+  });
+});
