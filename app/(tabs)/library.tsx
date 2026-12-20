@@ -1,7 +1,7 @@
 import { fetch as expoFetch } from "expo/fetch";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { createMobileArtwork } from "../../src/application/mobile-artwork";
@@ -12,13 +12,15 @@ import { AlbumArtwork, CachedAlbumArtwork } from "../../src/components/AlbumArtw
 import { LibraryExplorer } from "../../src/components/library-explorer";
 import { librarySelectionKey } from "../../src/navigation/library-routes";
 import { rejectsLibraryDemoRoute, resolveLibraryScreenMode, resolveLibraryScreenSelection, type LibraryScreenSelection } from "../../src/navigation/library-screen-mode";
+import { theme } from "../../src/components/theme";
 
 type MobileLibrary = ReturnType<typeof openMobileLibrary>;
 
-function LibraryButton({ title, onPress, disabled = false }: {
+function LibraryButton({ title, onPress, disabled = false, palette }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
+  palette?: typeof theme.light | typeof theme.dark;
 }) {
   return (
     <Pressable
@@ -26,9 +28,9 @@ function LibraryButton({ title, onPress, disabled = false }: {
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.button, disabled && styles.disabled]}
+      style={[styles.button, palette && { backgroundColor: palette.elevated }, disabled && styles.disabled]}
     >
-      <Text style={styles.buttonText}>{title}</Text>
+      <Text style={[styles.buttonText, palette && { color: palette.textPrimary }]}>{title}</Text>
     </Pressable>
   );
 }
@@ -204,12 +206,13 @@ type LibraryRouteParams = {
 export default function LibraryScreen() {
   const params = useLocalSearchParams<LibraryRouteParams>();
   const router = useRouter();
+  const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   if (rejectsLibraryDemoRoute(params.mode, __DEV__)) {
     return (
-      <SafeAreaView style={styles.screen}>
+      <SafeAreaView style={[styles.screen, { backgroundColor: palette.canvas }]}>
         <View style={styles.navigation}>
-          <Text accessibilityRole="header" style={styles.copy}>Demo mode is unavailable in this build</Text>
-          <LibraryButton title="Open cached library" onPress={() => router.replace("/(tabs)/library?mode=cached")} />
+          <Text accessibilityRole="header" style={[styles.copy, { color: palette.textPrimary }]}>Demo mode is unavailable in this build</Text>
+          <LibraryButton palette={palette} title="Open cached library" onPress={() => router.replace("/(tabs)/library?mode=cached")} />
         </View>
       </SafeAreaView>
     );

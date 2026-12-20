@@ -1,8 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
+import * as ReactNative from "react-native";
+import { StyleSheet } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import MixesScreen from "../../app/(tabs)/mixes";
 import { openMobileLibrary } from "../../src/application/mobile-library";
+import { theme } from "../../src/components/theme";
 
 const effects = { simulatorConstructions: 0 };
 const mockReplace = jest.fn();
@@ -63,6 +66,7 @@ describe("Mixes simulator boundary", () => {
     setDevMode(false);
   });
 
+  afterEach(() => jest.restoreAllMocks());
   afterAll(() => setDevMode(originalDev ?? true));
 
   it.each([
@@ -81,6 +85,18 @@ describe("Mixes simulator boundary", () => {
     expect(mockReplace).toHaveBeenCalledWith("/(tabs)/mixes?mode=cached");
     expect(openLibrary).not.toHaveBeenCalled();
     expect(effects.simulatorConstructions).toBe(0);
+  });
+
+  it.each(["light", "dark"] as const)("uses the %s palette for rejected demo content", scheme => {
+    jest.spyOn(ReactNative, "useColorScheme").mockReturnValue(scheme);
+    params.mockReturnValue({ mode: "demo" });
+
+    const route = render(<MixesScreen />);
+
+    const palette = theme[scheme];
+    expect(StyleSheet.flatten(route.toJSON()?.props.style)).toEqual(expect.objectContaining({ backgroundColor: palette.canvas }));
+    expect(StyleSheet.flatten(screen.getByText("Demo mode is unavailable in this build").props.style)).toEqual(expect.objectContaining({ color: palette.textPrimary }));
+    expect(StyleSheet.flatten(screen.getByRole("button", { name: "Open cached mixes" }).props.style)).toEqual(expect.objectContaining({ backgroundColor: palette.elevated }));
   });
 
   it("omits simulator construction and controls from an ordinary production Mixes screen", async () => {
