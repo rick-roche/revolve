@@ -75,7 +75,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   };
   const trackLoad: TrackLoad | undefined = (() => {
     void trackRetryVersion;
-    if (!trackId) return undefined;
+    if (!trackId || trackAlbumReturn || loading) return undefined;
     try {
       const track = queries.getTrack(trackId);
       return track ? { status: "loaded", track } : { status: "missing" };

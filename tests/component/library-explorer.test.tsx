@@ -44,7 +44,7 @@ describe("LibraryExplorer search type filter", () => {
     const searchCalls = (queries.search as jest.Mock).mock.calls.length;
     expect(screen.getByLabelText("Artist")).toBeTruthy();
 
-    fireEvent.press(screen.getByRole("button", { name: "Tracks" }));
+    fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
     expect(screen.getByLabelText("Blue Song · Blue")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Tracks" }).props.accessibilityState).toEqual({ selected: true });
     expect((queries.search as jest.Mock).mock.calls).toHaveLength(searchCalls);
@@ -64,6 +64,50 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByLabelText("Blue Song · Blue")).toBeTruthy();
     expect((queries.search as jest.Mock).mock.calls.length).toBeGreaterThanOrEqual(searchCalls);
     expect(screen.getByLabelText("Search library").props.value).toBe("blue");
+  });
+
+  it("opens track detail from the Tracks shortcut and returns to the track list", () => {
+    render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
+    fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
+    expect(screen.getByText("Blue Song")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.getByLabelText("Blue Song · Blue")).toBeTruthy();
+  });
+
+  it("hides track detail while loading without looking it up, then restores it", () => {
+    const view = render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
+    fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
+    expect(screen.getByText("Blue Song")).toBeTruthy();
+    const lookups = (queries.getTrack as jest.Mock).mock.calls.length;
+
+    view.rerender(<LibraryExplorer queries={queries} loading />);
+    expect(screen.getByLabelText("Loading library")).toBeTruthy();
+    expect(screen.queryByText("Blue Song")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Album · Blue" })).toBeNull();
+    expect(queries.getTrack).toHaveBeenCalledTimes(lookups);
+
+    view.rerender(<LibraryExplorer queries={queries} />);
+    expect(screen.getByText("Blue Song")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Back to library" })).toBeTruthy();
+    expect(queries.getTrack).toHaveBeenCalledTimes(lookups + 1);
+  });
+
+  it("reports missing tracks and retries cached lookup errors", () => {
+    (queries.getTrack as jest.Mock)
+      .mockReturnValueOnce(undefined)
+      .mockImplementationOnce(() => { throw new Error("offline"); })
+      .mockReturnValueOnce({ ...track, durationSeconds: 180, albumArtistName: "Artist" });
+    const view = render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
+    fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
+    expect(screen.getByText("This track is no longer available in the local library")).toBeTruthy();
+
+    view.rerender(<LibraryExplorer queries={queries} />);
+    expect(screen.getByText("Couldn’t load this track. Please try again.")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Retry track"));
+    expect(screen.getByText("Blue Song")).toBeTruthy();
   });
 
   it("keeps the query and reports an empty selected group", () => {
