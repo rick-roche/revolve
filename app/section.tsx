@@ -1,11 +1,12 @@
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useColorScheme } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { createMobileArtwork } from "../src/application/mobile-artwork";
 import { openMobileLibrary, type LibraryMode } from "../src/application/mobile-library";
 import { AlbumArtwork, CachedAlbumArtwork } from "../src/components/AlbumArtwork";
 import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
+import { TAB_BAR_CLEARANCE, theme } from "../src/components/theme";
 
 type RailId = "recently-added" | "new" | "rediscover" | "random-albums" | "random-artists" | "favourite-albums";
 type Page = NonNullable<ReturnType<ReturnType<typeof openMobileLibrary>["getHomeRailPage"]>>;
@@ -19,6 +20,7 @@ export default function SectionScreen() {
 
 function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }) {
   const router = useRouter();
+  const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   const [page, setPage] = useState<Page>();
   const [items, setItems] = useState<Page["items"]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -58,21 +60,21 @@ function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }
       loadFirst();
     } catch { setError(true); }
   };
-  return <SafeAreaView style={styles.screen}>
-    <View style={styles.content}>
-      <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.button}><Text style={styles.buttonText}>Back</Text></Pressable>
-      <Text accessibilityRole="header" style={styles.heading}>{page?.title ?? "Section"}</Text>
-      {railId && ["rediscover", "random-albums", "random-artists"].includes(railId) && <Pressable accessibilityRole="button" onPress={refresh} style={styles.button}><Text style={styles.buttonText}>Refresh</Text></Pressable>}
-      {page && <Text style={styles.copy}>{page.totalMatches} matches</Text>}
+  return <SafeAreaView style={[styles.screen, { backgroundColor: palette.canvas }]}>
+    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE + 84 }]}>
+      <Pressable accessibilityRole="button" onPress={() => router.back()} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Back</Text></Pressable>
+      <Text accessibilityRole="header" style={[styles.heading, { color: palette.textPrimary }]}>{page?.title ?? "Section"}</Text>
+      {railId && ["rediscover", "random-albums", "random-artists"].includes(railId) && <Pressable accessibilityRole="button" onPress={refresh} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Refresh</Text></Pressable>}
+      {page && <Text style={[styles.copy, { color: palette.textSecondary }]}>{page.totalMatches} matches</Text>}
       {loading && <ActivityIndicator accessibilityLabel="Loading section" />}
-      {error && <><Text accessibilityRole="alert" style={styles.copy}>This section changed or could not be loaded.</Text><Pressable accessibilityRole="button" onPress={loadFirst} style={styles.button}><Text style={styles.buttonText}>Reload section</Text></Pressable></>}
-      {!loading && !error && items.length === 0 && <Text style={styles.copy}>No matching items in this section.</Text>}
+      {error && <><Text accessibilityRole="alert" style={[styles.copy, { color: palette.textSecondary }]}>This section changed or could not be loaded.</Text><Pressable accessibilityRole="button" onPress={loadFirst} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Reload section</Text></Pressable></>}
+      {!loading && !error && items.length === 0 && <Text style={[styles.copy, { color: palette.textSecondary }]}>No matching items in this section.</Text>}
       {items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title} style={styles.item} onPress={() => router.push({ pathname: "/library", params: { mode: mode === "demo" ? "demo" : "cached", [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id } })}>
         {mode === "demo" ? <AlbumArtwork label={item.title} uri={null} size={80} /> : <CachedAlbumArtwork path={item.artworkUri} label={item.title} resolve={resolveArtwork} size={80} />}
-        <Text style={styles.buttonText}>{item.title}</Text>
+        <Text style={[styles.buttonText, { color: palette.textPrimary }]}>{item.title}</Text>
       </Pressable>)}
-      {!loading && !error && cursor && <Pressable accessibilityRole="button" onPress={loadMore} style={styles.button}><Text style={styles.buttonText}>Load more</Text></Pressable>}
-    </View>
+      {!loading && !error && cursor && <Pressable accessibilityRole="button" onPress={loadMore} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Load more</Text></Pressable>}
+    </ScrollView>
   </SafeAreaView>;
 }
 

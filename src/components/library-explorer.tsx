@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, FlatList, Pressable, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import type { createLibraryQueries, AlbumDto, ArtistDto, TrackDto } from "../application/library-queries";
-import { theme } from "./theme";
+import { TAB_BAR_CLEARANCE, theme } from "./theme";
 
 type Queries = ReturnType<typeof createLibraryQueries>;
 type Props = {
@@ -26,11 +26,11 @@ const size = 50;
 /** Cached, local-only library explorer. The composition root supplies query and playback dependencies. */
 export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, initialGenreId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum, favourites }: Props) {
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
-  const card = { padding: 14, marginVertical: 4, backgroundColor: palette.surface, borderRadius: 10, borderColor: palette.border, borderWidth: 1 };
+  const card = { paddingHorizontal: 12, paddingVertical: 8, marginVertical: 3, backgroundColor: palette.surface, borderRadius: 20, borderColor: palette.border, borderWidth: 1 };
   const primaryText = { color: palette.textPrimary };
   const secondaryText = { color: palette.textSecondary };
   const { width } = useWindowDimensions();
-  const gridColumns = width >= 600 ? 3 : 2;
+  const gridColumns = 2;
   const gridCellWidth = Math.max(0, (width - 32 - 8 * (gridColumns - 1)) / gridColumns);
   const gridArtworkSize = Math.max(0, Math.floor(gridCellWidth - 16));
   const [page, setPage] = useState<PageState>({
@@ -399,18 +399,30 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     </View>
     : null;
   return <View style={{ flex: 1, padding: 16, backgroundColor: palette.canvas }}>
-    {!albumId && <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700", color: palette.textPrimary }}>Library</Text>}
-    {!albumId && <TextInput accessibilityLabel="Search library" placeholder="Search albums, artists, genres, tracks" placeholderTextColor={palette.textSecondary} value={search} onChangeText={value => { setSearch(value); setSearchMode(true); }} style={{ backgroundColor: palette.surface, color: palette.textPrimary, padding: 12, marginVertical: 10 }} />}
-      {albumId || trackId || artistDetailId || searchMode || favouritesMode || page.genreId ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text style={primaryText}>{albumId && trackAlbumReturn ? "Back to track" : trackId ? trackOriginSearch ? "Back to search results" : artistDetailId ? "Back to artist" : page.genreId ? "Back to genre" : "Back to library" : artistDetailId && !albumId ? artistOriginSearch ? "Back to search results" : "Back to library" : artistDetailId && albumId ? "Back to artist" : albumId && searchOrigin || page.genreId && genreOriginSearch && !albumId ? "Back to search results" : albumId && page.genreId ? "Back to genre" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text style={primaryText}>{shortcutTitle(entity)}</Text></Pressable>)}<Pressable accessibilityRole="button" onPress={() => { setFavouritesOffset(0); setFavouriteVersion(value => value + 1); setFavouritesMode(true); }} style={card}><Text style={primaryText}>{shortcutTitle("favourites")}</Text></Pressable></View>}
-      {!albumId && !searchMode && !favouritesMode && page.entity === "albums" && !page.artistId && !page.genreId && <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>
-       {(["grid", "list"] as const).map(layout => <Pressable key={layout} accessibilityRole="button" accessibilityLabel={layout === "grid" ? "Grid view" : "List view"} accessibilityState={{ selected: albumLayout === layout }}
-         onPress={() => {
-           if (albumLayout === layout) return;
-           setAlbumLayout(layout);
-           browseScrollOffset.current = 0;
-           pendingScroll.current = { offset: 0 };
-         }} style={card}><Text style={primaryText}>{layout === "grid" ? "Grid" : "List"}</Text></Pressable>)}
-     </View>}
+      {!albumId && <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700", color: palette.textPrimary }}>Library</Text>}
+    {!albumId && <TextInput accessibilityLabel="Search library" placeholder="Search albums, artists, genres, tracks" placeholderTextColor={palette.textSecondary} value={search} onChangeText={value => { setSearch(value); setSearchMode(true); }} style={{ backgroundColor: palette.surface, color: palette.textPrimary, paddingHorizontal: 14, minHeight: 46, borderRadius: 12, marginVertical: 8 }} />}
+      {albumId || trackId || artistDetailId || searchMode || favouritesMode || page.genreId ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text style={primaryText}>{albumId && trackAlbumReturn ? "Back to track" : trackId ? trackOriginSearch ? "Back to search results" : artistDetailId ? "Back to artist" : page.genreId ? "Back to genre" : "Back to library" : artistDetailId && !albumId ? artistOriginSearch ? "Back to search results" : "Back to library" : artistDetailId && albumId ? "Back to artist" : albumId && searchOrigin || page.genreId && genreOriginSearch && !albumId ? "Back to search results" : albumId && page.genreId ? "Back to genre" : "Back to library"}</Text></Pressable> : null}
+      {!albumId && !trackId && !artistDetailId && !searchMode && !favouritesMode && !page.genreId && <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" style={{ flexGrow: 0, marginVertical: 4 }}>
+        {(["albums", "artists", "genres", "tracks", "favourites"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: entity === (favouritesMode ? "favourites" : page.entity) }} onPress={() => {
+          if (entity === "favourites") {
+            setFavouritesOffset(0);
+            setFavouriteVersion(value => value + 1);
+            setFavouritesMode(true);
+          } else {
+            setFavouritesMode(false);
+            setPage({ entity, offset: 0 });
+          }
+        }} style={[card, { backgroundColor: entity === page.entity && !favouritesMode ? palette.raised : palette.canvas }]}><Text style={primaryText}>{shortcutTitle(entity)}</Text></Pressable>)}
+      </ScrollView>}
+      {!albumId && !searchMode && !favouritesMode && !page.artistId && !page.genreId && page.entity === "albums" && <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 4, marginBottom: 6 }}>
+        {(["grid", "list"] as const).map(layout => <Pressable key={layout} accessibilityRole="button" accessibilityLabel={layout === "grid" ? "Grid view" : "List view"} accessibilityState={{ selected: albumLayout === layout }}
+          onPress={() => {
+            if (albumLayout === layout) return;
+            setAlbumLayout(layout);
+            browseScrollOffset.current = 0;
+            pendingScroll.current = { offset: 0 };
+          }} style={[card, { backgroundColor: albumLayout === layout ? palette.raised : palette.canvas, borderColor: albumLayout === layout ? palette.accent : palette.border }]}><Text style={primaryText}>{layout === "grid" ? "Grid" : "List"}</Text></Pressable>)}
+      </View>}
     {searchMode && <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["all", "albums", "artists", "genres", "tracks"] as const).map(type => <Pressable key={type} accessibilityRole="button" accessibilityLabel={type === "all" ? "All" : type[0]!.toUpperCase() + type.slice(1)} accessibilityState={{ selected: searchType === type }} onPress={() => setSearchType(type)} style={card}><Text style={primaryText}>{type === "all" ? "All" : type[0]!.toUpperCase() + type.slice(1)}</Text></Pressable>)}</View>}
     {trackId && trackLoad?.status === "loaded" && favourites && <Pressable accessibilityRole="button"
       accessibilityState={{ selected: trackIsFavourite }}
@@ -434,7 +446,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
        {!loading && trackId && trackLoad?.status === "error" && <View><Text accessibilityRole="alert" style={primaryText}>Couldn’t load this track. Please try again.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry track" onPress={() => setTrackRetryVersion(value => value + 1)} style={card}><Text style={primaryText}>Retry</Text></Pressable></View>}
        {!loading && trackId && trackLoad?.status === "missing" && <Text style={secondaryText}>This track is no longer available in the local library</Text>}
        {!loading && !favouritesMode && !page.genreId && !artistDetailId && !(page.entity === "albums" && !page.artistId && !searchMode) && rows.length === 0 && <Text style={secondaryText}>{searchMode ? searchType === "all" ? "No results found" : `No ${searchType} found` : albumId ? "This album is no longer available in the local library" : "No items in this library"}</Text>}
-      <FlatList testID={!albumId && !searchMode && !favouritesMode && page.entity === "albums" && !page.artistId && !page.genreId ? "album-library-list" : undefined} style={{ flex: 1 }} key={albumId ? "detail" : "library"} ref={listRef} data={!albumId && (page.genreId || artistDetailId) && loading ? [] : rows} keyExtractor={row => row.key}
+       <FlatList testID={!albumId && !searchMode && !favouritesMode && page.entity === "albums" && !page.artistId && !page.genreId ? "album-library-list" : undefined} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE + 84 }} key={albumId ? "detail" : "library"} ref={listRef} data={!albumId && (page.genreId || artistDetailId) && loading ? [] : rows} keyExtractor={row => row.key}
       onScroll={event => {
         if (!albumId && !searchMode && !favouritesMode) browseScrollOffset.current = event.nativeEvent.contentOffset.y;
       }}
@@ -447,7 +459,8 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
         }
       }}
        ListHeaderComponent={albumId && detail ? <View>
-         {renderArtwork?.({ title: detail.title, artworkUri: detail.artworkUri })}
+          <View style={{ alignItems: "center", paddingVertical: 12 }}>
+          {renderArtwork?.({ title: detail.title, artworkUri: detail.artworkUri, size: Math.min(260, width - 64) })}
          {favourites && <Pressable accessibilityRole="button" accessibilityState={{ selected: isFavourite }}
            onPress={() => {
              try {
@@ -458,8 +471,9 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
                setFavouriteError(true);
              }
            }} style={card}><Text style={primaryText}>{isFavourite ? "Remove from favourites" : "Add to favourites"}</Text></Pressable>}
-         <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: 24, fontWeight: "700" }}>{detail.title}</Text>
-         {onPlayAlbum && <Pressable accessibilityRole="button" accessibilityLabel={`Play album ${detail.title}`} onPress={() => onPlayAlbum(albumId)} style={card}><Text style={primaryText}>Play album</Text></Pressable>}
+          <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: 24, fontWeight: "700", textAlign: "center", marginTop: 12 }}>{detail.title}</Text>
+          {onPlayAlbum && <Pressable accessibilityRole="button" accessibilityLabel={`Play album ${detail.title}`} onPress={() => onPlayAlbum(albumId)} style={card}><Text style={primaryText}>Play album</Text></Pressable>}
+          </View>
        </View> : albumFilterHeader}
        renderItem={({ item }) => item.heading
        ? <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontWeight: "700", fontSize: 18, paddingVertical: 8 }}>{item.label}</Text>

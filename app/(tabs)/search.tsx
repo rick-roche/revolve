@@ -15,6 +15,7 @@ import { libraryGenreHref } from "../../src/navigation/library-routes";
 import { acquireSearchLibrary, resolveSearchLibraryState } from "../../src/navigation/search-library-state";
 
 type Library = ReturnType<typeof openMobileLibrary>;
+type SearchCategory = "All" | "Albums" | "Artists" | "Tracks" | "Genres";
 
 export default function SearchScreen() {
   const router = useRouter();
@@ -28,6 +29,7 @@ export default function SearchScreen() {
   const error = currentLibraryState && "error" in currentLibraryState ? currentLibraryState.error : undefined;
   const [query, setQuery] = useState("");
   const [settledQuery, setSettledQuery] = useState("");
+  const [category, setCategory] = useState<SearchCategory>("All");
 
   useEffect(() => {
     const lease = acquireSearchLibrary(mode, () => openMobileLibrary(mode));
@@ -50,6 +52,7 @@ export default function SearchScreen() {
     { title: "Tracks", items: results.tracks.map(item => ({ key: item.id, label: `${item.title} · ${item.albumTitle}`, route: () => ({ pathname: "/library" as const, params: { mode, albumId: item.albumId } }) })) },
     { title: "Genres", items: results.genres.map(item => ({ key: item.id, label: item.name, route: () => libraryGenreHref(mode, item.id, String(++genreSelectionId.current)) })) },
   ];
+  const visibleGroups = category === "All" ? groups : groups.filter(group => group.title === category);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
@@ -62,15 +65,23 @@ export default function SearchScreen() {
           value={query}
           onChangeText={setQuery}
           placeholderTextColor={colors.textSecondary}
-          style={{ minHeight: 48, backgroundColor: colors.surface, color: colors.textPrimary, borderRadius: 10, paddingHorizontal: 14 }}
+          style={{ minHeight: 48, backgroundColor: colors.surface, color: colors.textPrimary, borderRadius: 16, paddingHorizontal: 14 }}
         />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" contentContainerStyle={{ gap: 8 }}>
+          {(["All", "Albums", "Artists", "Tracks", "Genres"] as const).map(option => (
+            <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected: category === option }} onPress={() => setCategory(option)}
+              style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 16, borderRadius: 20, backgroundColor: category === option ? colors.raised : colors.surface, borderWidth: 1, borderColor: category === option ? colors.accent : colors.border }}>
+              <Text style={{ color: colors.textPrimary }}>{option}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
         {!library && !error && <ActivityIndicator color={colors.accent} accessibilityLabel="Opening local library" />}
         {error && <Text accessibilityRole="alert" style={{ color: colors.textPrimary }}>{error}</Text>}
         {library && !library.getRevision() && <Text style={{ color: colors.textSecondary }}>Your local library is empty. Import music from the Library tab to search it.</Text>}
-        {settledQuery.length > 0 && groups.every(group => group.items.length === 0) && Boolean(library?.getRevision()) && (
-          <Text style={{ color: colors.textSecondary }}>No results found</Text>
+        {settledQuery.length > 0 && visibleGroups.every(group => group.items.length === 0) && Boolean(library?.getRevision()) && (
+          <Text style={{ color: colors.textSecondary }}>No matches for “{settledQuery}”</Text>
         )}
-        {groups.map(group => group.items.length > 0 && (
+        {visibleGroups.map(group => group.items.length > 0 && (
           <View key={group.title} style={{ gap: 6 }}>
             <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: "700", color: colors.textPrimary }}>{group.title}</Text>
             {group.items.map(item => (
@@ -79,7 +90,7 @@ export default function SearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
                 onPress={() => router.push(item.route())}
-                style={{ minHeight: 48, justifyContent: "center", backgroundColor: colors.surface, borderRadius: 10, padding: 12 }}
+                style={{ minHeight: 48, justifyContent: "center", backgroundColor: colors.surface, borderRadius: 16, padding: 12 }}
               >
                 <Text style={{ color: colors.textPrimary }}>{item.label}</Text>
               </Pressable>

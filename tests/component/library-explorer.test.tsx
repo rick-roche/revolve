@@ -571,7 +571,7 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByLabelText("Blue artwork")).toHaveStyle({ width: 56, height: 56 });
   });
 
-  it("adapts album grid columns and square artwork to compact and wide mounted widths", () => {
+  it("keeps a two-column album grid with square artwork at compact and wide widths", () => {
     let width = 390;
     ReactNative.Dimensions.set({ window: { width, height: 800, scale: 1, fontScale: 1 } });
     const albums = Array.from({ length: 6 }, (_, index) => ({ ...album, id: `album-${index}`, title: `Album ${index}` }));
@@ -590,10 +590,10 @@ describe("LibraryExplorer search type filter", () => {
     act(() => ReactNative.Dimensions.set({ window: { width, height: 800, scale: 1, fontScale: 1 } }));
     list = view.UNSAFE_getByType(FlatList);
     const wideRows = list.props.data.filter((row: { albums?: unknown[] }) => row.albums);
-    expect(wideRows.map((row: { albums: unknown[] }) => row.albums.length)).toEqual([3, 3]);
-    expect(new Set(wideRows.map((row: { key: string }) => row.key)).size).toBe(2);
+    expect(wideRows.map((row: { albums: unknown[] }) => row.albums.length)).toEqual([2, 2, 2]);
+    expect(new Set(wideRows.map((row: { key: string }) => row.key)).size).toBe(3);
     expect(wideRows[0].key).toBe("album-grid:album-0");
-    expect(screen.getByLabelText("Album 0 artwork").props.style).toEqual({ width: 224, height: 224 });
+    expect(screen.getByLabelText("Album 0 artwork").props.style).toEqual({ width: 348, height: 348 });
   });
 
   it("keeps the paged cached albums and restores the current layout's browse offset after detail", () => {

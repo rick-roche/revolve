@@ -8,7 +8,7 @@ const pageSize = 50;
 
 export function PlaylistBrowser({ library }: { library: Library }) {
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
-  const card = { padding: 14, marginVertical: 4, backgroundColor: palette.surface, borderRadius: 10, borderColor: palette.border, borderWidth: 1 };
+  const card = { padding: 14, marginVertical: 4, backgroundColor: palette.surface, borderRadius: 16, borderColor: palette.border, borderWidth: 1 };
   const [offset, setOffset] = useState(0);
   const [revision, setRevision] = useState(0);
   let items: ReturnType<Library["listPlaylists"]> = [];
