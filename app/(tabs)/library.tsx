@@ -10,6 +10,7 @@ import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
 import { AlbumArtwork, CachedAlbumArtwork } from "../../src/components/AlbumArtwork";
 import { LibraryExplorer } from "../../src/components/library-explorer";
+import { PlaylistBrowser } from "../../src/components/playlist-browser";
 import { librarySelectionKey } from "../../src/navigation/library-routes";
 import { rejectsLibraryDemoRoute, resolveLibraryScreenMode, resolveLibraryScreenSelection, type LibraryScreenSelection } from "../../src/navigation/library-screen-mode";
 import { theme } from "../../src/components/theme";
@@ -35,8 +36,8 @@ function LibraryButton({ title, onPress, disabled = false, palette }: {
   );
 }
 
-function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreId }: {
-  mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined;
+function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreId, onManageMixes }: {
+  mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined; onManageMixes: () => void;
 }) {
   const [library, setLibrary] = useState<MobileLibrary>();
   const [sonosHost, setSonosHost] = useState<string | null>(null);
@@ -46,6 +47,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const [message, setMessage] = useState<string>();
   const [downloadArtwork, setDownloadArtwork] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [playlistsMode, setPlaylistsMode] = useState(false);
   const playbackBusy = useRef(false);
   const alive = useRef(true);
   const demoSession = useRef<AlbumSession | null>(null);
@@ -182,6 +184,15 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
         {allowDemo && <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} />}
       </View>
       {library && revision && (
+        playlistsMode
+          ? <View style={{ padding: 16, gap: 12 }}>
+            <LibraryButton title="Back to Library" onPress={() => setPlaylistsMode(false)} />
+            <PlaylistBrowser library={library} />
+            <LibraryButton title="Manage playlists in Mixes" onPress={onManageMixes} />
+          </View>
+          :
+        <View style={{ flex: 1 }}>
+        <LibraryButton title={(() => { try { return `Playlists (${library.countPlaylists()})`; } catch { return "Playlists"; } })()} onPress={() => setPlaylistsMode(true)} />
         <LibraryExplorer key={revision} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
           onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
           favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
@@ -189,7 +200,8 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           demo
             ? <AlbumArtwork label={title} uri={null} />
             : <CachedAlbumArtwork label={title} path={artworkUri} resolve={resolveArtwork} />
-        )} />
+         )} />
+        </View>
       )}
     </>
   );
@@ -246,7 +258,7 @@ function LibraryScreenContent({ params }: { params: LibraryRouteParams }) {
           else router.replace("/");
         }} />
       </View>
-      <LibraryContent key={`${mode}:${routeKey}`} mode={mode} allowDemo={__DEV__}
+      <LibraryContent key={`${mode}:${routeKey}`} mode={mode} allowDemo={__DEV__} onManageMixes={() => router.push("/(tabs)/mixes?mode=cached")}
         albumId={currentSelection.showSelection && typeof params.albumId === "string" ? params.albumId : undefined}
         artistId={currentSelection.showSelection && typeof params.artistId === "string" ? params.artistId : undefined}
         genreId={currentSelection.showSelection && typeof params.genreId === "string" ? params.genreId : undefined}

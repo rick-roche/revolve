@@ -28,6 +28,22 @@ it("preserves static track order and intentional duplicates through edits and re
   } finally { db.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
+it("counts playlists and pages them in stable created-at/id order while keeping unpaged callers compatible", () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    migrate(db);
+    const store = createPlaylistStore(db, deps);
+    const ids = Array.from({ length: 53 }, (_, index) =>
+      store.saveStatic({ id: `playlist-${String(index).padStart(2, "0")}`, name: `Playlist ${index}`, trackIds: [] }).id,
+    );
+    expect(store.count()).toBe(53);
+    expect(store.list(0, 50).map(item => item.id)).toEqual(ids.slice(0, 50));
+    expect(store.list(50, 50).map(item => item.id)).toEqual(ids.slice(50));
+    expect(store.list()).toHaveLength(53);
+    expect(store.list(51, 50)).toEqual([expect.objectContaining({ id: ids[51] }), expect.objectContaining({ id: ids[52] })]);
+  } finally { db.close(); }
+});
+
 it("persists smart playlist queries, rejects invalid queries, and manages Home pinning", () => {
   const db = new NodeSqliteDatabase(":memory:");
   try {

@@ -22,7 +22,7 @@ export function createPlaylistStore(db: SqlDatabase, deps: { clock: { now(): Dat
     if (row.kind === "smart" && typeof row.query_json === "string") return { ...common, kind: "smart", query: MusicQuerySchema.parse(JSON.parse(row.query_json)) };
     throw new Error("Invalid playlist kind or query");
   };
-  const list = (): Playlist[] => db.prepare("SELECT id FROM playlists ORDER BY created_at ASC, id ASC").all().flatMap(row => {
+  const list = (offset = 0, limit = Number.MAX_SAFE_INTEGER): Playlist[] => db.prepare("SELECT id FROM playlists ORDER BY created_at ASC, id ASC LIMIT ? OFFSET ?").all(limit, offset).flatMap(row => {
     if (typeof row.id !== "string") throw new Error("Invalid playlist row");
     const playlist = get(row.id);
     return playlist ? [playlist] : [];
@@ -34,6 +34,11 @@ export function createPlaylistStore(db: SqlDatabase, deps: { clock: { now(): Dat
   };
   return {
     list, get,
+    count: () => {
+      const row = db.prepare("SELECT COUNT(*) AS count FROM playlists").get();
+      if (typeof row?.count !== "number") throw new Error("Invalid playlist count");
+      return row.count;
+    },
     saveStatic(input: { id?: string; name: string; trackIds: readonly string[] }): StaticPlaylist {
       const id = input.id ?? deps.idGenerator(), name = nameOf(input.name), now = deps.clock.now().toISOString();
       db.transaction(() => {

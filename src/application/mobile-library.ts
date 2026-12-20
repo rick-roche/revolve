@@ -67,6 +67,7 @@ export function openMobileLibrary(mode: LibraryMode) {
       getListeningWindowStats: library.getListeningWindowStats,
       importPortableHistory: library.importPortableHistory,
       listPlaylists: library.listPlaylists,
+      countPlaylists: library.countPlaylists,
       getPlaylist: library.getPlaylist,
       saveStaticPlaylist: library.saveStaticPlaylist,
       startListeningSession: library.startListeningSession,

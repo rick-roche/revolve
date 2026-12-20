@@ -144,6 +144,7 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
       return { albumKey, trackKey: source(trackId) };
     },
     listPlaylists: playlists.list,
+    countPlaylists: playlists.count,
     getPlaylist: playlists.get,
     saveStaticPlaylist: playlists.saveStatic,
     saveSmartPlaylist: playlists.saveSmart,
