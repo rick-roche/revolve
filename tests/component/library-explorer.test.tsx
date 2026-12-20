@@ -13,6 +13,11 @@ const queries = {
   listAlbums: jest.fn(() => ({ items: [] })),
   listArtists: jest.fn(() => ({ items: [] })),
   listGenres: jest.fn(() => ({ items: [] })),
+  countAlbums: jest.fn(() => 1),
+  countArtists: jest.fn(() => 1),
+  countGenres: jest.fn(() => 1),
+  countTracks: jest.fn(() => 1),
+  countFavourites: jest.fn(() => 3),
   listFavourites: jest.fn(() => ({ items: [
     { id: "album-1", kind: "album", label: "Blue · Artist", available: true },
     { id: "artist-1", kind: "artist", label: "Artist", available: true },
@@ -21,7 +26,10 @@ const queries = {
 } as unknown as ReturnType<typeof createLibraryQueries>;
 
 describe("LibraryExplorer search type filter", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (queries.countFavourites as jest.Mock).mockReturnValue(3);
+  });
 
   it("filters cached search groups, switches back to All, and routes a track to album detail", () => {
     render(<LibraryExplorer queries={queries} />);
@@ -91,6 +99,7 @@ describe("LibraryExplorer search type filter", () => {
 
   it("shows cached favourites and removes an active favourite from the visible list", () => {
     const active = new Set(["album-1", "artist-1", "track-1"]);
+    (queries.countFavourites as jest.Mock).mockImplementation(() => active.size);
     const favouriteActions = {
       isFavourite: (id: string) => active.has(id),
       setFavourite: (id: string, value: boolean) => value ? active.add(id) : active.delete(id),
@@ -103,12 +112,15 @@ describe("LibraryExplorer search type filter", () => {
       ], totalCount: active.size,
     }));
     render(<LibraryExplorer queries={queries} favourites={favouriteActions} />);
-    fireEvent.press(screen.getByRole("button", { name: "Favourites" }));
+    fireEvent.press(screen.getByRole("button", { name: "Favourites (3)" }));
     expect(screen.getByText("Favourites (3)")).toBeTruthy();
     expect(screen.getByLabelText("Blue · Artist")).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Remove Blue · Artist favourite" }));
     expect(screen.queryByLabelText("Blue · Artist")).toBeNull();
     expect(screen.getByText("Favourites (2)")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.getByRole("button", { name: "Favourites (2)" })).toBeTruthy();
+    expect(queries.countFavourites).toHaveBeenCalled();
   });
 
   it("only exposes cached navigation for available favourites", () => {
@@ -122,12 +134,12 @@ describe("LibraryExplorer search type filter", () => {
     const onPlayAlbum = jest.fn();
     const onPlayTrack = jest.fn();
     render(<LibraryExplorer queries={queries} onPlayAlbum={onPlayAlbum} onPlayTrack={onPlayTrack} />);
-    fireEvent.press(screen.getByRole("button", { name: "Favourites" }));
+    fireEvent.press(screen.getByRole("button", { name: "Favourites (3)" }));
     expect(screen.getByText("This item is no longer available in the local library.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Missing album" })).toBeNull();
     fireEvent.press(screen.getByLabelText("Artist"));
     expect(screen.getByText("Albums by artist")).toBeTruthy();
-    fireEvent.press(screen.getByRole("button", { name: "Favourites" }));
+    fireEvent.press(screen.getByRole("button", { name: "Favourites (3)" }));
     fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
     expect(screen.getByText("Tracks (1)")).toBeTruthy();
     expect(onPlayAlbum).not.toHaveBeenCalled();
@@ -152,7 +164,7 @@ describe("LibraryExplorer search type filter", () => {
       setFavourite: (id, value) => value ? active.add(id) : active.delete(id),
     }} />);
     fireEvent.press(screen.getByRole("button", { name: "Next page" }));
-    fireEvent.press(screen.getByRole("button", { name: "Favourites" }));
+    fireEvent.press(screen.getByRole("button", { name: "Favourites (3)" }));
     expect(screen.getByLabelText("Album 0")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Next page" })).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Next page" }));
@@ -171,7 +183,7 @@ describe("LibraryExplorer search type filter", () => {
   it("shows an explicit empty favourites state", () => {
     (queries.listFavourites as jest.Mock).mockReturnValue({ items: [], totalCount: 0 });
     render(<LibraryExplorer queries={queries} />);
-    fireEvent.press(screen.getByRole("button", { name: "Favourites" }));
+    fireEvent.press(screen.getByRole("button", { name: "Favourites (3)" }));
     expect(screen.getByText("No favourites yet")).toBeTruthy();
   });
 
@@ -180,7 +192,7 @@ describe("LibraryExplorer search type filter", () => {
       .mockImplementationOnce(() => { throw new Error("database unavailable"); })
       .mockReturnValueOnce({ items: [{ id: "album-1", kind: "album", label: "Blue · Artist", available: true }], totalCount: 1 });
     render(<LibraryExplorer queries={queries} />);
-    fireEvent.press(screen.getByRole("button", { name: "Favourites" }));
+    fireEvent.press(screen.getByRole("button", { name: "Favourites (3)" }));
     expect(screen.getByText("Couldn’t load favourites. Please try again.")).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Retry favourites" }));
     expect(screen.getByLabelText("Blue · Artist")).toBeTruthy();

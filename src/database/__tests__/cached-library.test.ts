@@ -266,6 +266,10 @@ it("lists cached album, artist, and track favourites with stable pages and unava
   try {
     const library = createCachedLibrary(db, "demo", deps);
     await library.refresh(createDemoCatalogueSource());
+    expect(library.queries.countAlbums()).toBe(library.queries.listAlbums(0, 500).items.length);
+    expect(library.queries.countArtists()).toBe(library.queries.listArtists(0, 500).items.length);
+    expect(library.queries.countGenres()).toBe(library.queries.listGenres(0, 500).items.length);
+    expect(library.queries.countTracks()).toBe(library.queries.listTracks(0, 500).items.length);
     const album = library.queries.listAlbums(0, 1).items[0]!;
     const artist = library.queries.listArtists(0, 1).items[0]!;
     const track = library.queries.listTracks(0, 1).items[0]!;
@@ -273,6 +277,7 @@ it("lists cached album, artist, and track favourites with stable pages and unava
     library.setFavourite(artist.id, true);
     library.setFavourite(track.id, true);
     const all = library.queries.listFavourites();
+    expect(library.queries.countFavourites()).toBe(all.totalCount);
     expect(all.totalCount).toBe(3);
     expect(all.items).toMatchObject([
       { id: album.id, kind: "album", label: expect.stringContaining(album.title), available: true },
@@ -285,6 +290,7 @@ it("lists cached album, artist, and track favourites with stable pages and unava
     expect(() => library.queries.listFavourites(-1)).toThrow(RangeError);
     library.setFavourite(album.id, false);
     expect(library.queries.listFavourites().totalCount).toBe(2);
+    expect(library.queries.countFavourites()).toBe(2);
     library.setFavourite(album.id, true);
 
     await library.refresh({ fetchPage: async () => ({
@@ -293,6 +299,11 @@ it("lists cached album, artist, and track favourites with stable pages and unava
       snapshot: { artists: [], genres: [], albums: [], tracks: [] },
     }) });
     const unavailable = library.queries.listFavourites();
+    expect(library.queries.countAlbums()).toBe(0);
+    expect(library.queries.countArtists()).toBe(0);
+    expect(library.queries.countGenres()).toBe(0);
+    expect(library.queries.countTracks()).toBe(0);
+    expect(library.queries.countFavourites()).toBe(unavailable.totalCount);
     expect(unavailable.totalCount).toBe(3);
     expect(unavailable.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: album.id, kind: "album", available: false, label: album.title }),

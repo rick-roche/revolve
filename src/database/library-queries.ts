@@ -133,5 +133,14 @@ export function createLibraryQueries(db: SqlDatabase) {
     }));
     return { items, offset, limit, totalCount };
   }
-  return { listAlbums, listArtists, listGenres, listTracks, getAlbum, getArtist, getGenre, search, listFavourites };
+  function countAlbums(): number { return z.number().int().nonnegative().parse(db.prepare("SELECT count(*) AS count FROM albums").get()?.count); }
+  function countArtists(): number { return z.number().int().nonnegative().parse(db.prepare("SELECT count(*) AS count FROM artists").get()?.count); }
+  function countGenres(): number { return z.number().int().nonnegative().parse(db.prepare("SELECT count(*) AS count FROM genres").get()?.count); }
+  function countTracks(): number { return z.number().int().nonnegative().parse(db.prepare("SELECT count(*) AS count FROM tracks").get()?.count); }
+  function countFavourites(): number {
+    return z.number().int().nonnegative().parse(db.prepare(
+      "SELECT count(*) AS count FROM favourites f JOIN identities i ON i.identity_id=f.identity_id WHERE i.entity_type IN ('album','artist','track')",
+    ).get()?.count);
+  }
+  return { listAlbums, listArtists, listGenres, listTracks, getAlbum, getArtist, getGenre, search, listFavourites, countAlbums, countArtists, countGenres, countTracks, countFavourites };
 }

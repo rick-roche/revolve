@@ -23,13 +23,29 @@ jest.mock("../../src/application/album-session", () => ({
 }));
 jest.mock("../../src/application/library-playback", () => ({ prepareLibraryPlayback: jest.fn() }));
 jest.mock("../../src/components/AlbumArtwork", () => ({ AlbumArtwork: () => null, CachedAlbumArtwork: () => null }));
-jest.mock("../../src/components/library-explorer", () => ({ LibraryExplorer: () => null }));
 
 const params = jest.mocked(useLocalSearchParams);
 const openLibrary = jest.mocked(openMobileLibrary);
 
 function setDevMode(value: boolean) {
   Object.defineProperty(globalThis, "__DEV__", { configurable: true, value });
+}
+
+function makeQueries() {
+  return {
+    listAlbums: jest.fn(() => ({ items: [], offset: 0, limit: 50 })),
+    listArtists: jest.fn(() => ({ items: [], offset: 0, limit: 50 })),
+    listGenres: jest.fn(() => ({ items: [], offset: 0, limit: 50 })),
+    listTracks: jest.fn(() => ({ items: [], offset: 0, limit: 50 })),
+    getAlbum: jest.fn(() => undefined),
+    search: jest.fn(() => ({ albums: [], artists: [], genres: [], tracks: [] })),
+    listFavourites: jest.fn(() => ({ items: [], offset: 0, limit: 50, totalCount: 2 })),
+    countAlbums: jest.fn(() => 3),
+    countArtists: jest.fn(() => 0),
+    countGenres: jest.fn(() => 4),
+    countTracks: jest.fn(() => 12),
+    countFavourites: jest.fn(() => 2),
+  };
 }
 
 describe("library route demo-mode boundary", () => {
@@ -44,6 +60,7 @@ describe("library route demo-mode boundary", () => {
       getRevision: jest.fn(() => "cached-revision"),
       getActiveSonosHost: jest.fn(() => null),
       countPlaylists: jest.fn(() => 2),
+      queries: makeQueries(),
       listPlaylists: jest.fn((offset = 0, limit = Number.MAX_SAFE_INTEGER) => [
         { id: "static-1", kind: "static", name: "Road Trip", trackIds: ["track-1"], createdAt: "a", updatedAt: "a", pinned: false },
         { id: "smart-1", kind: "smart", name: "Recent Jazz", query: { version: 1, entity: "album" }, createdAt: "b", updatedAt: "b", pinned: false },
@@ -90,6 +107,31 @@ describe("library route demo-mode boundary", () => {
     expect(screen.queryByText("Open demo library")).toBeNull();
   });
 
+  it("shows populated and zero local counts, omits an unavailable count, and leaves playlists unchanged", () => {
+    params.mockReturnValue({ mode: "cached" });
+
+    const route = render(<LibraryScreen />);
+
+    expect(screen.getByRole("button", { name: "Albums (3)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Artists (0)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Genres (4)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Tracks (12)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Favourites (2)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Playlists (2)" })).toBeTruthy();
+
+    const queries = openLibrary.mock.results[0]?.value.queries as ReturnType<typeof makeQueries>;
+    queries.countGenres.mockImplementation(() => { throw new Error("offline database"); });
+    route.rerender(<LibraryScreen />);
+
+    expect(screen.getByRole("button", { name: "Albums (3)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Artists (0)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Genres" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Genres (4)" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Tracks (12)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Favourites (2)" })).toBeTruthy();
+    expect(queries.countGenres).toHaveBeenCalledTimes(2);
+  });
+
   it("recovers to cached library after the route receives cached params", () => {
     params.mockReturnValue({ mode: "demo", albumId: "unsafe-stale-selection" });
     const route = render(<LibraryScreen />);
@@ -121,6 +163,7 @@ describe("library route demo-mode boundary", () => {
       close: jest.fn(),
       getRevision: jest.fn(() => "cached-revision"),
       getActiveSonosHost: jest.fn(() => null),
+      queries: makeQueries(),
       countPlaylists: jest.fn(() => 0),
       listPlaylists: jest.fn(() => []),
     };
@@ -152,6 +195,7 @@ describe("library route demo-mode boundary", () => {
       close: jest.fn(),
       getRevision: jest.fn(() => "cached-revision"),
       getActiveSonosHost: jest.fn(() => null),
+      queries: makeQueries(),
       countPlaylists: jest.fn().mockReturnValueOnce(2).mockImplementationOnce(() => { throw new Error("offline database"); }).mockReturnValue(3),
       listPlaylists: jest.fn(() => [
         { id: "static-1", kind: "static", name: "Recovered", trackIds: [], createdAt: "a", updatedAt: "a", pinned: false },
@@ -177,7 +221,7 @@ describe("library route demo-mode boundary", () => {
       createdAt: `${index}`, updatedAt: `${index}`, pinned: false,
     }));
     const library = {
-      close: jest.fn(), getRevision: jest.fn(() => "cached-revision"), getActiveSonosHost: jest.fn(() => null),
+      close: jest.fn(), getRevision: jest.fn(() => "cached-revision"), getActiveSonosHost: jest.fn(() => null), queries: makeQueries(),
       countPlaylists: jest.fn(() => items.length),
       listPlaylists: jest.fn((offset = 0, limit = Number.MAX_SAFE_INTEGER) => items.slice(offset, offset + limit)),
     };

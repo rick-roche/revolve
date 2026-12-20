@@ -147,10 +147,23 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   const favouriteCanNext = favouriteLoad && "result" in favouriteLoad
     ? favouritesOffset + favouriteLoad.result.items.length < favouriteLoad.result.totalCount
     : false;
+  const shortcutCount = (entity: "albums" | "artists" | "genres" | "tracks" | "favourites"): number | undefined => {
+    try {
+      if (entity === "favourites") return queries.countFavourites();
+      return queries[entity === "albums" ? "countAlbums" : entity === "artists" ? "countArtists" : entity === "genres" ? "countGenres" : "countTracks"]();
+    } catch {
+      return undefined;
+    }
+  };
+  const shortcutTitle = (entity: "albums" | "artists" | "genres" | "tracks" | "favourites") => {
+    const title = entity[0]!.toUpperCase() + entity.slice(1);
+    const count = shortcutCount(entity);
+    return count === undefined ? title : `${title} (${count})`;
+  };
   return <View style={{ flex: 1, padding: 16, backgroundColor: "#f8f8fb" }}>
     <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700" }}>Library</Text>
     <TextInput accessibilityLabel="Search library" placeholder="Search albums, artists, genres, tracks" value={search} onChangeText={value => { setSearch(value); setSearchMode(true); }} style={{ backgroundColor: "white", padding: 12, marginVertical: 10 }} />
-    {albumId || searchMode || favouritesMode ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text>{albumId && searchOrigin ? "Back to search results" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text>{entity[0]!.toUpperCase() + entity.slice(1)}</Text></Pressable>)}<Pressable accessibilityRole="button" onPress={() => { setFavouritesOffset(0); setFavouriteVersion(value => value + 1); setFavouritesMode(true); }} style={card}><Text>Favourites</Text></Pressable></View>}
+    {albumId || searchMode || favouritesMode ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text>{albumId && searchOrigin ? "Back to search results" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text>{shortcutTitle(entity)}</Text></Pressable>)}<Pressable accessibilityRole="button" onPress={() => { setFavouritesOffset(0); setFavouriteVersion(value => value + 1); setFavouritesMode(true); }} style={card}><Text>{shortcutTitle("favourites")}</Text></Pressable></View>}
     {searchMode && <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["all", "albums", "artists", "genres", "tracks"] as const).map(type => <Pressable key={type} accessibilityRole="button" accessibilityLabel={type === "all" ? "All" : type[0]!.toUpperCase() + type.slice(1)} accessibilityState={{ selected: searchType === type }} onPress={() => setSearchType(type)} style={card}><Text>{type === "all" ? "All" : type[0]!.toUpperCase() + type.slice(1)}</Text></Pressable>)}</View>}
     {albumId && detail && <View>{renderArtwork?.({ title: detail.title, artworkUri: detail.artworkUri })}</View>}
     {albumId && detail && favourites && <Pressable accessibilityRole="button"
