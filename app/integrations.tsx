@@ -7,19 +7,28 @@ import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
 
 type Mode = "cached" | "demo";
 type Library = ReturnType<typeof openMobileLibrary>;
+type LibrarySession = { library: Library; active: boolean; pending: number; closeRequested: boolean };
 const button = { minHeight: 44, justifyContent: "center" as const, padding: 10, backgroundColor: "#eef0f5", borderRadius: 8 };
+
+function closeSession(session: LibrarySession) {
+  session.closeRequested = true;
+  if (session.pending === 0) session.library.close();
+}
 
 export default function Integrations({ mode: suppliedMode }: { mode?: Mode }) {
   const params = useLocalSearchParams<{ mode?: string }>();
   if (isDemoModeBlocked(params.mode, suppliedMode)) return <Redirect href="/" />;
   const mode = suppliedMode ?? (isDemoModeInput(params.mode) ? "demo" : "cached");
-  return <IntegrationsContent mode={mode} />;
+  return <IntegrationsContent key={mode} mode={mode} />;
 }
 
 function IntegrationsContent({ mode }: { mode: Mode }) {
   const router = useRouter();
-  const [library, setLibrary] = useState<Library>();
+  const [session, setSession] = useState<LibrarySession>();
   const [albums, setAlbums] = useState<ReturnType<Library["queries"]["listAlbums"]>["items"]>([]);
+  const [loading, setLoading] = useState(true);
+  const [coverageError, setCoverageError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState("");
   const [date, setDate] = useState("");
   const [text, setText] = useState("");
@@ -28,25 +37,62 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
   const [coverage, setCoverage] = useState<ReturnType<Library["getReleaseDateCoverage"]>>();
   const [lastFm, setLastFm] = useState(false), [observation, setObservation] = useState(false), [musicBrainz, setMusicBrainz] = useState(false);
   useEffect(() => {
-    const lib = openMobileLibrary(mode === "demo" ? "demo" : "sonos");
-    setLibrary(lib);
-    try { setAlbums(lib.queries.listAlbums(0, 500).items); setCoverage(lib.getReleaseDateCoverage()); } catch (e) { setError(e instanceof Error ? e.message : "Could not load local library."); }
-    return () => lib.close();
-  }, [mode]);
+    let lib: Library | undefined;
+    let current: LibrarySession | undefined;
+    setLoading(true);
+    setCoverageError(false);
+    setSession(undefined);
+    setAlbums([]);
+    setCoverage(undefined);
+    setResult("");
+    setError("");
+    try {
+      lib = openMobileLibrary(mode === "demo" ? "demo" : "sonos");
+      const loadedAlbums = lib.queries.listAlbums(0, 500).items;
+      const loadedCoverage = lib.getReleaseDateCoverage();
+      current = { library: lib, active: true, pending: 0, closeRequested: false };
+      setSession(current);
+      setAlbums(loadedAlbums);
+      setCoverage(loadedCoverage);
+      setLoading(false);
+    } catch {
+      lib?.close();
+      lib = undefined;
+      setCoverageError(true);
+      setLoading(false);
+    }
+    return () => {
+      if (current) { current.active = false; closeSession(current); }
+      else lib?.close();
+    };
+  }, [mode, retry]);
   const action = (label: string, fn: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={fn} style={button}><Text>{label}</Text></Pressable>;
   const toggle = (label: string, value: boolean, update: (v: boolean) => void) => <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} onPress={() => update(!value)} style={button}><Text>{label}: {value ? "On" : "Off"}</Text></Pressable>;
   const importFile = async (format: "json" | "csv") => {
+    const owner = session;
+    if (!owner?.active) {
+      setError("Local library is not ready.");
+      return;
+    }
+    owner.pending += 1;
     try {
-      if (!library) throw new Error("Local library is not ready.");
-      const counts = await library.importPortableHistory(format, text);
-      setResult(`Imported ${counts.imported}; matched ${counts.matched}; unmatched ${counts.unmatched}.`); setError("");
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not import history."); }
+      const counts = await owner.library.importPortableHistory(format, text);
+      if (owner.active) {
+        setResult(`Imported ${counts.imported}; matched ${counts.matched}; unmatched ${counts.unmatched}.`);
+        setError("");
+      }
+    } catch (e) {
+      if (owner.active) setError(e instanceof Error ? e.message : "Could not import history.");
+    } finally {
+      owner.pending -= 1;
+      if (owner.closeRequested && owner.pending === 0) owner.library.close();
+    }
   };
   const saveDate = () => {
     try {
-      if (!library || !selected) throw new Error("Choose an album first.");
-      library.setManualReleaseDateOverride(selected, date);
-      setCoverage(library.getReleaseDateCoverage()); setError("");
+      if (!session?.active || !selected) throw new Error("Choose an album first.");
+      session.library.setManualReleaseDateOverride(selected, date);
+      setCoverage(session.library.getReleaseDateCoverage()); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save release date."); }
   };
   return <SafeAreaView style={{ flex: 1, backgroundColor: "#f8f8fb" }}><ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
@@ -61,7 +107,8 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     <Text>Foreground only; explicit room attribution required; no background service.</Text>
     {toggle("MusicBrainz release dates", musicBrainz, setMusicBrainz)}
     <Text accessibilityRole="header">Release date coverage</Text>
-    <Text>{coverage ? `${coverage.knownOriginalDate} / ${coverage.totalAlbums} known original dates · ${coverage.unknownOriginalDate} unknown · ${coverage.overriddenCount} overridden · ${coverage.cachedNegativeOrAmbiguous} cached negative or ambiguous` : "Loading coverage…"}</Text>
+    <Text>{loading ? "Loading coverage…" : coverageError ? "Release date coverage unavailable. Try again when the local library is available." : coverage ? `${coverage.knownOriginalDate} / ${coverage.totalAlbums} known original dates · ${coverage.unknownOriginalDate} unknown · ${coverage.overriddenCount} overridden · ${coverage.cachedNegativeOrAmbiguous} cached negative or ambiguous` : "No local album coverage available."}</Text>
+    {coverageError && action("Retry coverage", () => setRetry(value => value + 1))}
     <Text>Enablement is opt-in; manual overrides are local. No provider request is made by this screen.</Text>
     <Text accessibilityRole="header">Manual release-date override</Text>
     <ScrollView horizontal><View style={{ flexDirection: "row", gap: 8 }}>{albums.map(album => action(album.title, () => setSelected(album.id)))}</View></ScrollView>
