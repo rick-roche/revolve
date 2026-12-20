@@ -37,6 +37,13 @@ describe("LibraryExplorer search type filter", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it("offers album sort orders and resets paging when the order changes", () => {
+    render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByLabelText("Sort by artist"));
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(0, 50, { entity: "albums", offset: 0, sort: "artist" });
+    expect(screen.getByLabelText("Sort by artist").props.accessibilityState).toEqual({ selected: true });
+  });
+
   it("opens track detail from search and navigates to its parent album without playing", () => {
     const onPlayTrack = jest.fn();
     render(<LibraryExplorer queries={queries} onPlayTrack={onPlayTrack} />);
@@ -419,7 +426,7 @@ describe("LibraryExplorer search type filter", () => {
     list.props.onContentSizeChange?.(320, 900);
     expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 720, animated: false });
     expect(screen.getByLabelText("Album 50 · Artist")).toBeTruthy();
-    expect(queries.listAlbums).toHaveBeenLastCalledWith(50, 50, { entity: "albums", offset: 50 });
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(50, 50, { entity: "albums", offset: 50, sort: "title" });
     act(() => jest.runOnlyPendingTimers());
     jest.useRealTimers();
   });

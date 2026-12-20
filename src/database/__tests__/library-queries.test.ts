@@ -5,6 +5,29 @@ import { publishCatalogue } from "../catalogue-publisher";
 import { createLibraryQueries } from "../library-queries";
 
 describe("published catalogue queries", () => {
+  it("orders albums globally by artist or newest year with unknown years last across pages", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, { providerId: "fixture", revision: "sorting", snapshot: {
+      artists: [{ sourceKey: "z", name: "Zulu" }, { sourceKey: "a", name: "Alpha" }],
+      genres: [],
+      albums: [
+        { sourceKey: "one", title: "Same", albumArtistKey: "z", releaseYear: 2000 },
+        { sourceKey: "two", title: "Same", albumArtistKey: "a" },
+        { sourceKey: "three", title: "Older", albumArtistKey: "a", releaseYear: 1990 },
+        { sourceKey: "four", title: "Newer", albumArtistKey: "z", releaseYear: 2020 },
+      ], tracks: [],
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `sort-${++n}`; })() });
+    const q = createLibraryQueries(db);
+    expect(q.listAlbums(0, 1, { sort: "artist" }).items[0]).toMatchObject({ title: "Older", artistName: "Alpha" });
+    expect(q.listAlbums(1, 3, { sort: "artist" }).items.map(item => [item.title, item.artistName])).toEqual([
+      ["Same", "Alpha"], ["Newer", "Zulu"], ["Same", "Zulu"],
+    ]);
+    expect([...q.listAlbums(0, 2, { sort: "year" }).items, ...q.listAlbums(2, 2, { sort: "year" }).items].map(item => [item.title, item.releaseYear])).toEqual([
+      ["Newer", 2020], ["Same", 2000], ["Older", 1990], ["Same", null],
+    ]);
+    db.close();
+  });
   it("separates album-artist albums from explicitly credited tracks by stable artist ID", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);

@@ -56,6 +56,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   const [favouritesMode, setFavouritesMode] = useState(false);
   const [favouritesOffset, setFavouritesOffset] = useState(0);
   const [albumLayout, setAlbumLayout] = useState<"grid" | "list">("grid");
+  const [albumSort, setAlbumSort] = useState<"title" | "artist" | "year">("title");
   const listRef = useRef<FlatList<Row> | null>(null);
   const browseScrollOffset = useRef(0);
   const returnToBrowse = useRef(false);
@@ -137,7 +138,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   })();
   const list = useMemo(() => {
     if (page.entity === "albums") return {
-      albums: page.genreId ? [] : queries.listAlbums(page.offset, size, page).items,
+      albums: page.genreId ? [] : queries.listAlbums(page.offset, size, { ...page, ...(page.artistId ? {} : { sort: albumSort }) }).items,
       artists: [],
       genres: [],
       tracks: page.artistId ? queries.listTracks(page.offset, size, page).items : [],
@@ -145,7 +146,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     if (page.entity === "artists") return { albums: [], artists: queries.listArtists(page.offset, size).items, genres: [], tracks: [] };
     if (page.entity === "genres") return { albums: [], artists: [], genres: queries.listGenres(page.offset, size).items, tracks: [] };
     return { albums: [], artists: [], genres: [], tracks: queries.listTracks(page.offset, size, page).items };
-  }, [queries, page]);
+  }, [queries, page, albumSort]);
   const rows: Row[] = [];
   const group = (title: string, key: string) => rows.push({ key, label: title, heading: true });
   const albumRow = (album: AlbumDto) => rows.push({ key: `album:${album.id}`, label: `${album.title} · ${album.artistName ?? "Unknown artist"}`, action: () => { setSearchOrigin(searchMode); setSearchMode(false); openAlbum(album.id, !searchMode && !favouritesMode); }, album });
@@ -324,7 +325,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700" }}>Library</Text>
     <TextInput accessibilityLabel="Search library" placeholder="Search albums, artists, genres, tracks" value={search} onChangeText={value => { setSearch(value); setSearchMode(true); }} style={{ backgroundColor: "white", padding: 12, marginVertical: 10 }} />
       {albumId || trackId || artistDetailId || searchMode || favouritesMode || page.genreId ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text>{albumId && trackAlbumReturn ? "Back to track" : trackId ? trackOriginSearch ? "Back to search results" : artistDetailId ? "Back to artist" : page.genreId ? "Back to genre" : "Back to library" : artistDetailId && !albumId ? artistOriginSearch ? "Back to search results" : "Back to library" : artistDetailId && albumId ? "Back to artist" : albumId && searchOrigin || page.genreId && genreOriginSearch && !albumId ? "Back to search results" : albumId && page.genreId ? "Back to genre" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text>{shortcutTitle(entity)}</Text></Pressable>)}<Pressable accessibilityRole="button" onPress={() => { setFavouritesOffset(0); setFavouriteVersion(value => value + 1); setFavouritesMode(true); }} style={card}><Text>{shortcutTitle("favourites")}</Text></Pressable></View>}
-     {!albumId && !searchMode && !favouritesMode && page.entity === "albums" && !page.artistId && !page.genreId && <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>
+      {!albumId && !searchMode && !favouritesMode && page.entity === "albums" && !page.artistId && !page.genreId && <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>
        {(["grid", "list"] as const).map(layout => <Pressable key={layout} accessibilityRole="button" accessibilityLabel={layout === "grid" ? "Grid view" : "List view"} accessibilityState={{ selected: albumLayout === layout }}
          onPress={() => {
            if (albumLayout === layout) return;
@@ -400,6 +401,16 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
         {artistLoad.albums.length === size && <Pressable accessibilityRole="button" accessibilityLabel="Next album page" onPress={() => setPage(value => ({ ...value, offset: value.offset + size }))} style={card}><Text>Next albums</Text></Pressable>}
         {artistTracksOffset > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Previous track page" onPress={() => setArtistTracksOffset(value => Math.max(0, value - size))} style={card}><Text>Previous tracks</Text></Pressable>}
         {artistLoad.tracks.length === size && <Pressable accessibilityRole="button" accessibilityLabel="Next track page" onPress={() => setArtistTracksOffset(value => value + size)} style={card}><Text>Next tracks</Text></Pressable>}
+      </View>}
+      {!albumId && !searchMode && !favouritesMode && page.entity === "albums" && !page.artistId && !page.genreId && <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>
+        {(["title", "artist", "year"] as const).map(sort => <Pressable key={sort} accessibilityRole="button" accessibilityLabel={`Sort by ${sort}`} accessibilityState={{ selected: albumSort === sort }}
+          onPress={() => {
+            if (albumSort === sort) return;
+            setAlbumSort(sort);
+            setPage(current => ({ ...current, offset: 0 }));
+            browseScrollOffset.current = 0;
+            pendingScroll.current = { offset: 0 };
+          }} style={card}><Text>{sort[0]!.toUpperCase() + sort.slice(1)}</Text></Pressable>)}
       </View>}
        {!searchMode && !albumId && !artistDetailId && !favouritesMode && (!page.genreId || !loading) && <View style={{ flexDirection: "row" }}>
        {page.offset > 0 && <Pressable accessibilityRole="button" accessibilityLabel={page.genreId ? "Previous album page" : "Previous page"} onPress={() => setPage(value => ({ ...value, offset: Math.max(0, value.offset - size) }))} style={card}><Text>{page.genreId ? "Previous albums" : "Previous page"}</Text></Pressable>}

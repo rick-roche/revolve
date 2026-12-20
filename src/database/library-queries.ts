@@ -29,13 +29,18 @@ const pageArgs = (offset: number, limit: number): SqlValue[] => {
 
 /** Read-only typed queries over the currently published local catalogue. */
 export function createLibraryQueries(db: SqlDatabase) {
-  function listAlbums(offset = 0, limit = 50, filters: { artistId?: string; genreId?: string } = {}): Page<AlbumDto> {
+  function listAlbums(offset = 0, limit = 50, filters: { artistId?: string; genreId?: string; sort?: "title" | "artist" | "year" } = {}): Page<AlbumDto> {
     const args: SqlValue[] = [];
     const where: string[] = [];
     if (filters.artistId) { where.push("a.album_artist_id = ?"); args.push(filters.artistId); }
     if (filters.genreId) { where.push("EXISTS (SELECT 1 FROM album_genres ag WHERE ag.album_id = a.identity_id AND ag.genre_id = ?)"); args.push(filters.genreId); }
     const paging = pageArgs(offset, limit);
-    return { items: z.array(albumSchema).parse(db.prepare(`SELECT a.identity_id AS id, a.title, a.artwork_uri AS artworkUri, a.release_year AS releaseYear, a.track_count AS trackCount, a.album_artist_id AS artistId, ar.name AS artistName FROM albums a LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY a.sort_title COLLATE NOCASE, a.identity_id LIMIT ? OFFSET ?`).all(...args, ...paging)), offset, limit };
+    const order = filters.sort === "artist"
+      ? "COALESCE(ar.name, '') COLLATE NOCASE, a.sort_title COLLATE NOCASE, a.identity_id"
+      : filters.sort === "year"
+        ? "CASE WHEN a.release_year IS NULL THEN 1 ELSE 0 END, a.release_year DESC, a.sort_title COLLATE NOCASE, a.identity_id"
+        : "a.sort_title COLLATE NOCASE, a.identity_id";
+    return { items: z.array(albumSchema).parse(db.prepare(`SELECT a.identity_id AS id, a.title, a.artwork_uri AS artworkUri, a.release_year AS releaseYear, a.track_count AS trackCount, a.album_artist_id AS artistId, ar.name AS artistName FROM albums a LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...args, ...paging)), offset, limit };
   }
   function listArtists(offset = 0, limit = 50): Page<ArtistDto> {
     return { items: z.array(artistSchema).parse(db.prepare("SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists ORDER BY sort_name COLLATE NOCASE, identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
