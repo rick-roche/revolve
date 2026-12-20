@@ -16,6 +16,7 @@ type Props = {
 };
 type PageState = { entity: "albums" | "artists" | "genres" | "tracks"; offset: number; artistId?: string; genreId?: string };
 type SearchType = "all" | "albums" | "artists" | "genres" | "tracks";
+type GenreLoad = { status: "loaded"; name: string; albums: AlbumDto[]; tracks: TrackDto[] } | { status: "missing" } | { status: "error" };
 type Row = { key: string; label: string; action?: () => void; heading?: boolean; album?: AlbumDto; albums?: AlbumDto[]; favouriteId?: string; unavailable?: boolean };
 const size = 50;
 const card = { padding: 14, marginVertical: 4, backgroundColor: "white", borderRadius: 10 } as const;
@@ -35,6 +36,9 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   const [searchMode, setSearchMode] = useState(false);
   const [searchType, setSearchType] = useState<SearchType>("all");
   const [searchOrigin, setSearchOrigin] = useState(false);
+  const [genreOriginSearch, setGenreOriginSearch] = useState(false);
+  const [genreTracksOffset, setGenreTracksOffset] = useState(0);
+  const [, setGenreRetryVersion] = useState(0);
   const [, setFavouriteVersion] = useState(0);
   const [favouriteError, setFavouriteError] = useState(false);
   const [favouritesMode, setFavouritesMode] = useState(false);
@@ -61,6 +65,21 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   const isFavourite = albumId && favourites ? favourites.isFavourite(albumId) : false;
   const detailTracks = useMemo(() => albumId ? queries.listTracks(detailOffset, size, { albumId }).items : [], [queries, albumId, detailOffset]);
   const searchResults = useMemo(() => searchMode && search.trim() ? queries.search(search.trim(), 100) : { albums: [], artists: [], genres: [], tracks: [] }, [queries, search, searchMode]);
+  const genreLoad: GenreLoad | undefined = (() => {
+    if (!page.genreId) return undefined;
+    try {
+      const genre = queries.getGenre(page.genreId);
+      if (!genre) return { status: "missing" };
+      return {
+        status: "loaded",
+        name: genre.name,
+        albums: queries.listAlbums(page.offset, size, { genreId: page.genreId }).items,
+        tracks: queries.listTracks(genreTracksOffset, size, { genreId: page.genreId }).items,
+      };
+    } catch {
+      return { status: "error" };
+    }
+  })();
   const favouriteLoad = (() => {
     if (!favouritesMode) return undefined;
     try {
@@ -71,10 +90,10 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   })();
   const list = useMemo(() => {
     if (page.entity === "albums") return {
-      albums: queries.listAlbums(page.offset, size, page).items,
+      albums: page.genreId ? [] : queries.listAlbums(page.offset, size, page).items,
       artists: [],
       genres: [],
-      tracks: page.artistId || page.genreId ? queries.listTracks(page.offset, size, page).items : [],
+      tracks: page.artistId ? queries.listTracks(page.offset, size, page).items : [],
     };
     if (page.entity === "artists") return { albums: [], artists: queries.listArtists(page.offset, size).items, genres: [], tracks: [] };
     if (page.entity === "genres") return { albums: [], artists: [], genres: queries.listGenres(page.offset, size).items, tracks: [] };
@@ -112,7 +131,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
       group(heading, `heading:${key}`);
       if (key === "albums") for (const item of searchResults.albums) albumRow(item);
       if (key === "artists") for (const item of searchResults.artists) rows.push({ key: `artist:${item.id}`, label: item.name, action: () => { setPage({ entity: "albums", offset: 0, artistId: item.id }); setSearchMode(false); } });
-      if (key === "genres") for (const item of searchResults.genres) rows.push({ key: `genre:${item.id}`, label: item.name, action: () => { setPage({ entity: "albums", offset: 0, genreId: item.id }); setSearchMode(false); } });
+      if (key === "genres") for (const item of searchResults.genres) rows.push({ key: `genre:${item.id}`, label: item.name, action: () => { setGenreOriginSearch(true); setGenreTracksOffset(0); setPage({ entity: "albums", offset: 0, genreId: item.id }); setSearchMode(false); } });
       if (key === "tracks") for (const item of searchResults.tracks) trackRow(item);
     }
   } else if (albumId) {
@@ -126,6 +145,16 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
         if (track.discNumber !== null && track.discNumber !== disc) { disc = track.discNumber; group(`Disc ${disc}`, `disc:${disc}:${detailOffset}`); }
         rows.push({ key: track.id, label: `${track.trackNumber === null ? "" : `${track.trackNumber}. `}${track.title}`, favouriteId: track.id, ...(onPlayTrack ? { action: () => onPlayTrack(track.id, albumId) } : {}) });
       }
+    }
+  } else if (page.genreId) {
+    if (genreLoad?.status === "loaded") {
+      group(genreLoad.name, "genre:title");
+      group("Albums", "genre:albums");
+      for (const item of genreLoad.albums) albumRow(item);
+      if (!genreLoad.albums.length) rows.push({ key: "genre:albums:empty", label: "No albums in this genre" });
+      group("Tracks", "genre:tracks");
+      for (const item of genreLoad.tracks) trackRow(item);
+      if (!genreLoad.tracks.length) rows.push({ key: "genre:tracks:empty", label: "No tracks in this genre" });
     }
   } else if (page.entity === "albums") {
     group(page.artistId ? "Albums by artist" : page.genreId ? "Albums in genre" : "Albums", "list:title");
@@ -141,7 +170,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     }
   }
   else if (page.entity === "artists") { group("Artists", "list:title"); for (const item of list.artists) rows.push({ key: item.id, label: item.name, favouriteId: item.id, action: () => setPage({ entity: "albums", offset: 0, artistId: item.id }) }); }
-  else if (page.entity === "genres") { group("Genres", "list:title"); for (const item of list.genres) rows.push({ key: item.id, label: item.name, action: () => setPage({ entity: "albums", offset: 0, genreId: item.id }) }); }
+  else if (page.entity === "genres") { group("Genres", "list:title"); for (const item of list.genres) rows.push({ key: item.id, label: item.name, action: () => { setGenreOriginSearch(false); setGenreTracksOffset(0); setPage({ entity: "albums", offset: 0, genreId: item.id }); } }); }
   else { group("Tracks", "list:title"); for (const item of list.tracks) trackRow(item); }
   const back = () => {
     if (favouritesMode) { setFavouritesMode(false); return; }
@@ -153,10 +182,20 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
       setDetailOffset(0);
       return;
     }
+    if (page.genreId) {
+      setPage({ entity: "genres", offset: 0 });
+      if (genreOriginSearch) {
+        setSearchMode(true);
+        setGenreOriginSearch(false);
+      }
+      return;
+    }
     setSearchMode(false); setSearch(""); setPage({ entity: "albums", offset: 0 });
   };
   const canNext = albumId
     ? detailOffset + detailTracks.length < (detail?.trackCount ?? 0)
+    : page.genreId
+      ? Boolean(genreLoad?.status === "loaded" && genreLoad.albums.length === size)
     : page.entity === "albums"
       ? list.albums.length === size || list.tracks.length === size
         : page.entity === "artists" ? list.artists.length === size
@@ -180,7 +219,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   return <View style={{ flex: 1, padding: 16, backgroundColor: "#f8f8fb" }}>
     <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700" }}>Library</Text>
     <TextInput accessibilityLabel="Search library" placeholder="Search albums, artists, genres, tracks" value={search} onChangeText={value => { setSearch(value); setSearchMode(true); }} style={{ backgroundColor: "white", padding: 12, marginVertical: 10 }} />
-     {albumId || searchMode || favouritesMode ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text>{albumId && searchOrigin ? "Back to search results" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text>{shortcutTitle(entity)}</Text></Pressable>)}<Pressable accessibilityRole="button" onPress={() => { setFavouritesOffset(0); setFavouriteVersion(value => value + 1); setFavouritesMode(true); }} style={card}><Text>{shortcutTitle("favourites")}</Text></Pressable></View>}
+     {albumId || searchMode || favouritesMode || page.genreId ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text>{albumId && searchOrigin || page.genreId && genreOriginSearch && !albumId ? "Back to search results" : albumId && page.genreId ? "Back to genre" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text>{shortcutTitle(entity)}</Text></Pressable>)}<Pressable accessibilityRole="button" onPress={() => { setFavouritesOffset(0); setFavouriteVersion(value => value + 1); setFavouritesMode(true); }} style={card}><Text>{shortcutTitle("favourites")}</Text></Pressable></View>}
      {!albumId && !searchMode && !favouritesMode && page.entity === "albums" && !page.artistId && !page.genreId && <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>
        {(["grid", "list"] as const).map(layout => <Pressable key={layout} accessibilityRole="button" accessibilityLabel={layout === "grid" ? "Grid view" : "List view"} accessibilityState={{ selected: albumLayout === layout }}
          onPress={() => {
@@ -207,8 +246,10 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     {loading && <ActivityIndicator accessibilityLabel="Loading library" />}
     {!loading && favouritesMode && favouriteLoad && "error" in favouriteLoad && <View><Text accessibilityRole="alert">Couldn’t load favourites. Please try again.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry favourites" onPress={() => setFavouriteVersion(value => value + 1)} style={card}><Text>Retry</Text></Pressable></View>}
     {!loading && favouritesMode && favouriteLoad && "result" in favouriteLoad && favouriteLoad.result.totalCount === 0 && <Text>No favourites yet</Text>}
-    {!loading && !favouritesMode && rows.length === 0 && <Text>{searchMode ? searchType === "all" ? "No results found" : `No ${searchType} found` : albumId ? "This album is no longer available in the local library" : "No items in this library"}</Text>}
-    <FlatList key={albumId ? "detail" : "library"} ref={listRef} data={rows} keyExtractor={row => row.key}
+      {!loading && page.genreId && genreLoad?.status === "error" && <View><Text accessibilityRole="alert">Couldn’t load this genre. Please try again.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry genre" onPress={() => setGenreRetryVersion(value => value + 1)} style={card}><Text>Retry</Text></Pressable></View>}
+      {!loading && page.genreId && genreLoad?.status === "missing" && <Text>This genre is no longer available in the local library</Text>}
+      {!loading && !favouritesMode && !page.genreId && rows.length === 0 && <Text>{searchMode ? searchType === "all" ? "No results found" : `No ${searchType} found` : albumId ? "This album is no longer available in the local library" : "No items in this library"}</Text>}
+     <FlatList key={albumId ? "detail" : "library"} ref={listRef} data={!albumId && page.genreId && loading ? [] : rows} keyExtractor={row => row.key}
       onScroll={event => {
         if (!albumId && !searchMode && !favouritesMode) browseScrollOffset.current = event.nativeEvent.contentOffset.y;
       }}
@@ -235,10 +276,12 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
       {favouritesOffset > 0 && <Pressable accessibilityRole="button" onPress={() => setFavouritesOffset(value => Math.max(0, value - size))} style={card}><Text>Previous page</Text></Pressable>}
       {favouriteCanNext && <Pressable accessibilityRole="button" onPress={() => setFavouritesOffset(value => value + size)} style={card}><Text>Next page</Text></Pressable>}
     </View>}
-    {!searchMode && !albumId && !favouritesMode && <View style={{ flexDirection: "row" }}>
-      {page.offset > 0 && <Pressable accessibilityRole="button" onPress={() => setPage(value => ({ ...value, offset: Math.max(0, value.offset - size) }))} style={card}><Text>Previous page</Text></Pressable>}
-      {canNext && <Pressable accessibilityRole="button" onPress={() => setPage(value => ({ ...value, offset: value.offset + size }))} style={card}><Text>Next page</Text></Pressable>}
-    </View>}
+      {!searchMode && !albumId && !favouritesMode && (!page.genreId || !loading) && <View style={{ flexDirection: "row" }}>
+       {page.offset > 0 && <Pressable accessibilityRole="button" accessibilityLabel={page.genreId ? "Previous album page" : "Previous page"} onPress={() => setPage(value => ({ ...value, offset: Math.max(0, value.offset - size) }))} style={card}><Text>{page.genreId ? "Previous albums" : "Previous page"}</Text></Pressable>}
+       {canNext && <Pressable accessibilityRole="button" accessibilityLabel={page.genreId ? "Next album page" : "Next page"} onPress={() => setPage(value => ({ ...value, offset: value.offset + size }))} style={card}><Text>{page.genreId ? "Next albums" : "Next page"}</Text></Pressable>}
+       {page.genreId && genreLoad?.status === "loaded" && genreTracksOffset > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Previous track page" onPress={() => setGenreTracksOffset(value => Math.max(0, value - size))} style={card}><Text>Previous tracks</Text></Pressable>}
+       {page.genreId && genreLoad?.status === "loaded" && genreLoad.tracks.length === size && <Pressable accessibilityRole="button" accessibilityLabel="Next track page" onPress={() => setGenreTracksOffset(value => value + size)} style={card}><Text>Next tracks</Text></Pressable>}
+     </View>}
     {albumId && !searchMode && detailOffset > 0 && <Pressable accessibilityRole="button" onPress={() => setDetailOffset(value => Math.max(0, value - size))} style={card}><Text>Previous tracks</Text></Pressable>}
     {albumId && !searchMode && canNext && <Pressable accessibilityRole="button" onPress={() => setDetailOffset(value => value + size)} style={card}><Text>More tracks</Text></Pressable>}
   </View>;

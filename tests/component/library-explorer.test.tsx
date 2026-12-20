@@ -7,9 +7,11 @@ import type { createLibraryQueries } from "../../src/application/library-queries
 
 const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null };
 const track = { id: "track-1", title: "Blue Song", albumTitle: "Blue", albumId: "album-1", trackNumber: 1, discNumber: 1 };
+const genre = { id: "genre-1", name: "Jazz" };
 const queries = {
   search: jest.fn(() => ({ albums: [album], artists: [{ id: "artist-1", name: "Artist" }], genres: [{ id: "genre-1", name: "Jazz" }], tracks: [track] })),
   getAlbum: jest.fn(() => ({ ...album, artistId: "artist-1", trackCount: 1 })),
+  getGenre: jest.fn(() => ({ ...genre, albums: [], tracks: [] })),
   listTracks: jest.fn(() => ({ items: [track] })),
   listAlbums: jest.fn(() => ({ items: [] })),
   listArtists: jest.fn(() => ({ items: [] })),
@@ -59,6 +61,89 @@ describe("LibraryExplorer search type filter", () => {
     fireEvent.press(screen.getByRole("button", { name: "Tracks" }));
     expect(screen.getByText("No tracks found")).toBeTruthy();
     expect(screen.getByLabelText("Search library").props.value).toBe("blue");
+  });
+
+  it("browses genre albums and tracks with independent pages and restores genre then search", () => {
+    const albums = Array.from({ length: 51 }, (_, index) => ({ ...album, id: `genre-album-${index}`, title: `Genre album ${index}` }));
+    const tracks = Array.from({ length: 51 }, (_, index) => ({ ...track, id: `genre-track-${index}`, title: `Genre track ${index}` }));
+    (queries.listAlbums as jest.Mock).mockImplementation((offset = 0, limit = 50, filters = {}) =>
+      "genreId" in filters ? { items: albums.slice(offset, offset + limit) } : { items: [] });
+    (queries.listTracks as jest.Mock).mockImplementation((offset = 0, limit = 50, filters = {}) =>
+      "genreId" in filters ? { items: tracks.slice(offset, offset + limit) } : { items: [track] });
+    (queries.getGenre as jest.Mock).mockReturnValue({ ...genre, albums: [], tracks: [] });
+    render(<LibraryExplorer queries={queries} />);
+
+    fireEvent.changeText(screen.getByLabelText("Search library"), "jazz");
+    fireEvent.press(screen.getByLabelText("Jazz"));
+    expect(queries.listTracks).toHaveBeenLastCalledWith(0, 50, { genreId: "genre-1" });
+    expect((queries.listTracks as jest.Mock).mock.results.at(-1)?.value.items).toHaveLength(50);
+    expect(screen.getByText("Jazz")).toBeTruthy();
+    expect(screen.getByLabelText("Genre album 0 · Artist")).toBeTruthy();
+    const genreList = screen.UNSAFE_getByType(FlatList);
+    fireEvent.scroll(genreList, { nativeEvent: { contentOffset: { x: 0, y: 12000 } } });
+    expect(genreList.props.data).toContainEqual(expect.objectContaining({ label: "Genre track 0 · Blue" }));
+
+    fireEvent.press(screen.getByRole("button", { name: "Next album page" }));
+    expect(screen.getByLabelText("Genre album 50 · Artist")).toBeTruthy();
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Genre track 0 · Blue" }));
+    fireEvent.press(screen.getByRole("button", { name: "Next track page" }));
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Genre track 50 · Blue" }));
+    expect(screen.getByLabelText("Genre album 50 · Artist")).toBeTruthy();
+
+    fireEvent.press(screen.getByLabelText("Genre track 50 · Blue"));
+    fireEvent.press(screen.getByRole("button", { name: "Back to genre" }));
+    expect(screen.getByLabelText("Genre album 50 · Artist")).toBeTruthy();
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Genre track 50 · Blue" }));
+
+    fireEvent.press(screen.getByLabelText("Genre album 50 · Artist"));
+    fireEvent.press(screen.getByRole("button", { name: "Back to genre" }));
+    expect(screen.getByLabelText("Genre album 50 · Artist")).toBeTruthy();
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Genre track 50 · Blue" }));
+    fireEvent.press(screen.getByRole("button", { name: "Back to search results" }));
+    expect(screen.getByLabelText("Jazz")).toBeTruthy();
+  });
+
+  it("hides loaded genre content and pagination while loading, then restores the loaded pages", () => {
+    const albums = Array.from({ length: 51 }, (_, index) => ({ ...album, id: `genre-album-${index}`, title: `Genre album ${index}` }));
+    const tracks = Array.from({ length: 51 }, (_, index) => ({ ...track, id: `genre-track-${index}`, title: `Genre track ${index}` }));
+    (queries.listAlbums as jest.Mock).mockImplementation((offset = 0, limit = 50, filters = {}) =>
+      "genreId" in filters ? { items: albums.slice(offset, offset + limit) } : { items: [] });
+    (queries.listTracks as jest.Mock).mockImplementation((offset = 0, limit = 50, filters = {}) =>
+      "genreId" in filters ? { items: tracks.slice(offset, offset + limit) } : { items: [track] });
+    (queries.getGenre as jest.Mock).mockReturnValue({ ...genre, albums: [], tracks: [] });
+    const view = render(<LibraryExplorer queries={queries} initialGenreId="genre-1" />);
+
+    fireEvent.press(screen.getByRole("button", { name: "Next album page" }));
+    fireEvent.press(screen.getByRole("button", { name: "Next track page" }));
+    expect(screen.getByLabelText("Genre album 50 · Artist")).toBeTruthy();
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Genre track 50 · Blue" }));
+    expect(screen.getByRole("button", { name: "Previous album page" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Previous track page" })).toBeTruthy();
+
+    view.rerender(<LibraryExplorer queries={queries} initialGenreId="genre-1" loading />);
+    expect(screen.getByLabelText("Loading library")).toBeTruthy();
+    expect(screen.queryByLabelText("Genre album 50 · Artist")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Previous album page" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next album page" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Previous track page" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next track page" })).toBeNull();
+
+    view.rerender(<LibraryExplorer queries={queries} initialGenreId="genre-1" />);
+    expect(screen.getByLabelText("Genre album 50 · Artist")).toBeTruthy();
+    expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Genre track 50 · Blue" }));
+    expect(screen.getByRole("button", { name: "Previous album page" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Previous track page" })).toBeTruthy();
+  });
+
+  it("reports genre load failures and retries against the cached queries", () => {
+    (queries.getGenre as jest.Mock)
+      .mockImplementationOnce(() => { throw new Error("offline"); })
+      .mockReturnValue({ ...genre, albums: [], tracks: [] });
+    render(<LibraryExplorer queries={queries} initialGenreId="genre-1" />);
+
+    expect(screen.getByText("Couldn’t load this genre. Please try again.")).toBeTruthy();
+    fireEvent.press(screen.getByLabelText("Retry genre"));
+    expect(screen.getByText("Jazz")).toBeTruthy();
   });
 
   it("restores ordinary browse scroll after cached album detail and resets detail scroll", () => {
