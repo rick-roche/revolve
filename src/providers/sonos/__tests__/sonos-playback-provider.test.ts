@@ -28,6 +28,19 @@ describe("Sonos PlaybackProvider", () => {
     await expect(provider.listTargets()).resolves.toMatchObject({ ok: true, value: [{ id: "RINCON-ONE", name: "Kitchen", roomIds: ["RINCON-ONE"] }] });
   });
 
+  it("surfaces the specific failing playback sub-call", async () => {
+    const fetchFn=vi.fn<SonosFetch>(async(_url,init)=>{
+      const action=String(init?.headers && (init.headers as Record<string,string>).SOAPAction).split("#")[1]?.replaceAll('"',"") ?? "";
+      if(action.includes("GetZoneGroupState")) return {ok:true,status:200,text:async()=>`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetZoneGroupStateResponse xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"><ZoneGroupState>${topology.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}</ZoneGroupState></u:GetZoneGroupStateResponse></s:Body></s:Envelope>`};
+      if(action.includes("GetPositionInfo")) throw new Error("device rejected position");
+      if(action.includes("GetTransportInfo")) return {ok:true,status:200,text:async()=>"<CurrentTransportState>STOPPED</CurrentTransportState>"};
+      const field=action.includes("GetGroupVolume")?"<CurrentVolume>20</CurrentVolume>":"<CurrentMute>0</CurrentMute>";
+      return {ok:true,status:200,text:async()=>`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:${action}Response xmlns:u="urn:schemas-upnp-org:service:GroupRenderingControl:1">${field}</u:${action}Response></s:Body></s:Envelope>`};
+    });
+    const provider=createSonosPlaybackProvider({seedHost:"192.168.1.10",fetchFn});
+    await expect(provider.getState("RINCON-ONE")).resolves.toMatchObject({ok:false,message:"Unable to read Sonos playback state (position: device rejected position)."});
+  });
+
   it("writes DIDL metadata with escaped item fields and plays requested item", async () => {
     const fetchFn = fetchMock(
       "<RemoveAllTracksFromQueueResponse/>",

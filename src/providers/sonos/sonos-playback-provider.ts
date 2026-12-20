@@ -38,7 +38,9 @@ export function createSonosPlaybackProvider(options: Options & { seedHost: strin
     async getState(targetId) {
       try {
         const g = await groupFor(targetId), [state, pos, volume, mute] = await Promise.all([getSonosTransportState(g.coordinatorHost, request), getSonosPositionInfo(g.coordinatorHost, request), getSonosGroupVolume(g.coordinatorHost, request), getSonosGroupMute(g.coordinatorHost, request)]);
-        if (!state.success || !pos.success || !volume.success || !mute.success) throw new Error("Unable to read Sonos playback state.");
+        const errors = [!state.success && `transport: ${state.error}`, !pos.success && `position: ${pos.error}`, !volume.success && `volume: ${volume.error}`, !mute.success && `mute: ${mute.error}`].filter(Boolean);
+        if (errors.length) throw new Error(`Unable to read Sonos playback state (${errors.join("; ")}).`);
+        if (!state.success || !pos.success || !volume.success || !mute.success) throw new Error(`Unable to read Sonos playback state (${errors.join("; ")}).`);
         const status: PlaybackState["status"] = state.data === "no-media" ? "stopped" : state.data;
         return { ok: true, value: { targetId, status, observedAt: new Date().toISOString(), positionSeconds: pos.data.relTime, durationSeconds: pos.data.trackDuration, volume: volume.data, source: pos.data.isExternalSource ? "external" : "local", ...(pos.data.title ? { title: pos.data.title } : {}) } };
       } catch (e) { return failure(e); }

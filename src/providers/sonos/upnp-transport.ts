@@ -77,6 +77,7 @@ function parsePlayMode(xml: string): SonosPlayMode {
 }
 
 function seconds(value: string): number {
+  if (!value.trim() || value.trim().toUpperCase() === "NOT_IMPLEMENTED") return 0;
   const match = value.match(/^(\d+):([0-5]\d):([0-5]\d)$/);
   if (!match) throw new Error("Sonos returned an invalid time.");
   return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
@@ -88,7 +89,7 @@ function parsePosition(xml: string, service: string): SonosPositionInfo {
   const uri = value("TrackURI");
   const metadata = value("TrackMetaData");
   const result: SonosPositionInfo = {
-    track: Number(value("Track")), trackDuration: seconds(value("TrackDuration")),
+    track: /^\d+$/.test(value("Track").trim()) ? Number(value("Track").trim()) : 0, trackDuration: seconds(value("TrackDuration")),
     relTime: seconds(value("RelTime")), trackUri: uri,
     isExternalSource: !!uri && !/^(x-rincon-queue:|file:|x-file-cifs:|x-file-mime:)/i.test(uri),
   };

@@ -27,14 +27,17 @@ export async function browseSonosQueue(host: string, options: QueueOptions & { s
   try {
     const xml = await call(host,cd,"Browse",{ObjectID:"Q:0",BrowseFlag:"BrowseDirectChildren",Filter:"*",StartingIndex:String(options.startingIndex??0),RequestedCount:String(options.requestedCount??100),SortCriteria:""},options);
     const response = readSoapResponse(xml,cd,"Browse");
-    const root = xmlRoot(req(response,"Result"));
+    const result = req(response,"Result");
+    const totalMatches = Number(req(response,"TotalMatches"));
+    if (!result.trim() && totalMatches === 0) return {success:true,data:{items:[],totalMatches,updateId:req(response,"UpdateID")}};
+    const root = xmlRoot(result);
     if (root.localName !== "DIDL-Lite" || root.namespaceURI !== didl) throw new Error("Sonos did not return DIDL-Lite metadata.");
     const items = children(root).map((el,i) => {
       const get = (n:string) => children(el).find(c=>c.localName===n)?.textContent?.trim() ?? "";
       const res = children(el).find(c=>c.localName==="res");
       return {id:el.getAttribute("id")??"",index:(options.startingIndex??0)+i+1,title:get("title"),artist:get("creator")||get("artist"),album:get("album"),uri:res?.textContent?.trim()??"",artworkUri:get("albumArtURI"),durationSec:parseDuration(res?.getAttribute("duration")??"")};
     });
-    return {success:true,data:{items,totalMatches:Number(req(response,"TotalMatches")),updateId:req(response,"UpdateID")}};
+    return {success:true,data:{items,totalMatches,updateId:req(response,"UpdateID")}};
   } catch(e) { return {success:false,error:e instanceof Error?e.message:"Sonos queue browse failed."}; }
 }
 export function addSonosUriToQueue(host:string,item:{uri:string; metadata?:string; desiredFirstTrackNumber?:number; enqueueAsNext?:boolean},options:QueueOptions={}):Promise<Result<{firstTrackNumberEnqueued:number;newQueueLength:number}>> {

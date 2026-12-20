@@ -3,6 +3,7 @@ import type { SonosFetch } from "../upnp-soap";
 
 import {
   getSonosTransportState,
+  getSonosPositionInfo,
   getSonosPlayMode,
   sendSonosTransportCommand,
   setSonosPlayMode,
@@ -11,6 +12,10 @@ import {
 } from "../upnp-transport";
 
 describe("UPnP AVTransport", () => {
+  it.each(["", "NOT_IMPLEMENTED"])("accepts unavailable position values %s", async (time) => {
+    const fetchFn=vi.fn<SonosFetch>(async()=>({ok:true,status:200,text:async()=>`<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetPositionInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><Track></Track><TrackDuration>${time}</TrackDuration><RelTime>${time}</RelTime><TrackMetaData>${time}</TrackMetaData></u:GetPositionInfoResponse></s:Body></s:Envelope>`}));
+    await expect(getSonosPositionInfo("192.168.1.25",{fetchFn})).resolves.toMatchObject({success:true,data:{track:0,trackDuration:0,relTime:0}});
+  });
   it("writes NORMAL play mode and positively reads it back", async () => {
     const fetchFn = vi.fn()
       .mockResolvedValueOnce({ ok: true, status: 200, text: async () => "<SetPlayModeResponse/>" })

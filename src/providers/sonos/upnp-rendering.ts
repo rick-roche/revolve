@@ -6,7 +6,7 @@ const service="urn:schemas-upnp-org:service:RenderingControl:1";
 const groupService="urn:schemas-upnp-org:service:GroupRenderingControl:1";
 function endpoint(group:boolean) { const s=group?groupService:service; return {service:s,path:group?"/MediaRenderer/GroupRenderingControl/Control":"/MediaRenderer/RenderingControl/Control"}; }
 async function request(host:string,group:boolean,action:string,args:Record<string,string>,options:RenderingOptions):Promise<string>{
- const e=endpoint(group);return postSonosSoap(host,e.path,e.service,action,group?args:{InstanceID:"0",...args},options.fetchFn??fetch,options.timeoutMs);
+ const e=endpoint(group);return postSonosSoap(host,e.path,e.service,action,{InstanceID:"0",...args},options.fetchFn??fetch,options.timeoutMs);
 }
 async function read(host:string,group:boolean,action:string,fieldName:string,args:Record<string,string>,options:RenderingOptions):Promise<Result<number>>{
  if(!isValidSpeakerIPv4(host))return {success:false,error:"Enter a valid speaker IPv4 address."};
