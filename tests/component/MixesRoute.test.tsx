@@ -5,7 +5,7 @@ import { Alert, StyleSheet } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import MixesScreen from "../../app/(tabs)/mixes";
 import { openMobileLibrary } from "../../src/application/mobile-library";
-import { theme } from "../../src/components/theme";
+import { TAB_BAR_CLEARANCE, theme } from "../../src/components/theme";
 
 const effects = { simulatorConstructions: 0 };
 const mockReplace = jest.fn();
@@ -112,10 +112,13 @@ describe("Mixes simulator boundary", () => {
   });
 
   it("omits simulator construction and controls from an ordinary production Mixes screen", async () => {
-    render(<MixesScreen />);
+    const route = render(<MixesScreen />);
 
     expect(openLibrary).toHaveBeenCalledWith("sonos");
     expect(await screen.findByText("Test track")).toBeTruthy();
+    expect(route.root.findByType(ReactNative.ScrollView).props.contentContainerStyle).toEqual(
+      expect.objectContaining({ paddingBottom: TAB_BAR_CLEARANCE + 84 }),
+    );
     fireEvent.press(screen.getByText("Surprise me"));
     expect(screen.queryByText("Play mix in simulator")).toBeNull();
     expect(effects.simulatorConstructions).toBe(0);

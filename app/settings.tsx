@@ -5,7 +5,7 @@ import { Appearance, Pressable, ScrollView, Text, useColorScheme } from "react-n
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../src/application/mobile-library";
 import type { ColorSchemePreference } from "../src/domain/appearance";
-import { resolveColorScheme, theme, typography } from "../src/components/theme";
+import { radius, resolveColorScheme, spacing, theme, typography } from "../src/components/theme";
 
 type CatalogueStatus =
   | { kind: "loading" }
@@ -108,7 +108,7 @@ export default function Settings() {
     <Pressable
       accessibilityRole="link"
       onPress={onPress}
-      style={{ minHeight: 48, justifyContent: "center", padding: 16, backgroundColor: colors.surface, borderRadius: 8 }}
+      style={{ minHeight: 48, justifyContent: "center", padding: spacing.lg, backgroundColor: colors.surface, borderRadius: radius.sheet }}
     >
       <Text style={{ color: colors.textPrimary, fontSize: typography.body }}>{label}</Text>
     </Pressable>
@@ -116,7 +116,7 @@ export default function Settings() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md }}>
         <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.page, fontWeight: "700" }}>Settings</Text>
         <Text style={{ color: colors.textSecondary, fontSize: typography.body }}>
           Version: {version || "Version unavailable"}

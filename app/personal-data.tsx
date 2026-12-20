@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { resolveColorScheme, theme, typography } from "../src/components/theme";
+import { radius, resolveColorScheme, spacing, theme, typography } from "../src/components/theme";
 import { openMobileLibrary } from "../src/application/mobile-library";
 import { createPersonalRestore } from "../src/application/personal-restore";
 import { sha256 } from "../src/application/portable-backup-crypto";
@@ -66,7 +66,7 @@ export default function PersonalData() {
     onError: message => setStatus(message),
   }) : undefined, [library]);
   useEffect(() => () => restoreFlow?.cancel(), [restoreFlow]);
-  const button = (label: string, onPress: () => void) => <Pressable accessibilityRole="button" disabled={busy || !library} onPress={onPress} style={{ padding: 14, minHeight: 48, backgroundColor: colors.surface, borderRadius: 8 }}><Text style={{ color: colors.textPrimary }}>{label}</Text></Pressable>;
+  const button = (label: string, onPress: () => void) => <Pressable accessibilityRole="button" disabled={busy || !library} onPress={onPress} style={{ padding: spacing.lg, minHeight: 48, backgroundColor: colors.surface, borderRadius: radius.sheet }}><Text style={{ color: colors.textPrimary }}>{label}</Text></Pressable>;
   const exportFile = async () => {
     setBusy(true); setStatus("Preparing backup…");
     try {
@@ -91,7 +91,7 @@ export default function PersonalData() {
       await restoreFlow.run();
     } finally { importPending.current = false; setBusy(false); }
   };
-  return <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}><ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 12 }}>
+  return <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}><ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md }}>
     <Pressable accessibilityRole="button" onPress={() => router.canGoBack() ? router.back() : router.replace("/settings")}><Text style={{ color: colors.textPrimary, minHeight: 44, padding: 10 }}>Back</Text></Pressable>
     <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.page, fontWeight: "700" }}>Personal data backup</Text>
     <Text style={{ color: colors.textPrimary }}>Backs up local identities, favourites, listening history, playlists, Home sections, and non-secret settings. Sonos connection credentials and installation ID are excluded. Files are shared only when you choose; no upload occurs automatically. Device loss or uninstall may erase local data.</Text>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, Text as NativeText, TextInput as NativeTextInput, View, useColorScheme } from "react-native";
 import type { ComponentProps } from "react";
-import { minimumTouchTarget, resolveColorScheme, spacing, theme, typography } from "./theme";
+import { minimumTouchTarget, resolveColorScheme, spacing, TAB_BAR_CLEARANCE, theme, typography } from "./theme";
 import type { MusicQuery } from "../contracts/query";
 import type { PlaybackProvider } from "../contracts/providers";
 import { executeMixPlan } from "../application/mix-play";
@@ -133,8 +133,8 @@ export function MixBuilder({ library, simulator, onPlayMix }: { library: Library
     const targetName = rooms.ok ? rooms.value.find(target => target.id === "sim-room-0")?.name ?? "unknown room" : "unknown room";
     setPlayOutcome(`${outcome.status} · ${targetName}${outcome.message ? ` · ${outcome.message}` : ""}`);
   };
-  return <ScrollView style={{ backgroundColor: colors.canvas }} contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.lg + 48, gap: spacing.md }}>
-    <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: 28, fontWeight: "600" }}>Mix builder</Text>
+  return <ScrollView style={{ backgroundColor: colors.canvas }} contentContainerStyle={{ padding: spacing.lg, paddingBottom: TAB_BAR_CLEARANCE + 84, gap: spacing.md }}>
+    <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.page, fontWeight: "700" }}>Mix builder</Text>
     <Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Shuffle mixes</Text>
     {(["surprise", "track", "album", "balanced", "rediscovery"] as const).map(kind => <Button key={kind} title={kind === "surprise" ? "Surprise me" : `${kind[0]!.toUpperCase()}${kind.slice(1)} shuffle`} onPress={() => buildMix(kind)} />)}
     <Button title="Generate another mix" onPress={() => { const seed = mixSeed + 1; setMixSeed(seed); buildMix("surprise", seed); }} />

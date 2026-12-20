@@ -11,7 +11,7 @@ import type { ShufflePlan } from "../../src/domain/shuffle";
 import { createSeededRandom } from "../../src/domain/random";
 import { SimulatorProvider } from "../../src/providers/simulator/simulator-provider";
 import { isDemoModeBlocked, isDemoModeInput } from "../../src/routes/demo-mode";
-import { theme } from "../../src/components/theme";
+import { spacing, theme } from "../../src/components/theme";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
 
 type Library = ReturnType<typeof openMobileLibrary>;
@@ -83,12 +83,12 @@ function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (ty
     }
   };
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.canvas }}>
-    <View style={{ padding: 12 }}>
+    <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.sm }}>
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: false }} onPress={() => router.canGoBack() ? router.back() : router.replace("/")}>
-        <Text style={{ minHeight: 44, padding: 12, color: palette.textPrimary }}>Home</Text>
+        <Text style={{ minHeight: 44, paddingVertical: 12, color: palette.textSecondary }}>Home</Text>
       </Pressable>
     </View>
-    {playbackMessage && <Text accessibilityLiveRegion="polite" style={{ paddingHorizontal: 12, color: palette.textPrimary }}>{playbackMessage}</Text>}
+    {playbackMessage && <Text accessibilityLiveRegion="polite" style={{ paddingHorizontal: spacing.lg, color: palette.textSecondary }}>{playbackMessage}</Text>}
     {library && published ? <MixBuilder library={library} {...(simulator ? { simulator } : {})} {...(mode === "cached" ? { onPlayMix: (plan: ShufflePlan) => { void playMix(plan); } } : {})} /> : <View style={{ padding: 20, paddingBottom: 32, gap: 8 }}>
       <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: "700", color: palette.textPrimary }}>Mixes & playlists</Text>
       <Text style={{ color: palette.textSecondary }}>No catalogue has been published on this device yet. Import a local library before building mixes.</Text>

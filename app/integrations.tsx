@@ -4,12 +4,11 @@ import { Pressable, ScrollView, Text, TextInput, useColorScheme, View } from "re
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../src/application/mobile-library";
 import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
-import { resolveColorScheme, theme, typography } from "../src/components/theme";
+import { radius, resolveColorScheme, spacing, theme, typography } from "../src/components/theme";
 
 type Mode = "cached" | "demo";
 type Library = ReturnType<typeof openMobileLibrary>;
 type LibrarySession = { library: Library; active: boolean; pending: number; closeRequested: boolean };
-const button = { minHeight: 44, justifyContent: "center" as const, padding: 10, backgroundColor: "#eef0f5", borderRadius: 8 };
 
 function closeSession(session: LibrarySession) {
   session.closeRequested = true;
@@ -68,7 +67,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     };
   }, [mode, retry]);
   const colors = theme[resolveColorScheme("system", useColorScheme())];
-  const themedButton = { ...button, backgroundColor: colors.surface };
+  const themedButton = { minHeight: 48, justifyContent: "center" as const, padding: spacing.lg, backgroundColor: colors.surface, borderRadius: radius.sheet };
   const body = { color: colors.textPrimary };
   const input = { ...body, backgroundColor: colors.elevated, padding: 10 };
   const action = (label: string, fn: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={fn} style={themedButton}><Text style={{ color: colors.textPrimary }}>{label}</Text></Pressable>;
@@ -100,7 +99,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       setCoverage(session.library.getReleaseDateCoverage()); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not save release date."); }
   };
-  return <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}><ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 48, gap: 12 }}>
+  return <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}><ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md }}>
     {action("Back", () => router.canGoBack() ? router.back() : router.replace("/settings"))}
     <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.page, fontWeight: "700" }}>History & enrichment</Text>
     <Text style={{ color: colors.textPrimary }}>All integrations are off until you opt in. Imported history and overrides stay in this local library; no credentials or secrets are stored in SQLite.</Text>
