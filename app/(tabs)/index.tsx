@@ -1,42 +1,58 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSonosSession } from "../../src/application/sonos-session-context";
 import { HomeRails } from "../../src/components/home-rails";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
-import { theme } from "../../src/components/theme";
+import { ActionButton } from "../../src/components/ui";
+import { contentMargin, radius, resolveColorScheme, TAB_BAR_CLEARANCE, theme, typeScale } from "../../src/components/theme";
 
 export default function HomeScreen() {
   const router = useRouter();
   const session = useSonosSession();
-  const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
+  const { width } = useWindowDimensions();
+  const palette = theme[resolveColorScheme("system", useColorScheme())];
   const [manualOpen, setManualOpen] = useState(false);
   const [manualIp, setManualIp] = useState("");
-  const button = (label: string, action: () => void, primary = false) => (
-    <Pressable accessibilityRole="button" onPress={action} style={{ minHeight: 48, justifyContent: "center", padding: 12, borderRadius: 10, backgroundColor: primary ? palette.accent : palette.elevated }}>
-      <Text style={{ color: primary ? palette.onAccent : palette.textPrimary, fontSize: 16, fontWeight: "600", textAlign: "center" }}>{label}</Text>
-    </Pressable>
-  );
+  const connect = (host?: string) => { void session.connect(host).catch(() => undefined); };
+  const showSurpriseChoices = () => Alert.alert("Surprise me", "Choose how you’d like to explore.", [
+    { text: "Shuffle random album", onPress: () => router.push({ pathname: "/section", params: { railId: "random-albums" } }) },
+    { text: "Open Mixes", onPress: () => router.push("/(tabs)/mixes") },
+    { text: "Browse Library", onPress: () => router.push("/(tabs)/library") },
+    { text: "Cancel", style: "cancel" },
+  ]);
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.canvas }}>
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: 30, fontWeight: "700" }}>revolve.</Text>
-        <View style={{ flexDirection: "row", gap: 8 }}>
-          <Pressable accessibilityRole="button" accessibilityLabel="Edit Home" onPress={() => router.push("/home-editor")}><Text style={{ color: palette.textPrimary }}>Edit</Text></Pressable>
-          <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push("/settings")}><Text style={{ color: palette.textPrimary }}>Settings</Text></Pressable>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: contentMargin(width), paddingTop: 12, gap: 24, paddingBottom: TAB_BAR_CLEARANCE + 84 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: typeScale.brand.size, lineHeight: typeScale.brand.line, fontWeight: "700" }}>revolve.</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={session.status === "connected" ? "Select room" : session.status === "connecting" ? "Connecting to Sonos" : "Connect Sonos"} onPress={() => session.status === "connected" ? router.push("/player") : session.status === "disconnected" || session.status === "error" ? connect() : undefined}
+            style={{ minHeight: 44, justifyContent: "center", borderWidth: 1, borderColor: palette.hairline, borderRadius: radius.pill, paddingHorizontal: 12 }}>
+            <Text numberOfLines={1} style={{ color: palette.textPrimary }}>{session.status === "connected" ? session.activeRoom?.name ?? "Choose room" : session.status === "connecting" ? "Connecting…" : "Connect Sonos"}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push("/settings")} style={{ minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center" }}>
+            <Text style={{ color: palette.textPrimary }}>⚙</Text>
+          </Pressable>
         </View>
       </View>
-      {session.status === "connecting" ? <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}><ActivityIndicator /><Text style={{ color: palette.textPrimary }}>Connecting to Sonos…</Text></View>
-        : session.status === "connected" && session.activeRoom ? <View style={{ gap: 8 }}>
-          <Text style={{ color: palette.textPrimary, fontWeight: "700" }}>Sonos · {session.activeRoom.name}</Text>
-          <View style={{ flexDirection: "row", gap: 8 }}>{button("Player & Rooms", () => router.push("/player"))}{button("Refresh", () => { void session.refresh(); })}{button("Disconnect", session.disconnect)}</View>
-        </View> : <View style={{ gap: 8 }}>
-          {session.error && <Text accessibilityRole="alert" style={{ color: palette.textPrimary }}>{session.error}</Text>}
-          {button("Connect to Sonos", () => { void session.connect().catch(() => undefined); }, true)}
-          <Pressable accessibilityRole="button" onPress={() => setManualOpen(value => !value)}><Text style={{ color: palette.textPrimary }}>Enter speaker IP manually</Text></Pressable>
-          {manualOpen && <View style={{ gap: 8 }}><TextInput accessibilityLabel="Speaker IP address" value={manualIp} onChangeText={setManualIp} autoCapitalize="none" keyboardType="decimal-pad" style={{ color: palette.textPrimary, padding: 12, borderWidth: 1, borderColor: palette.border, borderRadius: 8 }} />{button("Connect using IP", () => { void session.connect(manualIp).catch(() => undefined); }, true)}</View>}
+      {(session.error || manualOpen) && <View style={{ gap: 8, padding: 12, borderRadius: radius.control, backgroundColor: palette.raised }}>
+        {session.error && <Text accessibilityRole="alert" style={{ color: palette.error }}>{session.error}</Text>}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <ActionButton onPress={() => connect()}>Retry</ActionButton>
+          <Pressable accessibilityRole="button" accessibilityLabel="Manual IP connection" onPress={() => setManualOpen(value => !value)} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: 8 }}>
+            <Text style={{ color: palette.textPrimary }}>{manualOpen ? "Hide manual IP" : "Manual IP"}</Text>
+          </Pressable>
+        </View>
+        {manualOpen && <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <TextInput accessibilityLabel="Speaker IP address" value={manualIp} onChangeText={setManualIp} autoCapitalize="none" keyboardType="decimal-pad" style={{ flex: 1, minHeight: 44, color: palette.textPrimary, paddingHorizontal: 10, borderWidth: 1, borderColor: palette.hairline, borderRadius: radius.control }} />
+          <ActionButton onPress={() => connect(manualIp)} variant="primary">Connect</ActionButton>
         </View>}
+      </View>}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+        <ActionButton shape="pill" variant="primary" onPress={showSurpriseChoices}>Surprise me</ActionButton>
+        <ActionButton variant="inline" accessibilityLabel="Edit Home" onPress={() => router.push("/home-editor")}>Edit</ActionButton>
+      </View>
       <HomeRails allowDemo={__DEV__} />
     </ScrollView>
     <NowPlayingBar />

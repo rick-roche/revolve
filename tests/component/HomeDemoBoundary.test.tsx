@@ -47,8 +47,8 @@ jest.mock("../../src/components/home-rails", () => ({
 }));
 jest.mock("../../src/application/sonos-session-context", () => ({
   useSonosSession: jest.fn(() => ({
-    status: "disconnected", error: null, activeRoom: null,
-    connect: jest.fn(), disconnect: jest.fn(), refresh: jest.fn(),
+      status: "disconnected", error: null, activeRoom: null,
+      connect: jest.fn().mockResolvedValue(undefined), disconnect: jest.fn(), refresh: jest.fn(),
   })),
 }));
 jest.mock("../../src/components/NowPlayingBar", () => () => null);
@@ -68,13 +68,19 @@ describe("Home demo entry boundary", () => {
 
   it("shows the Sonos connection card and keeps rails when disconnected", () => {
     setDevMode(false);
+    const connect = jest.fn().mockResolvedValue(undefined);
+    jest.mocked(useSonosSession).mockReturnValue({
+      status: "disconnected", error: null, activeRoom: null,
+      connect, disconnect: jest.fn(), refresh: jest.fn(),
+    } as ReturnType<typeof useSonosSession>);
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { default: Home } = require("../../app/(tabs)/index");
 
     render(<Home />);
 
-    expect(screen.getByRole("button", { name: "Connect to Sonos" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Enter speaker IP manually" })).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Connect Sonos" }));
+    expect(connect).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
     expect(screen.queryByText("Open playback demo")).toBeNull();
     expect(screen.queryByText("Open demo library")).toBeNull();
     expect(mockHomeRails).toHaveBeenCalledWith({ allowDemo: false });
@@ -87,7 +93,7 @@ describe("Home demo entry boundary", () => {
 
     render(<Home />);
 
-    expect(screen.getByRole("button", { name: "Connect to Sonos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect Sonos" })).toBeTruthy();
     expect(mockHomeRails).toHaveBeenCalledWith({ allowDemo: true });
   });
 
@@ -120,8 +126,8 @@ describe("Home demo entry boundary", () => {
     expect(screen.getByText("revolve.").props.style).toEqual(
       expect.objectContaining({ color: palette.textPrimary }),
     );
-    expect(screen.getByRole("button", { name: "Connect to Sonos" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Enter speaker IP manually" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Connect Sonos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
   });
 
   it("shows the connected room controls and retains Home rails", () => {
@@ -132,10 +138,10 @@ describe("Home demo entry boundary", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { default: Home } = require("../../app/(tabs)/index");
     render(<Home />);
-    expect(screen.getByText("Sonos · Kitchen")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Player & Rooms" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Disconnect" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Select room" })).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Select room" }));
+    expect(mockRouterPush).toHaveBeenCalledWith("/player");
+    expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
     expect(mockHomeRails).toHaveBeenCalled();
   });
 });

@@ -26,12 +26,12 @@ jest.mock("../../src/application/mobile-library", () => ({
     getHomeRails: () => [{
       id: "recently-added",
       title: "Recently added",
-      items: [],
+      items: [{ id: "recent-album", entity: "album", title: "Recent album" }],
       isRandom: false,
     }, {
       id: "favourite-albums",
       title: "Favourite albums",
-      items: [],
+      items: [{ id: "favourite-album", entity: "album", title: "Favourite album" }],
       isRandom: false,
     }],
     close: jest.fn(),
@@ -75,8 +75,8 @@ describe("Home rails appearance", () => {
       expect(screen.getByText("Favourite albums").props.style).toEqual(
         expect.objectContaining({ color: palette.textPrimary }),
       );
-      expect(screen.getByText("No favourite albums yet.").props.style).toEqual(
-        expect.objectContaining({ color: palette.textSecondary }),
+      expect(screen.getByText("Favourite album").props.style).toEqual(
+        expect.objectContaining({ color: palette.textPrimary }),
       );
     });
   });

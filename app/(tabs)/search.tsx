@@ -2,7 +2,7 @@ import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { resolveColorScheme, theme } from "../../src/components/theme";
+import { resolveColorScheme, TAB_BAR_CLEARANCE, theme } from "../../src/components/theme";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
 
 import { openMobileLibrary } from "../../src/application/mobile-library";
@@ -53,7 +53,7 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: TAB_BAR_CLEARANCE + 84 }}>
         <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700", color: colors.textPrimary }}>Search</Text>
         <TextInput
           accessibilityLabel="Search local library"

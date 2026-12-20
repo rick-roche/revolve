@@ -1,10 +1,11 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from "react-native";
 import { createMobileArtwork } from "../application/mobile-artwork";
 import { openMobileLibrary, type LibraryMode } from "../application/mobile-library";
 import { AlbumArtwork, CachedAlbumArtwork } from "./AlbumArtwork";
-import { resolveColorScheme, theme } from "./theme";
+import { railCardWidth, resolveColorScheme, theme, typeScale } from "./theme";
+import { CompactEmptyState, SectionHeader } from "./ui";
 
 type Rails = NonNullable<ReturnType<ReturnType<typeof openMobileLibrary>["getHomeRails"]>>;
 const emptyCopy: Record<string, string> = {
@@ -20,6 +21,8 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
   const router = useRouter();
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const styles = createStyles(colors);
+  const { width } = useWindowDimensions();
+  const cardWidth = railCardWidth(width, 12);
   const resolveArtwork = useMemo(() => createMobileArtwork(false), []);
   const [rails, setRails] = useState<Rails | null>();
   const [failed, setFailed] = useState(false);
@@ -67,14 +70,7 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
       )}
       {rails?.map(rail => (
         <View key={rail.id} style={styles.section}>
-          <Text accessibilityRole="header" style={styles.heading}>{rail.title}</Text>
-          <Pressable accessibilityRole="button" onPress={() => router.push({
-            pathname: "/section", params: { mode: mode === "demo" ? "demo" : "cached", railId: rail.id },
-          })} style={styles.button}>
-            <Text style={styles.buttonText}>View all</Text>
-          </Pressable>
-          {rail.isRandom && (
-            <Pressable accessibilityRole="button" onPress={() => {
+          <SectionHeader title={rail.title} {...(rail.isRandom ? { onRefresh: () => {
               try {
                 const library = openMobileLibrary(mode);
                 try {
@@ -86,24 +82,23 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
               } catch {
                 setFailed(true);
               }
-            }} style={styles.button}>
-              <Text style={styles.buttonText}>Refresh</Text>
-            </Pressable>
-          )}
-          {rail.items.length === 0 ? <Text style={styles.copy}>{emptyCopy[rail.id]}</Text> : (
-            <ScrollView horizontal contentContainerStyle={styles.cards}>
+            } } : {})} {...(rail.items.length > 0 ? { onViewAll: () => router.push({
+            pathname: "/section", params: { mode: mode === "demo" ? "demo" : "cached", railId: rail.id },
+          }) } : {})} />
+          {rail.items.length === 0 ? <CompactEmptyState message={emptyCopy[rail.id] ?? "Nothing here yet."} /> : (
+            <ScrollView horizontal contentContainerStyle={styles.cards} showsHorizontalScrollIndicator={false}>
               {rail.items.map(item => (
-                <Pressable key={item.id} accessibilityRole="button" style={styles.card}
+                <Pressable key={item.id} accessibilityRole="button" style={[styles.card, { width: cardWidth }]}
                   accessibilityLabel={[item.title, item.subtitle, item.detail].filter(Boolean).join(", ")}
                   onPress={() => router.push({
                     pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id },
                   })}>
                   {mode === "demo"
-                    ? <AlbumArtwork label={item.title} uri={null} size={96} />
-                    : <CachedAlbumArtwork path={item.artworkUri} label={item.title} resolve={resolveArtwork} size={96} />}
-                  <Text style={styles.buttonText}>{item.title}</Text>
-                  {item.subtitle && <Text style={styles.copy}>{item.subtitle}</Text>}
-                  {item.detail && <Text style={styles.copy}>{item.detail}</Text>}
+                    ? <AlbumArtwork label={item.title} uri={null} seed={item.id} size={cardWidth} circular={item.entity === "artist"} />
+                    : <CachedAlbumArtwork path={item.artworkUri} label={item.title} resolve={resolveArtwork} size={cardWidth} />}
+                  <Text numberOfLines={2} style={styles.title}>{item.title}</Text>
+                  {item.subtitle && <Text numberOfLines={1} style={styles.copy}>{item.subtitle}</Text>}
+                  {item.detail && <Text numberOfLines={1} style={styles.copy}>{item.detail}</Text>}
                 </Pressable>
               ))}
             </ScrollView>
@@ -135,11 +130,12 @@ export function HomeRails({ allowDemo }: { allowDemo: boolean }) {
 function createStyles(colors: typeof theme.light | typeof theme.dark) {
   return StyleSheet.create({
     section: { gap: 12 },
-    heading: { color: colors.textPrimary, fontSize: 22, fontWeight: "700" },
+    heading: { color: colors.textPrimary, fontSize: typeScale.section.size, lineHeight: typeScale.section.line, fontWeight: "600" },
     copy: { color: colors.textSecondary, fontSize: 15 },
     button: { minHeight: 48, justifyContent: "center", padding: 12, borderRadius: 10, backgroundColor: colors.elevated },
     buttonText: { color: colors.textPrimary, fontSize: 16, fontWeight: "600" },
-    cards: { gap: 10, paddingBottom: 8 },
-    card: { width: 156, padding: 12, borderRadius: 12, backgroundColor: colors.surface, gap: 5 },
+    cards: { gap: 12, paddingBottom: 4 },
+    card: { gap: 4 },
+    title: { color: colors.textPrimary, fontSize: typeScale.railTitle.size, lineHeight: typeScale.railTitle.line, fontWeight: "500" },
   });
 }

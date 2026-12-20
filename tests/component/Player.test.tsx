@@ -1,7 +1,8 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Alert } from "react-native";
+import { Alert, View } from "react-native";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
+import { TAB_BAR_CLEARANCE } from "../../src/components/theme";
 import Player from "../../app/player";
 import { useSonosSession } from "../../src/application/sonos-session-context";
 
@@ -25,6 +26,7 @@ const mockSession = {
   playbackState: { targetId: "target-a", status: "playing", observedAt: "2025-01-01T00:00:00.000Z", source: "local", positionSeconds: 15, durationSeconds: 180, volume: 40, title: "Track One" },
   queue: { targetId: "target-a", revision: "rev-1", observedAt: "2025-01-01T00:00:00.000Z", items: [{ occurrenceId: "occ-1", title: "Track One" }, { occurrenceId: "occ-2", title: "Track Two" }] },
   executeCommand: jest.fn().mockResolvedValue(undefined),
+  connect: jest.fn().mockResolvedValue(undefined),
   selectRoom: jest.fn().mockResolvedValue(undefined),
   refresh: jest.fn().mockResolvedValue(undefined),
 };
@@ -38,9 +40,15 @@ describe("NowPlayingBar", () => {
     (useSonosSession as jest.Mock).mockReturnValue(mockSession);
   });
 
-  it("stays hidden while disconnected", () => {
+  it("shows an honest disconnected state with a connect action", async () => {
     (useSonosSession as jest.Mock).mockReturnValue({ ...mockSession, status: "disconnected" });
-    expect(render(<NowPlayingBar />).toJSON()).toBeNull();
+    render(<NowPlayingBar />);
+    expect(screen.getByText("Sonos · Not connected")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByLabelText("Connect")));
+    expect(mockSession.connect).toHaveBeenCalled();
+    expect(screen.UNSAFE_getByType(View).props.style).toEqual(
+      expect.objectContaining({ marginBottom: TAB_BAR_CLEARANCE }),
+    );
   });
 
   it("shows the track, toggles playback, and opens the player", async () => {
