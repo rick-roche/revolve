@@ -98,6 +98,14 @@ The iPhone 13 mini simulator (iOS 27.3) used an empty catalogue. The following c
 
 Artifacts and commands are in `/private/var/folders/c5/j425fjqd65957k6kprvdd8xc0000gn/T/opencode/revolve-demo-integrated-simulator.9ScTQB/`, including `rebundle-smoke.log`. Simulator taps on the recovery buttons or Settings link, warm links, appearance persistence, and populated-library rendering were **NOT RUN**. The recovery route is exercised separately in `tests/component/LibraryRoute.test.tsx` and `tests/component/MixesRoute.test.tsx`.
 
+## Rejected demo-link appearance rerun
+
+**PASS — limited cold-launch rendering in both system appearances.** The isolated iPhone 13 mini simulator (iOS 27.3) ran production JavaScript from `bcda4d29d465c98b75ca7eccd015f4ed0435c6f3` embedded with Expo `export:embed --dev false` and compiled with Hermes. This reused the unsigned native `a5a0826` executable. The install log records byte comparisons for the installed executable and replacement bundle and no listener on Metro's default port `8081` before or after launch.
+
+All four captures were visually checked. In Light, a single demo parameter on Library and repeated cached/demo parameters on Mixes showed the unavailable message and the corresponding cached action on a light canvas. In Dark, repeated parameters on Library and a single parameter on Mixes showed the same content on a dark canvas. This resolves the light canvas observed in the earlier rebundle.
+
+Artifacts: `/private/var/folders/c5/j425fjqd65957k6kprvdd8xc0000gn/T/opencode/revolve-demo-appearance-simulator.U8DGgq/` (`rebundle-smoke.log`, `library-demo-{light,dark}.png`, `mixes-demo-{light,dark}.png`). Recovery taps, warm links and appearance persistence were **NOT RUN**. This run does not establish a clean native build of `bcda4d2`, a signed install, or physical-device behavior.
+
 ## Scope and limits
 
 These compile runs confirm the recorded revisions can generate the native iOS project, resolve pods, bundle JavaScript, and compile a Release simulator app without signing. The compile runs do not establish physical-device behavior, accessibility, Sonos interoperability, signing or distribution.
@@ -108,6 +116,6 @@ Keep the requirement evidence distinct:
 - **P16:** the simulator captures show empty Home and Settings in the System appearance mode; responsive layout and accessibility remain unverified.
 - **T01:** not satisfied by this unsigned simulator build; signed standalone physical-device validation remains separate.
 - **T02:** the operator recorded launching Home on this simulator and revision without a listener on the default Metro port. The final signed artifact remains untested.
-- **T43:** the captures verify both system palettes for Settings and dark Home with the rebundled JavaScript. The artwork-led benchmark, appearance persistence, and full multi-screen acceptance remain open.
+- **T43:** the captures verify both system palettes for Settings and rejected Library/Mixes links, and dark Home, with the respective rebundled JavaScript. The artwork-led benchmark, appearance persistence, and full multi-screen acceptance remain open.
 
 Re-run this exact native build on the integrated revision before release. For that rerun, capture `git rev-parse HEAD` and the selected source/archive command, record the tool versions and exact frozen-install and prebuild commands/results, and preserve the `xcodebuild` log so the setup evidence and compile evidence are explicit and separately reviewable. This smoke does not change the M0 hardware or integration gates.

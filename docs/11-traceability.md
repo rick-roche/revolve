@@ -19,7 +19,7 @@ Implementation and automated-test status are not hardware acceptance. Real-syste
 | P13 release dates | 05,06 | M0.3,M6.3 | T34 precision/edition, T35 rate-limit/retry client tests (`src/database/__tests__/enrichment.test.ts`; synthetic responses only, live/UI subcriteria not run), T36 known date sort |
 | P14 identity/sync | 06 | M1.3,M2.2–3,M8.1 | T37 staged rollback, T38 move/rename/tombstone, T39 rebuild preserves data |
 | P15 backup/security | 06,09,10 | M8.1–2,M9.1 | T40 archive and restore-flow tests (`src/database/__tests__/portable-backup.test.ts`, `src/application/__tests__/personal-restore.test.ts`; native restore/upgrade not run), T41 credential/redaction/security, T42 reset/recovery |
-| P16 design/accessibility | 02,03,09 | M1.2,M8.3,M9.2 | T43 visual screenshots ([partial simulator evidence](evidence/ios-native-build-smoke.md#integrated-home-settings-and-demo-link-rendering)), T44 accessibility, T45 65k performance, T46 Android device |
+| P16 design/accessibility | 02,03,09 | M1.2,M8.3,M9.2 | T43 visual screenshots ([Home and Settings](evidence/ios-native-build-smoke.md#integrated-home-settings-and-demo-link-rendering), [rejected demo links](evidence/ios-native-build-smoke.md#rejected-demo-link-appearance-rerun); partial simulator evidence), T44 accessibility, T45 65k performance, T46 Android device |
 | P17 settings/health | 02,06 | M8.2 | T47 status/sync/retry/coverage ([Settings link rendering only](evidence/ios-native-build-smoke.md#integrated-home-settings-and-demo-link-rendering); navigation and sync not run in simulator), T48 diagnostics redaction |
 
 ## Real-system gate status
