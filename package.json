@@ -15,7 +15,8 @@
     "benchmark:query": "node scripts/benchmark-query.mjs",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm test:contracts && pnpm test:db && pnpm test:components",
     "android": "expo run:android",
-    "ios": "expo run:ios"
+    "ios": "expo run:ios",
+    "ios:install-device": "scripts/ios-install-device.sh"
   },
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
