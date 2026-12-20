@@ -4,7 +4,7 @@ Implementation and automated-test status are not hardware acceptance. Real-syste
 
 | Requirement | Spec | Tasks | Acceptance test IDs / evidence |
 |---|---|---|---|
-| P01 native/no server | 04,00,10 | M0.1–2,M1.1,M9.1–2 | T01 signed standalone, T02 no runtime server, T03 permissions; gated |
+| P01 native/no server | 04,00,10 | M0.1–2,M1.1,M9.1–2 | T01 signed standalone, T02 no runtime server ([unsigned simulator smoke](evidence/ios-native-build-smoke.md#native-tabs-and-search-build); final signed artifact not run), T03 permissions; gated |
 | P02 catalogue/cached | 06,00 | M0.3,M2.1–2 | T04 pagination/completeness, T05 offline cache; gated |
 | P03 six rails | 05,02 | M4.2–3,M6.2 | T06 default order, T07 date unknown, T08 history unavailable |
 | P04 custom home | 02,05 | M4.3,M5.3 | T09 reorder/hide/pin/refresh, T10 stable seed/View all |
@@ -19,8 +19,8 @@ Implementation and automated-test status are not hardware acceptance. Real-syste
 | P13 release dates | 05,06 | M0.3,M6.3 | T34 precision/edition, T35 rate-limit/retry client tests (`src/database/__tests__/enrichment.test.ts`; synthetic responses only, live/UI subcriteria not run), T36 known date sort |
 | P14 identity/sync | 06 | M1.3,M2.2–3,M8.1 | T37 staged rollback, T38 move/rename/tombstone, T39 rebuild preserves data |
 | P15 backup/security | 06,09,10 | M8.1–2,M9.1 | T40 archive and restore-flow tests (`src/database/__tests__/portable-backup.test.ts`, `src/application/__tests__/personal-restore.test.ts`; native restore/upgrade not run), T41 credential/redaction/security, T42 reset/recovery |
-| P16 design/accessibility | 02,03,09 | M1.2,M8.3,M9.2 | T43 visual screenshots, T44 accessibility, T45 65k performance, T46 Android device |
-| P17 settings/health | 02,06 | M8.2 | T47 status/sync/retry/coverage, T48 diagnostics redaction |
+| P16 design/accessibility | 02,03,09 | M1.2,M8.3,M9.2 | T43 visual screenshots ([partial simulator evidence](evidence/ios-native-build-smoke.md#integrated-home-settings-and-demo-link-rendering)), T44 accessibility, T45 65k performance, T46 Android device |
+| P17 settings/health | 02,06 | M8.2 | T47 status/sync/retry/coverage ([Settings link rendering only](evidence/ios-native-build-smoke.md#integrated-home-settings-and-demo-link-rendering); navigation and sync not run in simulator), T48 diagnostics redaction |
 
 ## Real-system gate status
 

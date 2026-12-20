@@ -73,6 +73,31 @@ Local artifacts are under `/private/var/folders/c5/j425fjqd65957k6kprvdd8xc0000g
 - `DerivedData/Build/Products/Release-iphonesimulator/revolve.app`
 - `home-light-candidate.png` (recorded in `smoke.log`); additional captures: `home-light.png`, `home-dark.png`, `settings-light-payload.png`, and `settings-dark-payload.png`
 
+## Native tabs and Search build
+
+**PASS — clean unsigned iOS Simulator Release compile.** On December 20, 2026, the operator archived `a5a08263e1aa8976a41029688229f55ac13ef710`, ran `pnpm install --frozen-lockfile --offline`, and ran `CI=1 EXPO_NO_TELEMETRY=1 pnpm exec expo prebuild --platform ios --clean`. The captured log records the selected revision, the setup commands, and `** BUILD SUCCEEDED **` for generic iOS Simulator with signing disabled. It records Xcode `27.3` (`27C47`), Node `26.12.0`, pnpm `10.12.1`, and CocoaPods `1.17.0`.
+
+**PASS — limited cold-launch smoke on iPhone 13 mini simulator (iOS 27.3).** The isolated simulator had an empty catalogue. The operator byte-compared the installed executable and JavaScript bundle with the build products and found no listener on Metro's default port `8081` before or after launch. Home, Search and Settings rendered. Plain cold Library and Mixes links displayed their empty states. Cold `/playback-demo` returned Home.
+
+Cold Library and Mixes links with `mode=demo` selected their tabs but showed blank content on this revision. Warm demo links stopped at the system's “Open in revolve?” confirmation, so in-app warm handling was **NOT RUN**. Home still rendered light in the simulator's dark appearance on this revision.
+
+Local artifacts are under `/private/var/folders/c5/j425fjqd65957k6kprvdd8xc0000gn/T/opencode/revolve-tabs-ios-simulator.PcUOjV/`: `build.log`, `smoke.log`, `cold-controls.log`, and the corresponding screenshots (`home-*.png`, `search-payload.png`, `settings-payload.png`, `library-cold-plain.png`, `mixes-cold-plain.png`, `playback-demo-cold-control.png`, and `*-demo-cold-control.png`). This build predates the Home appearance fix and the in-tab demo-link recovery.
+
+## Integrated Home, Settings and demo-link rendering
+
+**PASS — limited cold-launch rendering with the integrated Release JavaScript.** The operator built embedded production JavaScript from `5dbe5eceb7ceca620ddd266aa46d1389f2b06cc0` using Expo `export:embed` with `--dev false` and compiled it with the installed Hermes compiler. The simulator app reused the native `a5a0826` executable. The install log records byte comparisons for both the reused executable and the replacement bundle, and no listener on Metro's default port `8081` before or after launch. This is a rebundle, not a clean native build of `5dbe5ec`.
+
+The iPhone 13 mini simulator (iOS 27.3) used an empty catalogue. The following captures were visually checked:
+
+| Capture | Observed |
+|---|---|
+| `home-dark.png` | Dark Home with an empty catalogue and an App Settings entry. |
+| `settings-light.png`, `settings-dark.png` | Settings in both system palettes, with “Open Library to import or refresh.” |
+| `library-demo-light.png`, `library-demo-dark.png` | Cold repeated and single demo parameters respectively show the unavailable message and cached Library action. The rejected Library screen keeps a light canvas in system Dark. |
+| `mixes-demo-light.png`, `mixes-demo-dark.png` | Cold single and repeated demo parameters respectively show the unavailable message and cached Mixes action. The rejected Mixes screen keeps a light canvas in system Dark. |
+
+Artifacts and commands are in `/private/var/folders/c5/j425fjqd65957k6kprvdd8xc0000gn/T/opencode/revolve-demo-integrated-simulator.9ScTQB/`, including `rebundle-smoke.log`. Simulator taps on the recovery buttons or Settings link, warm links, appearance persistence, and populated-library rendering were **NOT RUN**. The recovery route is exercised separately in `tests/component/LibraryRoute.test.tsx` and `tests/component/MixesRoute.test.tsx`.
+
 ## Scope and limits
 
 These compile runs confirm the recorded revisions can generate the native iOS project, resolve pods, bundle JavaScript, and compile a Release simulator app without signing. The compile runs do not establish physical-device behavior, accessibility, Sonos interoperability, signing or distribution.
@@ -83,6 +108,6 @@ Keep the requirement evidence distinct:
 - **P16:** the simulator captures show empty Home and Settings in the System appearance mode; responsive layout and accessibility remain unverified.
 - **T01:** not satisfied by this unsigned simulator build; signed standalone physical-device validation remains separate.
 - **T02:** the operator recorded launching Home on this simulator and revision without a listener on the default Metro port. The final signed artifact remains untested.
-- **T43:** the captures verify both system palettes for Settings only. Artwork-led, appearance persistence, and full multi-screen acceptance remain open.
+- **T43:** the captures verify both system palettes for Settings and dark Home with the rebundled JavaScript. The artwork-led benchmark, appearance persistence, and full multi-screen acceptance remain open.
 
 Re-run this exact native build on the integrated revision before release. For that rerun, capture `git rev-parse HEAD` and the selected source/archive command, record the tool versions and exact frozen-install and prebuild commands/results, and preserve the `xcodebuild` log so the setup evidence and compile evidence are explicit and separately reviewable. This smoke does not change the M0 hardware or integration gates.
