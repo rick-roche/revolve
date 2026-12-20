@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { ResultSchema } from "../contracts/common";
-import { PlaybackCommandSchema, type PlaybackState, type Target } from "../contracts/providers";
-import type { SimulatorProvider } from "../providers/simulator/simulator-provider";
+import { PlaybackCommandSchema, type PlaybackProvider, type PlaybackState, type Target } from "../contracts/providers";
 import { readPlaybackStatus, type PlaybackStatus } from "./playback-status";
 
 type Action = "play" | "pause" | "next" | "previous" | "seekForward" | "volumeUp" | "volumeDown";
@@ -10,7 +9,7 @@ type StatusWithTarget = Extract<PlaybackStatus, { kind: "confirmed" }>;
 const acceptedResult = ResultSchema(z.object({ accepted: z.boolean() }));
 const solo = (target: Target, id: string) => target.id === id && target.coordinatorId === id &&
   target.roomIds.length === 1 && target.roomIds[0] === id;
-const locks = new WeakMap<SimulatorProvider, Set<string>>();
+const locks = new WeakMap<PlaybackProvider, Set<string>>();
 
 function eligibility(status: StatusWithTarget, action: Action): { enabled: boolean; reason: string } {
   const { target, state, queue } = status;
@@ -67,7 +66,7 @@ export function createNowPlayingModel(status: PlaybackStatus | null, roomId: str
 }
 
 export async function performNowPlayingAction(
-  provider: SimulatorProvider, roomId: string, action: Action, commandId: () => string, signal?: AbortSignal,
+  provider: PlaybackProvider, roomId: string, action: Action, commandId: () => string, signal?: AbortSignal,
 ): Promise<Outcome> {
   const roomLocks = locks.get(provider) ?? new Set<string>();
   locks.set(provider, roomLocks);

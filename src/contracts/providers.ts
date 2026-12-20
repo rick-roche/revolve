@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { IDSchema, ResultSchema, CapabilityStatusSchema } from "./common";
 export const CapabilitiesSchema = z.record(z.string(), z.object({ status: CapabilityStatusSchema, reason: z.string().optional() }));
-export const PlayableItemSchema = z.object({ trackId: IDSchema, providerRef: z.string().min(1), disc: z.number().int().positive().optional(), position: z.number().int().positive().optional() });
+export const PlayableItemSchema = z.object({ trackId: IDSchema, providerRef: z.string().min(1), title: z.string().optional(), artist: z.string().optional(), album: z.string().optional(), disc: z.number().int().positive().optional(), position: z.number().int().positive().optional() });
 export const AvailabilitySchema = z.discriminatedUnion("available", [
   z.object({ available: z.literal(true), item: PlayableItemSchema }),
   z.object({ available: z.literal(false), trackId: IDSchema, reason: z.string() }),
