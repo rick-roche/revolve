@@ -57,6 +57,10 @@ export function createLibraryQueries(db: SqlDatabase) {
     const row = db.prepare("SELECT a.identity_id AS id, a.title, a.artwork_uri AS artworkUri, a.release_year AS releaseYear, a.track_count AS trackCount, a.album_artist_id AS artistId, ar.name AS artistName FROM albums a LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id WHERE a.identity_id=?").get(id);
     return row ? { ...albumSchema.parse(row), genres: z.array(genreSchema).parse(db.prepare("SELECT g.identity_id AS id, g.name FROM album_genres ag JOIN genres g ON g.identity_id=ag.genre_id WHERE ag.album_id=? ORDER BY g.name COLLATE NOCASE, g.identity_id").all(id)) } : undefined;
   }
+  function getTrack(id: string): TrackDto | undefined {
+    const row = db.prepare("SELECT t.identity_id AS id, t.album_id AS albumId, t.title, t.disc_number AS discNumber, t.track_number AS trackNumber, t.duration_seconds AS durationSeconds, a.title AS albumTitle, ar.name AS albumArtistName FROM tracks t JOIN albums a ON a.identity_id=t.album_id LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id WHERE t.identity_id=?").get(id);
+    return row ? trackSchema.parse(row) : undefined;
+  }
   function getArtist(id: string): ArtistDto | undefined {
     const artist = db.prepare("SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists WHERE identity_id=?").get(id);
     return artist ? artistSchema.parse(artist) : undefined;
@@ -141,5 +145,5 @@ export function createLibraryQueries(db: SqlDatabase) {
       "SELECT count(*) AS count FROM favourites f JOIN identities i ON i.identity_id=f.identity_id WHERE i.entity_type IN ('album','artist','track')",
     ).get()?.count);
   }
-  return { listAlbums, listArtists, listGenres, listTracks, getAlbum, getArtist, getGenre, search, listFavourites, countAlbums, countArtists, countGenres, countTracks, countFavourites };
+  return { listAlbums, listArtists, listGenres, listTracks, getAlbum, getTrack, getArtist, getGenre, search, listFavourites, countAlbums, countArtists, countGenres, countTracks, countFavourites };
 }

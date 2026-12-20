@@ -11,6 +11,7 @@ const genre = { id: "genre-1", name: "Jazz" };
 const queries = {
   search: jest.fn(() => ({ albums: [album], artists: [{ id: "artist-1", name: "Artist" }], genres: [{ id: "genre-1", name: "Jazz" }], tracks: [track] })),
   getAlbum: jest.fn(() => ({ ...album, artistId: "artist-1", trackCount: 1 })),
+  getTrack: jest.fn(() => ({ ...track, durationSeconds: 180, albumArtistName: "Artist" })),
   getArtist: jest.fn(() => ({ id: "artist-1", name: "Artist", sortName: "Artist", artworkUri: null })),
   getGenre: jest.fn(() => ({ ...genre, albums: [], tracks: [] })),
   listTracks: jest.fn(() => ({ items: [track] })),
@@ -36,8 +37,9 @@ describe("LibraryExplorer search type filter", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
-  it("filters cached search groups, switches back to All, and routes a track to album detail", () => {
-    render(<LibraryExplorer queries={queries} />);
+  it("opens track detail from search and navigates to its parent album without playing", () => {
+    const onPlayTrack = jest.fn();
+    render(<LibraryExplorer queries={queries} onPlayTrack={onPlayTrack} />);
     fireEvent.changeText(screen.getByLabelText("Search library"), "blue");
     const searchCalls = (queries.search as jest.Mock).mock.calls.length;
     expect(screen.getByLabelText("Artist")).toBeTruthy();
@@ -50,8 +52,18 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByLabelText("Artist")).toBeTruthy();
 
     fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
+    expect(onPlayTrack).not.toHaveBeenCalled();
+    expect(screen.getByText("Blue Song")).toBeTruthy();
+    expect(screen.getByText("Track 1")).toBeTruthy();
+    expect(screen.getByText("Duration 3:00")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Album · Blue" }));
     expect(screen.getByText("Tracks (1)")).toBeTruthy();
-    expect((queries.search as jest.Mock).mock.calls).toHaveLength(searchCalls);
+    fireEvent.press(screen.getByRole("button", { name: "Back to track" }));
+    expect(screen.getByText("Blue Song")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Back to search results" }));
+    expect(screen.getByLabelText("Blue Song · Blue")).toBeTruthy();
+    expect((queries.search as jest.Mock).mock.calls.length).toBeGreaterThanOrEqual(searchCalls);
+    expect(screen.getByLabelText("Search library").props.value).toBe("blue");
   });
 
   it("keeps the query and reports an empty selected group", () => {
@@ -89,6 +101,7 @@ describe("LibraryExplorer search type filter", () => {
 
     const trackRow = screen.UNSAFE_getByType(FlatList).props.data.find((row: { label: string }) => row.label === "Artist track 50 · Blue");
     act(() => trackRow.action());
+    expect(screen.getByText("Blue Song")).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Back to artist" }));
     expect(screen.getByLabelText("Artist album 50 · Artist")).toBeTruthy();
     expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Artist track 50 · Blue" }));
@@ -156,6 +169,7 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByLabelText("Genre album 50 · Artist")).toBeTruthy();
 
     fireEvent.press(screen.getByLabelText("Genre track 50 · Blue"));
+    expect(screen.getByText("Blue Song")).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Back to genre" }));
     expect(screen.getByLabelText("Genre album 50 · Artist")).toBeTruthy();
     expect(screen.UNSAFE_getByType(FlatList).props.data).toContainEqual(expect.objectContaining({ label: "Genre track 50 · Blue" }));

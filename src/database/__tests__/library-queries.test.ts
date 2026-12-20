@@ -44,6 +44,8 @@ describe("published catalogue queries", () => {
     expect(q.listAlbums(0, 10, { genreId: "id-2" }).items).toHaveLength(1);
     expect(q.listTracks(0, 10, { artistId: "id-1" }).items[0]).toMatchObject({ title: "Army of Me" });
     expect(q.getAlbum("id-3")).toMatchObject({ artistId: "id-1", genres: [{ id: "id-2", name: "Art-Pop" }] });
+    expect(q.getTrack("id-4")).toMatchObject({ id: "id-4", albumId: "id-3", title: "Army of Me", trackNumber: 1, durationSeconds: 240, albumTitle: "Post – Live", albumArtistName: "Björk" });
+    expect(q.getTrack("not-cached")).toBeUndefined();
     expect(q.listTracks(0, 10, { albumId: "id-3" }).items).toHaveLength(1);
     expect(q.getArtist("id-1")).toEqual({ id: "id-1", name: "Björk", sortName: "Björk", artworkUri: null });
     expect(q.getGenre("id-2")?.albums).toHaveLength(1);
