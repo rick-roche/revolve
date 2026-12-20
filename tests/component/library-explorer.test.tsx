@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { FlatList } from "react-native";
+import * as ReactNative from "react-native";
+import { FlatList, View } from "react-native";
 import { LibraryExplorer } from "../../src/components/library-explorer";
 import type { createLibraryQueries } from "../../src/application/library-queries";
 
@@ -30,6 +31,7 @@ describe("LibraryExplorer search type filter", () => {
     jest.clearAllMocks();
     (queries.countFavourites as jest.Mock).mockReturnValue(3);
   });
+  afterEach(() => jest.restoreAllMocks());
 
   it("filters cached search groups, switches back to All, and routes a track to album detail", () => {
     render(<LibraryExplorer queries={queries} />);
@@ -92,6 +94,100 @@ describe("LibraryExplorer search type filter", () => {
     fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
     list = attachScrollSpy();
     list.props.onContentSizeChange?.(320, 3200);
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+    act(() => jest.runOnlyPendingTimers());
+    jest.useRealTimers();
+  });
+
+  it("defaults to square artwork-led album grid and exposes an accessible list toggle", () => {
+    jest.spyOn(ReactNative, "useWindowDimensions").mockReturnValue({ width: 320, height: 640, scale: 1, fontScale: 1 });
+    (queries.listAlbums as jest.Mock).mockReturnValue({
+      items: [album, { ...album, id: "album-2", title: "Second" }],
+    });
+    const renderArtwork = ({ title, size }: { title: string; artworkUri: string | null; size?: number }) =>
+      <View accessibilityRole="image" accessibilityLabel={`${title} artwork`} testID={`art-${title}`} style={{ width: size, height: size }} />;
+    render(<LibraryExplorer queries={queries} renderArtwork={renderArtwork} />);
+
+    expect(screen.getByRole("button", { name: "Grid view" }).props.accessibilityState).toEqual({ selected: true });
+    expect(screen.getByRole("button", { name: "List view" })).toBeTruthy();
+    const gridArtwork = screen.getByLabelText("Blue artwork");
+    expect(gridArtwork.props.style.width).toBeGreaterThan(56);
+    expect(gridArtwork.props.style.width).toBe(gridArtwork.props.style.height);
+    fireEvent.press(screen.getByRole("button", { name: "List view" }));
+    expect(screen.getByRole("button", { name: "List view" }).props.accessibilityState).toEqual({ selected: true });
+    expect(screen.getByLabelText("Blue artwork")).toHaveStyle({ width: 56, height: 56 });
+  });
+
+  it("adapts album grid columns and square artwork to compact and wide mounted widths", () => {
+    let width = 390;
+    ReactNative.Dimensions.set({ window: { width, height: 800, scale: 1, fontScale: 1 } });
+    const albums = Array.from({ length: 6 }, (_, index) => ({ ...album, id: `album-${index}`, title: `Album ${index}` }));
+    (queries.listAlbums as jest.Mock).mockReturnValue({ items: albums });
+    const renderArtwork = ({ title, size }: { title: string; artworkUri: string | null; size?: number }) =>
+      <View accessibilityRole="image" accessibilityLabel={`${title} artwork`} testID={`art-${title}`} style={{ width: size, height: size }} />;
+    const view = render(<LibraryExplorer queries={queries} renderArtwork={renderArtwork} />);
+    let list = view.UNSAFE_getByType(FlatList);
+
+    const compactRows = list.props.data.filter((row: { albums?: unknown[] }) => row.albums);
+    expect(compactRows.map((row: { albums: unknown[] }) => row.albums.length)).toEqual([2, 2, 2]);
+    expect(new Set(compactRows.map((row: { key: string }) => row.key)).size).toBe(3);
+    expect(screen.getByLabelText("Album 0 artwork").props.style).toEqual({ width: 159, height: 159 });
+
+    width = 768;
+    act(() => ReactNative.Dimensions.set({ window: { width, height: 800, scale: 1, fontScale: 1 } }));
+    list = view.UNSAFE_getByType(FlatList);
+    const wideRows = list.props.data.filter((row: { albums?: unknown[] }) => row.albums);
+    expect(wideRows.map((row: { albums: unknown[] }) => row.albums.length)).toEqual([3, 3]);
+    expect(new Set(wideRows.map((row: { key: string }) => row.key)).size).toBe(2);
+    expect(wideRows[0].key).toBe("album-grid:album-0");
+    expect(screen.getByLabelText("Album 0 artwork").props.style).toEqual({ width: 224, height: 224 });
+  });
+
+  it("keeps the paged cached albums and restores the current layout's browse offset after detail", () => {
+    jest.useFakeTimers();
+    const albums = Array.from({ length: 51 }, (_, index) => ({ ...album, id: `album-${index}`, title: `Album ${index}` }));
+    (queries.listAlbums as jest.Mock).mockImplementation((offset = 0, limit = 50) => ({ items: albums.slice(offset, offset + limit) }));
+    const view = render(<LibraryExplorer queries={queries} />);
+    const scrollToOffset = jest.fn();
+    const attachScrollSpy = () => {
+      const currentList = view.UNSAFE_getByType(FlatList);
+      if (currentList.props.ref && typeof currentList.props.ref === "object") currentList.props.ref.current = { scrollToOffset };
+      return currentList;
+    };
+
+    let list = attachScrollSpy();
+    expect(screen.getByLabelText("Album 0 · Artist")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByLabelText("Album 50 · Artist")).toBeTruthy();
+    expect(screen.queryByLabelText("Album 0 · Artist")).toBeNull();
+    list = attachScrollSpy();
+    fireEvent.scroll(list, { nativeEvent: { contentOffset: { x: 0, y: 720 } } });
+    fireEvent.press(screen.getByLabelText("Album 50 · Artist"));
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    list = attachScrollSpy();
+    list.props.onContentSizeChange?.(320, 900);
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 720, animated: false });
+    expect(screen.getByLabelText("Album 50 · Artist")).toBeTruthy();
+    expect(queries.listAlbums).toHaveBeenLastCalledWith(50, 50, { entity: "albums", offset: 50 });
+    act(() => jest.runOnlyPendingTimers());
+    jest.useRealTimers();
+  });
+
+  it("resets the saved pixel offset when switching between grid and list layouts", () => {
+    jest.useFakeTimers();
+    (queries.listAlbums as jest.Mock).mockReturnValue({ items: [album] });
+    const view = render(<LibraryExplorer queries={queries} />);
+    const scrollToOffset = jest.fn();
+    const currentList = view.UNSAFE_getByType(FlatList);
+    if (currentList.props.ref && typeof currentList.props.ref === "object") currentList.props.ref.current = { scrollToOffset };
+    fireEvent.scroll(currentList, { nativeEvent: { contentOffset: { x: 0, y: 720 } } });
+    fireEvent.press(screen.getByRole("button", { name: "List view" }));
+    view.UNSAFE_getByType(FlatList).props.onContentSizeChange?.(320, 900);
+    expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+    fireEvent.press(screen.getByLabelText("Blue · Artist"));
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.getByLabelText("Blue · Artist")).toBeTruthy();
+    view.UNSAFE_getByType(FlatList).props.onContentSizeChange?.(320, 900);
     expect(scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
     act(() => jest.runOnlyPendingTimers());
     jest.useRealTimers();

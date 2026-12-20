@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ActivityIndicator, FlatList, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native";
 import type { createLibraryQueries, AlbumDto, TrackDto } from "../application/library-queries";
 
 type Queries = ReturnType<typeof createLibraryQueries>;
@@ -9,19 +9,23 @@ type Props = {
   initialArtistId?: string | undefined;
   initialGenreId?: string | undefined;
   loading?: boolean;
-  renderArtwork?: (album: { title: string; artworkUri: string | null }) => ReactNode;
+  renderArtwork?: (album: { title: string; artworkUri: string | null; size?: number }) => ReactNode;
   onPlayTrack?: (trackId: string, albumId: string) => void;
   onPlayAlbum?: (albumId: string) => void;
   favourites?: { isFavourite: (id: string) => boolean; setFavourite: (id: string, value: boolean) => void };
 };
 type PageState = { entity: "albums" | "artists" | "genres" | "tracks"; offset: number; artistId?: string; genreId?: string };
 type SearchType = "all" | "albums" | "artists" | "genres" | "tracks";
-type Row = { key: string; label: string; action?: () => void; heading?: boolean; album?: AlbumDto; favouriteId?: string; unavailable?: boolean };
+type Row = { key: string; label: string; action?: () => void; heading?: boolean; album?: AlbumDto; albums?: AlbumDto[]; favouriteId?: string; unavailable?: boolean };
 const size = 50;
 const card = { padding: 14, marginVertical: 4, backgroundColor: "white", borderRadius: 10 } as const;
 
 /** Cached, local-only library explorer. The composition root supplies query and playback dependencies. */
 export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, initialGenreId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum, favourites }: Props) {
+  const { width } = useWindowDimensions();
+  const gridColumns = width >= 600 ? 3 : 2;
+  const gridCellWidth = Math.max(0, (width - 32 - 8 * (gridColumns - 1)) / gridColumns);
+  const gridArtworkSize = Math.max(0, Math.floor(gridCellWidth - 16));
   const [page, setPage] = useState<PageState>({
     entity: "albums", offset: 0, ...(initialArtistId ? { artistId: initialArtistId } : {}), ...(initialGenreId ? { genreId: initialGenreId } : {}),
   });
@@ -35,10 +39,18 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   const [favouriteError, setFavouriteError] = useState(false);
   const [favouritesMode, setFavouritesMode] = useState(false);
   const [favouritesOffset, setFavouritesOffset] = useState(0);
+  const [albumLayout, setAlbumLayout] = useState<"grid" | "list">("grid");
   const listRef = useRef<FlatList<Row> | null>(null);
   const browseScrollOffset = useRef(0);
   const returnToBrowse = useRef(false);
   const pendingScroll = useRef<{ offset: number } | null>(null);
+  const previousGridColumns = useRef(gridColumns);
+  useEffect(() => {
+    if (previousGridColumns.current === gridColumns) return;
+    previousGridColumns.current = gridColumns;
+    browseScrollOffset.current = 0;
+    pendingScroll.current = { offset: 0 };
+  }, [gridColumns]);
   const openAlbum = (id: string, fromBrowse: boolean) => {
     returnToBrowse.current = fromBrowse;
     pendingScroll.current = { offset: 0 };
@@ -117,7 +129,12 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     }
   } else if (page.entity === "albums") {
     group(page.artistId ? "Albums by artist" : page.genreId ? "Albums in genre" : "Albums", "list:title");
-    for (const item of list.albums) albumRow(item);
+    if (!page.artistId && !page.genreId && albumLayout === "grid") {
+      for (let index = 0; index < list.albums.length; index += gridColumns) {
+        const albums = list.albums.slice(index, index + gridColumns);
+        rows.push({ key: `album-grid:${albums[0]!.id}`, label: "", albums });
+      }
+    } else for (const item of list.albums) albumRow(item);
     if (page.artistId || page.genreId) {
       group("Tracks", "filtered:tracks");
       for (const item of list.tracks) trackRow(item);
@@ -163,7 +180,16 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   return <View style={{ flex: 1, padding: 16, backgroundColor: "#f8f8fb" }}>
     <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700" }}>Library</Text>
     <TextInput accessibilityLabel="Search library" placeholder="Search albums, artists, genres, tracks" value={search} onChangeText={value => { setSearch(value); setSearchMode(true); }} style={{ backgroundColor: "white", padding: 12, marginVertical: 10 }} />
-    {albumId || searchMode || favouritesMode ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text>{albumId && searchOrigin ? "Back to search results" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text>{shortcutTitle(entity)}</Text></Pressable>)}<Pressable accessibilityRole="button" onPress={() => { setFavouritesOffset(0); setFavouriteVersion(value => value + 1); setFavouritesMode(true); }} style={card}><Text>{shortcutTitle("favourites")}</Text></Pressable></View>}
+     {albumId || searchMode || favouritesMode ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text>{albumId && searchOrigin ? "Back to search results" : "Back to library"}</Text></Pressable> : <View style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["albums", "artists", "genres", "tracks"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: page.entity === entity }} onPress={() => setPage({ entity, offset: 0 })} style={card}><Text>{shortcutTitle(entity)}</Text></Pressable>)}<Pressable accessibilityRole="button" onPress={() => { setFavouritesOffset(0); setFavouriteVersion(value => value + 1); setFavouritesMode(true); }} style={card}><Text>{shortcutTitle("favourites")}</Text></Pressable></View>}
+     {!albumId && !searchMode && !favouritesMode && page.entity === "albums" && !page.artistId && !page.genreId && <View accessibilityRole="tablist" style={{ flexDirection: "row" }}>
+       {(["grid", "list"] as const).map(layout => <Pressable key={layout} accessibilityRole="button" accessibilityLabel={layout === "grid" ? "Grid view" : "List view"} accessibilityState={{ selected: albumLayout === layout }}
+         onPress={() => {
+           if (albumLayout === layout) return;
+           setAlbumLayout(layout);
+           browseScrollOffset.current = 0;
+           pendingScroll.current = { offset: 0 };
+         }} style={card}><Text>{layout === "grid" ? "Grid" : "List"}</Text></Pressable>)}
+     </View>}
     {searchMode && <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap" }}>{(["all", "albums", "artists", "genres", "tracks"] as const).map(type => <Pressable key={type} accessibilityRole="button" accessibilityLabel={type === "all" ? "All" : type[0]!.toUpperCase() + type.slice(1)} accessibilityState={{ selected: searchType === type }} onPress={() => setSearchType(type)} style={card}><Text>{type === "all" ? "All" : type[0]!.toUpperCase() + type.slice(1)}</Text></Pressable>)}</View>}
     {albumId && detail && <View>{renderArtwork?.({ title: detail.title, artworkUri: detail.artworkUri })}</View>}
     {albumId && detail && favourites && <Pressable accessibilityRole="button"
@@ -196,7 +222,13 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
       }}
       renderItem={({ item }) => item.heading
       ? <Text accessibilityRole="header" style={{ fontWeight: "700", fontSize: 18, paddingVertical: 8 }}>{item.label}</Text>
-      : <View style={card}>{item.album && renderArtwork?.({ title: item.album.title, artworkUri: item.album.artworkUri })}{item.favouriteId && favourites && <Pressable accessibilityRole="button" accessibilityLabel={`${favourites.isFavourite(item.favouriteId) ? "Remove" : "Add"} ${item.label} favourite`} accessibilityState={{ selected: favourites.isFavourite(item.favouriteId) }} onPress={() => { try { const removing = favourites.isFavourite(item.favouriteId!); favourites.setFavourite(item.favouriteId!, !removing); setFavouriteError(false); if (favouritesMode && removing) setFavouritesOffset(0); setFavouriteVersion(value => value + 1); } catch { setFavouriteError(true); } }}><Text>{favourites.isFavourite(item.favouriteId) ? "Remove from favourites" : "Add to favourites"}</Text></Pressable>}{item.unavailable && <Text>This item is no longer available in the local library.</Text>}{item.action
+       : item.albums ? <View style={{ flexDirection: "row", gap: 8 }}>{item.albums.map(album => <View key={album.id} style={{ width: gridCellWidth, padding: 8, backgroundColor: "white", borderRadius: 10 }}>
+         <Pressable accessibilityRole="button" accessibilityLabel={`${album.title} · ${album.artistName ?? "Unknown artist"}`} onPress={() => { setSearchOrigin(false); openAlbum(album.id, true); }}>
+           {renderArtwork?.({ title: album.title, artworkUri: album.artworkUri, size: gridArtworkSize })}
+           <Text>{album.title}</Text><Text>{album.artistName ?? "Unknown artist"}</Text>
+         </Pressable>
+       </View>)}</View>
+       : <View style={card}>{item.album && renderArtwork?.({ title: item.album.title, artworkUri: item.album.artworkUri, size: 56 })}{item.favouriteId && favourites && <Pressable accessibilityRole="button" accessibilityLabel={`${favourites.isFavourite(item.favouriteId) ? "Remove" : "Add"} ${item.label} favourite`} accessibilityState={{ selected: favourites.isFavourite(item.favouriteId) }} onPress={() => { try { const removing = favourites.isFavourite(item.favouriteId!); favourites.setFavourite(item.favouriteId!, !removing); setFavouriteError(false); if (favouritesMode && removing) setFavouritesOffset(0); setFavouriteVersion(value => value + 1); } catch { setFavouriteError(true); } }}><Text>{favourites.isFavourite(item.favouriteId) ? "Remove from favourites" : "Add to favourites"}</Text></Pressable>}{item.unavailable && <Text>This item is no longer available in the local library.</Text>}{item.action
         ? <Pressable accessibilityRole="button" accessibilityLabel={item.label} onPress={item.action}><Text>{item.label}</Text></Pressable>
         : <Text>{item.label}</Text>}</View>} />
     {favouritesMode && favouriteLoad && "result" in favouriteLoad && (favouritesOffset > 0 || favouriteCanNext) && <View style={{ flexDirection: "row" }}>

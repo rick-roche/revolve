@@ -196,10 +196,10 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
         <LibraryExplorer key={revision} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
           onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
           favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
-          renderArtwork={({ title, artworkUri }) => (
+          renderArtwork={({ title, artworkUri, size = 56 }) => (
           demo
-            ? <AlbumArtwork label={title} uri={null} />
-            : <CachedAlbumArtwork label={title} path={artworkUri} resolve={resolveArtwork} />
+            ? <AlbumArtwork label={title} uri={null} size={size} />
+            : <CachedAlbumArtwork label={title} path={artworkUri} resolve={resolveArtwork} size={size} />
          )} />
         </View>
       )}
