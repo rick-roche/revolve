@@ -93,6 +93,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   };
   const detail = albumId ? queries.getAlbum(albumId) : undefined;
   const isFavourite = albumId && favourites ? favourites.isFavourite(albumId) : false;
+  const trackIsFavourite = trackId && favourites ? favourites.isFavourite(trackId) : false;
   const detailTracks = useMemo(() => albumId ? queries.listTracks(detailOffset, size, { albumId }).items : [], [queries, albumId, detailOffset]);
   const searchResults = useMemo(() => searchMode && search.trim() ? queries.search(search.trim(), 100) : { albums: [], artists: [], genres: [], tracks: [] }, [queries, search, searchMode]);
   const genreLoad: GenreLoad | undefined = (() => {
@@ -344,7 +345,18 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
         } catch {
           setFavouriteError(true);
         }
-      }} style={card}><Text>{isFavourite ? "Remove from favourites" : "Add to favourites"}</Text></Pressable>}
+       }} style={card}><Text>{isFavourite ? "Remove from favourites" : "Add to favourites"}</Text></Pressable>}
+    {trackId && trackLoad?.status === "loaded" && favourites && <Pressable accessibilityRole="button"
+      accessibilityState={{ selected: trackIsFavourite }}
+      onPress={() => {
+        try {
+          favourites.setFavourite(trackId, !trackIsFavourite);
+          setFavouriteError(false);
+          setFavouriteVersion(value => value + 1);
+        } catch {
+          setFavouriteError(true);
+        }
+      }} style={card}><Text>{trackIsFavourite ? "Remove from favourites" : "Add to favourites"}</Text></Pressable>}
     {favouriteError && <Text accessibilityRole="alert">Couldn’t update favourite. Please try again.</Text>}
     {loading && <ActivityIndicator accessibilityLabel="Loading library" />}
     {!loading && favouritesMode && favouriteLoad && "error" in favouriteLoad && <View><Text accessibilityRole="alert">Couldn’t load favourites. Please try again.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry favourites" onPress={() => setFavouriteVersion(value => value + 1)} style={card}><Text>Retry</Text></Pressable></View>}

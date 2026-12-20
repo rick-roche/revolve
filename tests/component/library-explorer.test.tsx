@@ -75,6 +75,49 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByLabelText("Blue Song · Blue")).toBeTruthy();
   });
 
+  it("toggles a track favourite by stable track id and shows it in Favourites", () => {
+    const saved = new Set<string>();
+    const favouriteActions = {
+      isFavourite: (id: string) => saved.has(id),
+      setFavourite: (id: string, value: boolean) => value ? saved.add(id) : saved.delete(id),
+    };
+    const localQueries = {
+      ...queries,
+      countFavourites: () => saved.has("track-1") ? 1 : 0,
+      listFavourites: () => ({
+        items: saved.has("track-1")
+          ? [{ id: "track-1", kind: "track" as const, label: "Blue Song · Blue", available: true, albumId: "album-1" }]
+          : [],
+        totalCount: saved.has("track-1") ? 1 : 0,
+      }),
+    } as unknown as ReturnType<typeof createLibraryQueries>;
+    const view = render(<LibraryExplorer queries={localQueries} favourites={favouriteActions} />);
+    fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
+    fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
+    expect(screen.getByRole("button", { name: "Add to favourites" })).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Add to favourites" }));
+    expect(saved.has("track-1")).toBe(true);
+    expect(screen.getByRole("button", { name: "Remove from favourites" }).props.accessibilityState).toEqual({ selected: true });
+    view.unmount();
+    render(<LibraryExplorer queries={localQueries} favourites={favouriteActions} />);
+    fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
+    fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
+    expect(screen.getByRole("button", { name: "Remove from favourites" }).props.accessibilityState).toEqual({ selected: true });
+    fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    fireEvent.press(screen.getByRole("button", { name: /^Favourites/ }));
+    expect(screen.getByLabelText("Blue Song · Blue")).toBeTruthy();
+  });
+
+  it("keeps track favourite state truthful when the mutation fails", () => {
+    const favouriteActions = { isFavourite: () => false, setFavourite: () => { throw new Error("write failed"); } };
+    render(<LibraryExplorer queries={queries} favourites={favouriteActions} />);
+    fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
+    fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
+    fireEvent.press(screen.getByRole("button", { name: "Add to favourites" }));
+    expect(screen.getByRole("button", { name: "Add to favourites" }).props.accessibilityState).toEqual({ selected: false });
+    expect(screen.getByRole("alert").props.children).toBe("Couldn’t update favourite. Please try again.");
+  });
+
   it("hides track detail while loading without looking it up, then restores it", () => {
     const view = render(<LibraryExplorer queries={queries} />);
     fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
