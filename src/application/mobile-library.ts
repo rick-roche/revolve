@@ -13,6 +13,9 @@ export type LibraryMode = "demo" | "sonos";
 
 export function openMobileLibrary(mode: LibraryMode) {
   const demo = mode === "demo";
+  if (demo && (typeof __DEV__ !== "boolean" || __DEV__ !== true)) {
+    throw new Error("Demo libraries are only available in development.");
+  }
   const db = demo ? openDemoDatabase() : openAppDatabase();
   try {
     const library = createCachedLibrary(db, demo ? "demo" : "sonos:local", {

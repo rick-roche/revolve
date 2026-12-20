@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAlbumSession, createDemoAlbumSession } from "../album-session";
 
 describe("createAlbumSession", () => {
@@ -314,6 +314,9 @@ function offline() {
 }
 
 describe("createDemoAlbumSession", () => {
+  beforeEach(() => vi.stubGlobal("__DEV__", true));
+  afterEach(() => vi.unstubAllGlobals());
+
   it("browses albums, returns tracks in disc/position order, and starts from a selected track", async () => {
     const session = createDemoAlbumSession();
     const page = await session.listAlbums(null);

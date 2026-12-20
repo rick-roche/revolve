@@ -283,8 +283,8 @@ export default function HomeScreen() {
         <ActionButton label="Edit Home" onPress={() => router.push({ pathname: "/home-editor", params: mode === "demo" ? { mode: "demo" } : { mode: "cached" } })} disabled={loading} />
         <ActionButton label="History & enrichment" onPress={() => router.push({ pathname: "/integrations", params: mode === "demo" ? { mode: "demo" } : { mode: "cached" } })} disabled={loading} />
         <ActionButton label="Personal data backup" onPress={() => router.push("/personal-data")} disabled={loading} />
-        <ActionButton label="Open playback demo" onPress={() => router.push("/playback-demo")} disabled={loading} />
-        {!mode && <HomeRails />}
+        {__DEV__ && <ActionButton label="Open playback demo" onPress={() => router.push("/playback-demo")} disabled={loading} />}
+        {!mode && <HomeRails allowDemo={__DEV__} />}
 
         {!mode && (
           <View style={{ gap: 10 }}>
@@ -326,7 +326,7 @@ export default function HomeScreen() {
                 />
               </View>
             )}
-            <ActionButton label="Open demo library" onPress={() => connectAndLoad("demo")} disabled={loading} />
+            {__DEV__ && <ActionButton label="Open demo library" onPress={() => connectAndLoad("demo")} disabled={loading} />}
           </View>
         )}
 

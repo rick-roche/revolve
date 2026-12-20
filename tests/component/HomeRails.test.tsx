@@ -42,7 +42,7 @@ describe("Home rails appearance", () => {
   ] as const)("uses the system %s palette for text and surfaces", async (scheme, palette) => {
     jest.mocked(useColorScheme).mockReturnValue(scheme);
 
-    render(<HomeRails />);
+    render(<HomeRails allowDemo />);
 
     expect(screen.getByText("Show demo previews").props.style).toEqual(
       expect.objectContaining({ color: palette.textPrimary }),

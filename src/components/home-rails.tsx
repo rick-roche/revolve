@@ -114,16 +114,18 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
   );
 }
 
-export function HomeRails() {
+export function HomeRails({ allowDemo }: { allowDemo: boolean }) {
   const [mode, setMode] = useState<LibraryMode>("sonos");
   const [attempt, setAttempt] = useState(0);
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const styles = createStyles(colors);
   return (
     <View style={styles.section}>
-      <Pressable accessibilityRole="button" onPress={() => setMode(mode === "demo" ? "sonos" : "demo")} style={styles.button}>
-        <Text style={styles.buttonText}>{mode === "demo" ? "Show saved Sonos previews" : "Show demo previews"}</Text>
-      </Pressable>
+      {allowDemo && (
+        <Pressable accessibilityRole="button" onPress={() => setMode(mode === "demo" ? "sonos" : "demo")} style={styles.button}>
+          <Text style={styles.buttonText}>{mode === "demo" ? "Show saved Sonos previews" : "Show demo previews"}</Text>
+        </Pressable>
+      )}
       {mode === "demo" && <Text style={styles.copy}>Demo library · No speaker connected</Text>}
       <RailsForLibrary key={`${mode}:${attempt}`} mode={mode} retry={() => setAttempt(value => value + 1)} />
     </View>

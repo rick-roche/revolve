@@ -20,6 +20,7 @@ export function createAlbumSession(ipAddress: string, fetchFn: SonosFetch): Albu
 
 /** Fully in-memory demo session; it does not connect to or control a speaker. */
 export function createDemoAlbumSession(): AlbumSession {
+  if (typeof __DEV__ !== "boolean" || __DEV__ !== true) throw new Error("Demo playback is only available in development.");
   const catalogue = generateCatalogue({ count: 40, random: { next: () => 0.37 } });
   let queue: AlbumSessionTrack[] = [];
   let current: AlbumSessionTrack | undefined;
