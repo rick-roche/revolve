@@ -1,4 +1,4 @@
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Text, Pressable, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -11,7 +11,21 @@ import { isDemoModeBlocked, isDemoModeInput } from "../../src/routes/demo-mode";
 type Library = ReturnType<typeof openMobileLibrary>;
 export default function MixesScreen({ mode: suppliedMode }: { mode?: string }) {
   const params = useLocalSearchParams<{ mode?: string }>();
-  if (isDemoModeBlocked(params.mode, suppliedMode)) return <Redirect href="/" />;
+  const router = useRouter();
+  if (isDemoModeBlocked(params.mode, suppliedMode)) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: "#f8f8fb" }}>
+        <View style={{ padding: 20 }}>
+          <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: "700" }}>
+            Demo mode is unavailable in this build
+          </Text>
+          <Pressable accessibilityRole="button" onPress={() => router.replace("/(tabs)/mixes?mode=cached")}>
+            <Text style={{ minHeight: 44, padding: 12 }}>Open cached mixes</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
   const requestedMode = suppliedMode ?? (isDemoModeInput(params.mode) ? "demo" : "cached");
   return <MixesContent mode={requestedMode === "demo" ? "demo" : "cached"} />;
 }

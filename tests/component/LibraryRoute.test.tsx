@@ -1,13 +1,14 @@
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { useLocalSearchParams } from "expo-router";
 import * as mockReact from "react";
 import { Text as mockText } from "react-native";
 import LibraryScreen from "../../app/(tabs)/library";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 
+const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
-  useRouter: () => ({ back: jest.fn(), canGoBack: () => false, replace: jest.fn() }),
+  useRouter: () => ({ back: jest.fn(), canGoBack: () => false, replace: mockReplace }),
   Redirect: ({ href }: { href: string }) => mockReact.createElement(mockText, { testID: "redirect" }, href),
 }));
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
@@ -44,12 +45,17 @@ describe("library route demo-mode boundary", () => {
 
   afterAll(() => setDevMode(originalDev ?? true));
 
-  it.each(["demo", ["cached", "demo"]])("redirects release requests containing demo (%p) before opening a library", mode => {
+  it.each(["demo", ["cached", "demo"]])("shows a safe unavailable state for release demo request %p before opening a library", mode => {
     params.mockReturnValue({ mode } as ReturnType<typeof useLocalSearchParams>);
 
     render(<LibraryScreen />);
 
-    expect(screen.getByTestId("redirect")).toHaveTextContent("/");
+    expect(screen.getByText("Demo mode is unavailable in this build")).toBeTruthy();
+    expect(screen.queryByTestId("redirect")).toBeNull();
+    expect(openLibrary).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Open cached library" })).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Open cached library" }));
+    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/library?mode=cached");
     expect(openLibrary).not.toHaveBeenCalled();
   });
 
@@ -61,5 +67,17 @@ describe("library route demo-mode boundary", () => {
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).toHaveBeenCalledWith("sonos");
     expect(screen.queryByText("Open demo library")).toBeNull();
+  });
+
+  it("recovers to cached library after the route receives cached params", () => {
+    params.mockReturnValue({ mode: "demo", albumId: "unsafe-stale-selection" });
+    const route = render(<LibraryScreen />);
+    expect(openLibrary).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByRole("button", { name: "Open cached library" }));
+    expect(openLibrary).not.toHaveBeenCalled();
+
+    params.mockReturnValue({ mode: "cached" });
+    route.rerender(<LibraryScreen />);
+    expect(openLibrary).toHaveBeenCalledWith("sonos");
   });
 });

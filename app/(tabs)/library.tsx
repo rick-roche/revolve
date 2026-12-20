@@ -1,5 +1,5 @@
 import { fetch as expoFetch } from "expo/fetch";
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -203,7 +203,17 @@ type LibraryRouteParams = {
 
 export default function LibraryScreen() {
   const params = useLocalSearchParams<LibraryRouteParams>();
-  if (rejectsLibraryDemoRoute(params.mode, __DEV__)) return <Redirect href="/" />;
+  const router = useRouter();
+  if (rejectsLibraryDemoRoute(params.mode, __DEV__)) {
+    return (
+      <SafeAreaView style={styles.screen}>
+        <View style={styles.navigation}>
+          <Text accessibilityRole="header" style={styles.copy}>Demo mode is unavailable in this build</Text>
+          <LibraryButton title="Open cached library" onPress={() => router.replace("/(tabs)/library?mode=cached")} />
+        </View>
+      </SafeAreaView>
+    );
+  }
   return <LibraryScreenContent params={params} />;
 }
 

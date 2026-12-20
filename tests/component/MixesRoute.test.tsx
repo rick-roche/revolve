@@ -5,10 +5,11 @@ import MixesScreen from "../../app/(tabs)/mixes";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 
 const effects = { simulatorConstructions: 0 };
+const mockReplace = jest.fn();
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
-  useRouter: () => ({ back: jest.fn(), canGoBack: () => false, replace: jest.fn() }),
+  useRouter: () => ({ back: jest.fn(), canGoBack: () => false, replace: mockReplace }),
   Redirect: ({ href }: { href: string }) => {
     const { Text } = jest.requireActual("react-native");
     return <Text testID="redirect">{href}</Text>;
@@ -56,6 +57,7 @@ describe("Mixes simulator boundary", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockReplace.mockClear();
     effects.simulatorConstructions = 0;
     params.mockReturnValue({});
     setDevMode(false);
@@ -66,12 +68,17 @@ describe("Mixes simulator boundary", () => {
   it.each([
     ["single demo mode", "demo"],
     ["repeated demo mode", ["cached", "demo"]],
-  ])("blocks a production %s link before opening fixtures", (_name, mode) => {
+  ])("shows an unavailable state for a production %s link before opening fixtures", (_name, mode) => {
     params.mockReturnValue({ mode });
 
     render(<MixesScreen />);
 
-    expect(screen.getByTestId("redirect")).toHaveTextContent("/");
+    expect(screen.getByText("Demo mode is unavailable in this build")).toBeTruthy();
+    expect(screen.queryByTestId("redirect")).toBeNull();
+    expect(openLibrary).not.toHaveBeenCalled();
+    expect(effects.simulatorConstructions).toBe(0);
+    fireEvent.press(screen.getByRole("button", { name: "Open cached mixes" }));
+    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/mixes?mode=cached");
     expect(openLibrary).not.toHaveBeenCalled();
     expect(effects.simulatorConstructions).toBe(0);
   });
@@ -83,6 +90,21 @@ describe("Mixes simulator boundary", () => {
     expect(await screen.findByText("Test track")).toBeTruthy();
     fireEvent.press(screen.getByText("Surprise me"));
     expect(screen.queryByText("Play mix in simulator")).toBeNull();
+    expect(effects.simulatorConstructions).toBe(0);
+  });
+
+  it("recovers to cached mixes after the route receives cached params", () => {
+    params.mockReturnValue({ mode: "demo" });
+    const route = render(<MixesScreen />);
+    expect(openLibrary).not.toHaveBeenCalled();
+    expect(effects.simulatorConstructions).toBe(0);
+    fireEvent.press(screen.getByRole("button", { name: "Open cached mixes" }));
+    expect(openLibrary).not.toHaveBeenCalled();
+    expect(effects.simulatorConstructions).toBe(0);
+
+    params.mockReturnValue({ mode: "cached" });
+    route.rerender(<MixesScreen />);
+    expect(openLibrary).toHaveBeenCalledWith("sonos");
     expect(effects.simulatorConstructions).toBe(0);
   });
 
