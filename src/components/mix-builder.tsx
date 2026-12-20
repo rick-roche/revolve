@@ -50,6 +50,15 @@ function Button({ title, onPress }: { title: string; onPress: () => void }) {
   const touchTarget = minimumTouchTarget[Platform.OS === "ios" ? "ios" : "android"];
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled: false }} style={{ minHeight: touchTarget, padding: spacing.sm, backgroundColor: colors.elevated, borderRadius: 8, justifyContent: "center" }} onPress={onPress}><Text style={{ color: colors.textPrimary, fontSize: 16 }}>{title}</Text></Pressable>;
 }
+function allPages<T>(read: (offset: number, limit: number) => { items: T[] }): T[] {
+  const items: T[] = [];
+  const pageSize = 500;
+  for (;;) {
+    const page = read(items.length, pageSize).items;
+    items.push(...page);
+    if (page.length < pageSize) return items;
+  }
+}
 function GroupEditor({ group, change, depth, options }: { group: Group; change: (next: Group) => void; depth: number; options: { artists: {id:string;name:string}[]; genres: {id:string;name:string}[] } }) {
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const key = "all" in group ? "all" : "any";
@@ -69,7 +78,7 @@ function GroupEditor({ group, change, depth, options }: { group: Group; change: 
     {depth < 7 && children.length < 99 && <Button title="Add subgroup" onPress={() => change({ [key]: [...children, { all: [] }] })} />}
   </View>;
 }
-export function MixBuilder({ library, simulator }: { library: Library; simulator?: PlaybackProvider }) {
+export function MixBuilder({ library, simulator, onPlayMix }: { library: Library; simulator?: PlaybackProvider; onPlayMix?: (plan: ShufflePlan) => void }) {
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const [entity, setEntity] = useState<"album" | "artist" | "track">("album");
   const [filter, setFilter] = useState<Group>({ all: [] });
@@ -91,10 +100,11 @@ export function MixBuilder({ library, simulator }: { library: Library; simulator
   const save = () => { try { library.saveSmartPlaylist({ ...(id ? { id } : {}), name, query }); setId(undefined); setName(""); refresh(); } catch (error) { Alert.alert("Could not save mix", error instanceof Error ? error.message : "Invalid mix."); } };
   const buildMix = (kind: "surprise" | "track" | "album" | "balanced" | "rediscovery", seed = mixSeed) => {
     try {
-      const albums = library.queries.listAlbums(0, 500).items;
-      const sourceTracks = library.queries.listTracks(0, 500).items;
+      const albums = allPages(library.queries.listAlbums);
+      const sourceTracks = allPages(library.queries.listTracks);
+      const albumsById = new Map(albums.map(album => [album.id, album]));
       const tracks: ShuffleTrack[] = sourceTracks.flatMap(track => {
-        const album = albums.find(item => item.id === track.albumId);
+        const album = albumsById.get(track.albumId);
         if (!album || track.discNumber === null || track.trackNumber === null) return [];
         return [{ id: track.id, albumId: track.albumId, primaryArtistId: album.artistId ?? "unknown", discNumber: track.discNumber, trackNumber: track.trackNumber, playableRef: track.id, title: track.title }];
       });
@@ -123,7 +133,7 @@ export function MixBuilder({ library, simulator }: { library: Library; simulator
     const targetName = rooms.ok ? rooms.value.find(target => target.id === "sim-room-0")?.name ?? "unknown room" : "unknown room";
     setPlayOutcome(`${outcome.status} · ${targetName}${outcome.message ? ` · ${outcome.message}` : ""}`);
   };
-  return <ScrollView style={{ backgroundColor: colors.canvas }} contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+  return <ScrollView style={{ backgroundColor: colors.canvas }} contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.lg + 48, gap: spacing.md }}>
     <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: 28, fontWeight: "600" }}>Mix builder</Text>
     <Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Shuffle mixes</Text>
     {(["surprise", "track", "album", "balanced", "rediscovery"] as const).map(kind => <Button key={kind} title={kind === "surprise" ? "Surprise me" : `${kind[0]!.toUpperCase()}${kind.slice(1)} shuffle`} onPress={() => buildMix(kind)} />)}
@@ -134,6 +144,7 @@ export function MixBuilder({ library, simulator }: { library: Library; simulator
       <Text>Skipped albums: {mixPlan.skippedAlbums.length ? mixPlan.skippedAlbums.map(item => `${item.id} (${item.reason})`).join(", ") : "None"}</Text>
       <Text>Unavoidable repeats: {mixPlan.unavoidableRepeats ?? 0}</Text>
       {simulator && <Button title="Play mix in simulator" onPress={() => { void playMix(); }} />}
+      {onPlayMix && mixPlan.tracks.length > 0 && <Button title="Play mix" onPress={() => onPlayMix(mixPlan)} />}
       {simulator && playOutcome && <Text accessibilityRole="alert">Playback outcome · {playOutcome}</Text>}
     </View>}
     <Text>Entity: {entity}</Text>{(["album", "artist", "track"] as const).map(value => <Button key={value} title={`Select ${value}`} onPress={() => setEntity(value)} />)}

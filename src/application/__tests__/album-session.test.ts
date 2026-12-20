@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAlbumSession, createDemoAlbumSession } from "../album-session";
+import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../album-session";
+
+async function playAlbum(session: AlbumSession, id: string, trackId?: string) {
+  const prepared = await session.preparePlayAlbum(id, trackId);
+  await prepared.play();
+}
 
 describe("createAlbumSession", () => {
   it("accepts any valid IPv4 speaker host and rejects invalid addresses", () => {
@@ -44,6 +49,13 @@ describe("createAlbumSession", () => {
     });
   });
 
+  it("reports valid position and duration from the current Sonos track", async () => {
+    const speaker = offline();
+    speaker.positionInfo = "<RelTime>0:01:12</RelTime><TrackDuration>0:03:45</TrackDuration>";
+    const state = await createAlbumSession(host, speaker.fetchFn).getState();
+    expect(state).toMatchObject({ positionSeconds: 72, durationSeconds: 225 });
+  });
+
   it("allows reading state when the room becomes grouped", async () => {
     const speaker = offline();
     const session = createAlbumSession("192.168.1.193", speaker.fetchFn);
@@ -68,7 +80,7 @@ describe("createAlbumSession", () => {
     const speaker = offline();
     const session = createAlbumSession(host, speaker.fetchFn);
     await session.listAlbums(null);
-    await session.playAlbum("A:ALBUM/A&B", "t1");
+    await playAlbum(session, "A:ALBUM/A&B", "t1");
     expect(speaker.queue).toEqual(["t2", "t1"]);
     expect(speaker.writes).toEqual([
       "RemoveAllTracksFromQueue", "AddURIToQueue", "AddURIToQueue",
@@ -78,12 +90,42 @@ describe("createAlbumSession", () => {
     expect(await session.getState()).toMatchObject({ status: "playing", queueCount: 2, playMode: "NORMAL" });
   });
 
+  it("replaces the queue with explicitly selected tracks in mix order", async () => {
+    const speaker = offline();
+    const session = createAlbumSession(host, speaker.fetchFn);
+    const prepared = await session.preparePlayTracks([
+      { albumId: "A:ALBUM/A&B", trackId: "t1" },
+      { albumId: "A:ALBUM/A&B", trackId: "t2" },
+    ]);
+    expect(speaker.writes).toEqual([]);
+    await prepared.play();
+    expect(speaker.queue).toEqual(["t1", "t2"]);
+    expect(speaker.status).toBe("PLAYING");
+  });
+
+  it("does not alter the queue if a mix track has disappeared", async () => {
+    const speaker = offline();
+    const session = createAlbumSession(host, speaker.fetchFn);
+    const prepared = await session.preparePlayTracks([{ albumId: "A:ALBUM/A&B", trackId: "missing" }]);
+    await expect(prepared.play()).rejects.toThrow(/no longer available/i);
+    expect(speaker.writes).toEqual([]);
+  });
+
+  it("does not alter the queue if it changes while a mix confirmation is open", async () => {
+    const speaker = offline();
+    const session = createAlbumSession(host, speaker.fetchFn);
+    const prepared = await session.preparePlayTracks([{ albumId: "A:ALBUM/A&B", trackId: "t1" }]);
+    speaker.update += 1;
+    await expect(prepared.play()).rejects.toThrow(/queue changed/i);
+    expect(speaker.writes).toEqual([]);
+  });
+
   it("can replace a stopped existing queue larger than the resulting queue limit", async () => {
     const speaker = offline();
     speaker.queue = Array.from({ length: 7561 }, (_, index) => `old${index}`);
     const session = createAlbumSession(host, speaker.fetchFn);
     await session.listAlbums(null);
-    await session.playAlbum("A:ALBUM/A&B");
+    await playAlbum(session, "A:ALBUM/A&B");
     expect(speaker.queue).toEqual(["t2", "t1"]);
   });
 
@@ -101,7 +143,7 @@ describe("createAlbumSession", () => {
     speaker.queue = Array.from({ length: 10_001 }, (_, index) => `old${index}`);
     const session = createAlbumSession(host, speaker.fetchFn);
     await session.listAlbums(null);
-    await expect(session.playAlbum("A:ALBUM/A&B")).rejects.toThrow(/limit/i);
+    await expect(playAlbum(session, "A:ALBUM/A&B")).rejects.toThrow(/limit/i);
     expect(speaker.writes).toEqual([]);
   });
 
@@ -119,7 +161,7 @@ describe("createAlbumSession", () => {
     speaker.ignorePlayModeWrite = true;
     const session = createAlbumSession(host, speaker.fetchFn);
     await session.listAlbums(null);
-    await expect(session.playAlbum("A:ALBUM/A&B")).rejects.toThrow(/unconfirmed after SetPlayMode/i);
+    await expect(playAlbum(session, "A:ALBUM/A&B")).rejects.toThrow(/unconfirmed after SetPlayMode/i);
     expect(speaker.mode).toBe("SHUFFLE_NOREPEAT");
     expect(speaker.writes.slice(-1)).toEqual(["SetPlayMode"]);
   });
@@ -143,12 +185,72 @@ describe("createAlbumSession", () => {
     },
   );
 
-  it("will not clear or append to a queue while transport is active", async () => {
+  it.each(["PLAYING", "PAUSED_PLAYBACK"])("prepares without writes, then replaces a %s queue on confirmation", async status => {
+    const speaker = offline();
+    speaker.status = status;
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    const prepared = await session.preparePlayAlbum("A:ALBUM/A&B");
+    expect(prepared.rooms).toEqual(["Living Room"]);
+    expect(speaker.writes).toEqual([]);
+    await prepared.play();
+    expect(speaker.writes).toEqual([
+      "Stop", "RemoveAllTracksFromQueue", "AddURIToQueue", "AddURIToQueue",
+      "SetAVTransportURI", "SetPlayMode", "Seek", "Play",
+    ]);
+    expect(speaker.queue).toEqual(["t2", "t1"]);
+    expect(speaker.status).toBe("PLAYING");
+  });
+
+  it.each(["queue", "source", "group"])("leaves playback alone if the %s changed while confirmation was open", async changed => {
     const speaker = offline();
     speaker.status = "PLAYING";
     const session = createAlbumSession(host, speaker.fetchFn);
     await session.listAlbums(null);
-    await expect(session.playAlbum("A:ALBUM/A&B")).rejects.toThrow(/stopped/i);
+    const prepared = await session.preparePlayAlbum("A:ALBUM/A&B");
+    if (changed === "queue") speaker.update += 1;
+    if (changed === "source") speaker.source = "x-rincon-mp3radio://example.test/stream";
+    if (changed === "group") speaker.grouped = true;
+    await expect(prepared.play()).rejects.toThrow(/changed/i);
+    expect(speaker.writes).toEqual([]);
+    expect(speaker.status).toBe("PLAYING");
+  });
+
+  it("does not clear the queue when the Stop response is lost", async () => {
+    const speaker = offline();
+    speaker.status = "PLAYING";
+    speaker.loseStopReply = true;
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    const prepared = await session.preparePlayAlbum("A:ALBUM/A&B");
+    await expect(prepared.play()).rejects.toThrow(/unconfirmed after Stop/i);
+    expect(speaker.writes).toEqual(["Stop"]);
+    expect(speaker.queue).toEqual(["old1", "old2", "old3", "old4"]);
+  });
+
+  it.each([
+    { action: "RemoveAllTracksFromQueue", writes: ["Stop", "RemoveAllTracksFromQueue"], queue: [] },
+    { action: "AddURIToQueue", writes: ["Stop", "RemoveAllTracksFromQueue", "AddURIToQueue"], queue: ["t2"] },
+  ])("does not start playback or continue editing if $action is unconfirmed", async ({ action, writes, queue }) => {
+    const speaker = offline();
+    speaker.status = "PLAYING";
+    speaker.loseClearReply = action === "RemoveAllTracksFromQueue";
+    if (action === "AddURIToQueue") speaker.addFailure = "lost reply";
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
+    const prepared = await session.preparePlayAlbum("A:ALBUM/A&B");
+
+    await expect(prepared.play()).rejects.toThrow(`unconfirmed after ${action}`);
+    expect(speaker.writes).toEqual(writes);
+    expect(speaker.queue).toEqual(queue);
+    expect(speaker.status).toBe("STOPPED");
+  });
+
+  it("will not append to a queue while transport is active", async () => {
+    const speaker = offline();
+    speaker.status = "PLAYING";
+    const session = createAlbumSession(host, speaker.fetchFn);
+    await session.listAlbums(null);
     await expect(session.appendAlbum("A:ALBUM/A&B")).rejects.toThrow(/stopped/i);
     expect(speaker.writes).toEqual([]);
   });
@@ -158,7 +260,7 @@ describe("createAlbumSession", () => {
     speaker.emptyAuthority = true;
     const session = createAlbumSession(host, speaker.fetchFn);
     await session.listAlbums(null);
-    await session.playAlbum("A:ALBUM/A&B");
+    await playAlbum(session, "A:ALBUM/A&B");
     expect(speaker.writes).toContain("Play");
   });
 
@@ -191,7 +293,9 @@ describe("createAlbumSession", () => {
 
     calls.length = 0;
     speaker.status = "STOPPED";
-    await session.playAlbum("A:ALBUM/A&B");
+    const prepared = await session.preparePlayAlbum("A:ALBUM/A&B");
+    expect(prepared.rooms).toEqual(["Living Room", "Kitchen"]);
+    await prepared.play();
     const queueReads = calls.filter(call => call.queue);
     expect(queueReads.length).toBeGreaterThan(0);
     expect(queueReads.every(call => call.host === host)).toBe(true);
@@ -223,6 +327,9 @@ function offline() {
     ignorePlayModeWrite: false,
     source: `x-rincon-queue:${uuid}#0`,
     status: "STOPPED",
+    positionInfo: "",
+    loseStopReply: false,
+    loseClearReply: false,
     addFailure: undefined as "wrong position" | "wrong URI" | "lost reply" | undefined,
     async fetchFn(url: string, init?: RequestInit) {
       expect(new URL(url).host).toBe(`${host}:1400`);
@@ -234,7 +341,7 @@ function offline() {
       let payload: string;
       switch (action) {
         case "GetZoneGroupState":
-          payload = `<ZoneGroupState>${escape(`<ZoneGroups><ZoneGroup Coordinator="${uuid}"><ZoneGroupMember UUID="${uuid}" Location="http://${host}:1400/xml/device_description.xml"/>${speaker.grouped ? '<ZoneGroupMember UUID="other"/>' : ""}</ZoneGroup></ZoneGroups>`)}</ZoneGroupState>`;
+          payload = `<ZoneGroupState>${escape(`<ZoneGroups><ZoneGroup Coordinator="${uuid}"><ZoneGroupMember UUID="${uuid}" ZoneName="Living Room" Location="http://${host}:1400/xml/device_description.xml"/>${speaker.grouped ? '<ZoneGroupMember UUID="other" ZoneName="Kitchen" Location="http://192.168.1.194:1400/xml/device_description.xml"/>' : ""}</ZoneGroup></ZoneGroups>`)}</ZoneGroupState>`;
           break;
         case "Browse": {
           if (body.includes("<ObjectID>A:ALBUM</ObjectID>")) payload = browse(speaker.albumEntries, (speaker.albumEntries.match(/<container /g) ?? []).length);
@@ -255,18 +362,21 @@ function offline() {
           payload = `<PlayMode>${speaker.mode}</PlayMode><RecQualityMode>NOT_IMPLEMENTED</RecQualityMode>`;
           break;
         case "GetPositionInfo":
-          payload = `<Track>${speaker.selected}</Track><TrackMetaData>${escape(didl(track("Q:0/1", "Current track", 1, 1)))}</TrackMetaData><TrackURI>${resource(speaker.queue[speaker.selected - 1] ?? "")}</TrackURI>`;
+          payload = `<Track>${speaker.selected}</Track><TrackMetaData>${escape(didl(track("Q:0/1", "Current track", 1, 1)))}</TrackMetaData><TrackURI>${resource(speaker.queue[speaker.selected - 1] ?? "")}</TrackURI>${speaker.positionInfo}`;
           break;
         case "GetMediaInfo":
           payload = `<CurrentURI>${speaker.source}</CurrentURI>`;
           break;
         case "RemoveAllTracksFromQueue":
+          expect(speaker.status).toBe("STOPPED");
           speaker.writes.push(action);
           speaker.queue = [];
           speaker.update += 1;
+          if (speaker.loseClearReply) throw new Error("connection lost after clearing");
           payload = "";
           break;
         case "AddURIToQueue": {
+          expect(speaker.status).toBe("STOPPED");
           speaker.writes.push(action);
           const next = speaker.queue.length + 1;
           expect(value("DesiredFirstTrackNumberEnqueued")).toBe(String(next));
@@ -302,6 +412,7 @@ function offline() {
         case "Stop":
           speaker.writes.push(action);
           speaker.status = { Play: "PLAYING", Pause: "PAUSED_PLAYBACK", Stop: "STOPPED" }[action];
+          if (action === "Stop" && speaker.loseStopReply) throw new Error("connection lost after stop");
           payload = "";
           break;
         default: throw new Error(`Unexpected action ${action}`);
@@ -324,7 +435,7 @@ describe("createDemoAlbumSession", () => {
     const album = await session.getAlbum(page.albums[0]!.id);
     expect(album.tracks).toEqual([...album.tracks].sort((a, b) => a.disc - b.disc || a.position - b.position));
 
-    await session.playAlbum(album.id, album.tracks[1]!.id);
+    await playAlbum(session, album.id, album.tracks[1]!.id);
     expect(await session.getState()).toMatchObject({ status: "playing", title: album.tracks[1]!.title, queueCount: album.tracks.length });
   });
 
@@ -333,10 +444,10 @@ describe("createDemoAlbumSession", () => {
     const page = await session.listAlbums(null);
     const first = await session.getAlbum(page.albums[0]!.id);
     const second = await session.getAlbum(page.albums[1]!.id);
-    await session.playAlbum(first.id);
+    await playAlbum(session, first.id);
     await session.appendAlbum(second.id);
     expect(await session.getState()).toMatchObject({ status: "playing", title: first.tracks[0]!.title, queueCount: first.tracks.length + second.tracks.length });
-    await expect(session.playAlbum(first.id, second.tracks[0]!.id)).rejects.toThrow(/not in this album/);
+    await expect(playAlbum(session, first.id, second.tracks[0]!.id)).rejects.toThrow(/not in this album/);
   });
 
   it("validates pagination cursors and exposes transport controls", async () => {

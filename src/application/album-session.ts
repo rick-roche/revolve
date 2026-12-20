@@ -9,12 +9,12 @@ export type AlbumSessionTrack = { id: string; title: string; disc: number; posit
 export interface AlbumSession {
   listAlbums(cursor: string | null): Promise<{ albums: AlbumSessionAlbum[]; nextCursor: string | null }>;
   getAlbum(id: string): Promise<{ id: string; title: string; artist: string; tracks: AlbumSessionTrack[] }>;
-  getState(): Promise<{ status: string; title?: string; queueCount: number; playMode?: string }>;
-  playAlbum(albumId: string, trackId?: string): Promise<void>;
+  getState(): Promise<{ status: string; title?: string; queueCount: number; playMode?: string; positionSeconds?: number; durationSeconds?: number }>;
+  preparePlayAlbum(albumId: string, trackId?: string): Promise<{ rooms: string[]; play: () => Promise<void> }>;
   appendAlbum(albumId: string): Promise<void>;
   control(action: "play" | "pause" | "stop"): Promise<void>;
 }
-export function createAlbumSession(ipAddress: string, fetchFn: SonosFetch): AlbumSession {
+export function createAlbumSession(ipAddress: string, fetchFn: SonosFetch) {
   return createSonosAlbums(ipAddress, fetchFn);
 }
 
@@ -48,13 +48,15 @@ export function createDemoAlbumSession(): AlbumSession {
     },
     async getAlbum(id) { return album(id); },
     async getState() { return { status, ...(current ? { title: current.title } : {}), queueCount: queue.length }; },
-    async playAlbum(albumId, trackId) {
+    async preparePlayAlbum(albumId, trackId) {
       const selectedAlbum = album(albumId);
       const index = trackId === undefined ? 0 : selectedAlbum.tracks.findIndex(track => track.id === trackId);
       if (index < 0) throw new Error("Selected track is not in this album.");
-      queue = selectedAlbum.tracks;
-      current = queue[index];
-      status = "playing";
+      return { rooms: [], play: async () => {
+        queue = selectedAlbum.tracks;
+        current = queue[index];
+        status = "playing";
+      } };
     },
     async appendAlbum(albumId) { queue = [...queue, ...album(albumId).tracks]; },
     async control(action) {

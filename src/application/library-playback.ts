@@ -1,4 +1,30 @@
 import type { AlbumSession } from "./album-session";
+import type { createSonosAlbums } from "../providers/sonos/upnp-albums";
+
+function resolveSonosSource(source: { albumKey: string; trackKey?: string }) {
+  if (!source.albumKey.startsWith("sonos:album:")) throw new Error("Invalid Sonos album source.");
+  const albumId = decodeURIComponent(source.albumKey.slice("sonos:album:".length));
+  if (!albumId.startsWith("A:ALBUM/")) throw new Error("Invalid Sonos album source.");
+  if (source.trackKey === undefined) return { albumId };
+  if (!source.trackKey.startsWith("sonos:track:")) throw new Error("Invalid Sonos track source.");
+  const combined = decodeURIComponent(source.trackKey.slice("sonos:track:".length));
+  const prefix = `${albumId}/`;
+  if (!combined.startsWith(prefix) || combined.length === prefix.length) throw new Error("Track source does not belong to this album.");
+  return { albumId, trackId: combined.slice(prefix.length) };
+}
+
+export async function prepareLibraryMixPlayback(
+  tracks: readonly { albumId: string; id: string }[],
+  getPlaybackSource: (albumId: string, trackId: string) => { albumKey: string; trackKey?: string },
+  session: Pick<ReturnType<typeof createSonosAlbums>, "preparePlayTracks">,
+) {
+  const selection = tracks.map(track => {
+    const source = resolveSonosSource(getPlaybackSource(track.albumId, track.id));
+    if (!source.trackId) throw new Error("The mix track has no playback source.");
+    return { albumId: source.albumId, trackId: source.trackId };
+  });
+  return session.preparePlayTracks(selection);
+}
 
 /** Resolve cached source references against the current provider before permitting a play action. */
 export async function prepareLibraryPlayback(
@@ -9,16 +35,9 @@ export async function prepareLibraryPlayback(
   let albumId = source.albumKey;
   let trackId = source.trackKey;
   if (mode === "sonos") {
-    if (!albumId.startsWith("sonos:album:")) throw new Error("Invalid Sonos album source.");
-    albumId = decodeURIComponent(albumId.slice("sonos:album:".length));
-    if (!albumId.startsWith("A:ALBUM/")) throw new Error("Invalid Sonos album source.");
-    if (trackId !== undefined) {
-      if (!trackId.startsWith("sonos:track:")) throw new Error("Invalid Sonos track source.");
-      const combined = decodeURIComponent(trackId.slice("sonos:track:".length));
-      const prefix = `${albumId}/`;
-      if (!combined.startsWith(prefix) || combined.length === prefix.length) throw new Error("Track source does not belong to this album.");
-      trackId = combined.slice(prefix.length);
-    }
+    const resolved = resolveSonosSource(source);
+    albumId = resolved.albumId;
+    trackId = resolved.trackId;
   }
   let cursor: string | null = null;
   const seen = new Set<string>();
@@ -34,5 +53,5 @@ export async function prepareLibraryPlayback(
   if (trackId !== undefined && !album.tracks.some(track => track.id === trackId)) {
     throw new Error("The selected track is no longer available in this album. Refresh the library.");
   }
-  return { album, play: () => session.playAlbum(albumId, trackId) };
+  return { album, ...await session.preparePlayAlbum(albumId, trackId) };
 }

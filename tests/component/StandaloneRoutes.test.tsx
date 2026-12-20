@@ -1,16 +1,21 @@
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { useLocalSearchParams } from "expo-router";
 import * as mockReact from "react";
 import { Text as mockText } from "react-native";
 import SectionScreen from "../../app/section";
 import HomeEditor from "../../app/home-editor";
 import Integrations from "../../app/integrations";
+import PersonalData from "../../app/personal-data";
 import { openMobileLibrary } from "../../src/application/mobile-library";
+
+const mockBack = jest.fn();
+const mockCanGoBack = jest.fn(() => false);
+const mockReplace = jest.fn();
 
 jest.mock("expo-router", () => {
   return {
     useLocalSearchParams: jest.fn(),
-    useRouter: () => ({ back: jest.fn(), canGoBack: () => false, push: jest.fn(), replace: jest.fn() }),
+    useRouter: () => ({ back: mockBack, canGoBack: mockCanGoBack, push: jest.fn(), replace: mockReplace }),
     Redirect: ({ href }: { href: string }) => mockReact.createElement(mockText, { testID: "redirect" }, href),
   };
 });
@@ -101,5 +106,24 @@ describe("standalone route demo-mode boundary", () => {
 
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).toHaveBeenCalledWith("sonos");
+  });
+});
+
+describe("Settings child Back", () => {
+  it.each([Integrations, PersonalData])("uses history when available and otherwise opens Settings (%p)", Route => {
+    mockBack.mockClear();
+    mockReplace.mockClear();
+    params.mockReturnValue({});
+    mockCanGoBack.mockReturnValueOnce(true);
+    render(<Route />);
+
+    const back = screen.getByRole("button", { name: "Back" });
+    fireEvent.press(back);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    fireEvent.press(back);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith("/settings");
   });
 });

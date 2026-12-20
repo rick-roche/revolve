@@ -1,8 +1,9 @@
 import React from "react";
-import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native";
 import * as ReactNative from "react-native";
 import { FlatList, View } from "react-native";
 import { LibraryExplorer } from "../../src/components/library-explorer";
+import { theme } from "../../src/components/theme";
 import type { createLibraryQueries } from "../../src/application/library-queries";
 
 const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null };
@@ -38,6 +39,24 @@ describe("LibraryExplorer search type filter", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it("uses the dark palette for album browse errors and empty states", () => {
+    jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("dark");
+    const listAlbums = jest.fn(() => ({ items: [] }))
+      .mockImplementationOnce(() => { throw new Error("Catalogue unavailable"); });
+    render(<LibraryExplorer queries={{ ...queries, listAlbums }} />);
+
+    expect(screen.getByRole("alert")).toHaveStyle({ color: theme.dark.textPrimary });
+    fireEvent.press(screen.getByRole("button", { name: "Retry albums" }));
+    expect(screen.getByText("No items in this library")).toHaveStyle({ color: theme.dark.textSecondary });
+  });
+
+  it("uses the dark palette for album titles in the grid", () => {
+    jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("dark");
+    render(<LibraryExplorer queries={{ ...queries, listAlbums: () => ({ items: [album] }) }} />);
+
+    expect(screen.getByText("Blue")).toHaveStyle({ color: theme.dark.textPrimary });
+  });
+
   it("keeps the album title and accessible Play action above a scrollable track list", () => {
     const onPlayAlbum = jest.fn();
     (queries.listTracks as jest.Mock).mockReturnValue({ items: [track] });
@@ -47,6 +66,15 @@ describe("LibraryExplorer search type filter", () => {
     expect(onPlayAlbum).toHaveBeenCalledWith("album-1");
     expect(screen.getByRole("button", { name: "Back to library" })).toBeTruthy();
     expect(screen.getByText("1. Blue Song")).toBeTruthy();
+  });
+
+  it("places album artwork and controls in the scrollable album list header", () => {
+    const view = render(<LibraryExplorer queries={queries} initialAlbumId="album-1"
+      onPlayAlbum={jest.fn()} renderArtwork={() => <View testID="detail-artwork" />} />);
+    const list = view.UNSAFE_getByType(FlatList);
+    expect(list.props.ListHeaderComponent).toBeTruthy();
+    expect(within(list).getByTestId("detail-artwork")).toBeTruthy();
+    expect(within(list).getByRole("button", { name: "Play album Blue" })).toBeTruthy();
   });
 
   it("offers album sort orders and resets paging when the order changes", () => {

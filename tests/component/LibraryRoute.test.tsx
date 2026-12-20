@@ -1,21 +1,27 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useLocalSearchParams } from "expo-router";
 import * as mockReact from "react";
 import { StyleSheet, Text as mockText } from "react-native";
 import * as ReactNative from "react-native";
 import LibraryScreen from "../../app/(tabs)/library";
+import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary } from "../../src/application/mobile-library";
+import { discoverSonosHousehold } from "../../src/application/sonos-discovery";
+import { saveSonosConnection } from "../../src/application/sonos-connection-store";
 import { theme } from "../../src/components/theme";
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
 jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
+  useFocusEffect: (callback: () => void) => mockReact.useEffect(callback, [callback]),
   useRouter: () => ({ back: jest.fn(), canGoBack: () => false, push: mockPush, replace: mockReplace }),
   Redirect: ({ href }: { href: string }) => mockReact.createElement(mockText, { testID: "redirect" }, href),
 }));
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
 jest.mock("../../src/application/mobile-library", () => ({ openMobileLibrary: jest.fn() }));
+jest.mock("../../src/application/sonos-discovery", () => ({ discoverSonosHousehold: jest.fn() }));
+jest.mock("../../src/application/sonos-connection-store", () => ({ saveSonosConnection: jest.fn() }));
 jest.mock("../../src/application/mobile-artwork", () => ({ createMobileArtwork: jest.fn(() => jest.fn()) }));
 jest.mock("../../src/application/album-session", () => ({
   createAlbumSession: jest.fn(),
@@ -59,6 +65,7 @@ describe("library route demo-mode boundary", () => {
       close: jest.fn(),
       getRevision: jest.fn(() => "cached-revision"),
       getActiveSonosHost: jest.fn(() => null),
+      getSelectedSonosConnection: jest.fn(() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })),
       countPlaylists: jest.fn(() => 2),
       queries: makeQueries(),
       listPlaylists: jest.fn((offset = 0, limit = Number.MAX_SAFE_INTEGER) => [
@@ -105,6 +112,97 @@ describe("library route demo-mode boundary", () => {
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).toHaveBeenCalledWith("sonos");
     expect(screen.queryByText("Open demo library")).toBeNull();
+  });
+
+  it("discovers named rooms and selects a playback room without starting playback", async () => {
+    const rooms = [
+      { uuid: "one", name: "Kitchen", host: "192.168.1.10", groupId: "a", isCoordinator: true, hasBondedSatellites: false },
+      { uuid: "two", name: "Lounge", host: "192.168.1.20", groupId: "b", isCoordinator: true, hasBondedSatellites: false },
+    ];
+    jest.mocked(discoverSonosHousehold).mockResolvedValue({ seedHost: rooms[0]!.host, topology: { visibleRooms: rooms, groups: [] } });
+    const library = openLibrary();
+    jest.mocked(library.getSelectedSonosConnection).mockReturnValue({
+      selectedHost: rooms[0]!.host, selectedRoomName: "Kitchen", knownHosts: rooms.map(room => room.host),
+    });
+    params.mockReturnValue({ mode: "cached" });
+
+    render(<LibraryScreen />);
+    expect(screen.getByRole("button", { name: "Speaker: Kitchen" })).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Speaker: Kitchen" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Lounge" })).toBeTruthy());
+    fireEvent.press(screen.getByRole("button", { name: "Lounge" }));
+    expect(saveSonosConnection).toHaveBeenCalledWith({
+      selectedHost: rooms[1]!.host, selectedRoomName: "Lounge", knownHosts: rooms.map(room => room.host),
+    });
+    expect(screen.getByRole("button", { name: "Speaker: Lounge" })).toBeTruthy();
+    expect(prepareLibraryPlayback).not.toHaveBeenCalled();
+  });
+
+  it("shows a recoverable discovery failure without changing the selected room", async () => {
+    jest.mocked(discoverSonosHousehold).mockRejectedValue(new Error("Wi-Fi unavailable"));
+    const library = openLibrary();
+    jest.mocked(library.getSelectedSonosConnection).mockReturnValue({
+      selectedHost: "192.168.1.10", selectedRoomName: "Kitchen", knownHosts: ["192.168.1.10"],
+    });
+    params.mockReturnValue({ mode: "cached" });
+    render(<LibraryScreen />);
+    fireEvent.press(screen.getByRole("button", { name: "Speaker: Kitchen" }));
+    await waitFor(() => expect(screen.getByText("Wi-Fi unavailable")).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Find rooms again" })).toBeTruthy();
+    expect(saveSonosConnection).not.toHaveBeenCalled();
+  });
+
+  it("leaves playback untouched on Cancel and starts it only on confirmation", async () => {
+    const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null, artistId: "artist-1", trackCount: 1 };
+    const source = { albumKey: "sonos:album:blue" };
+    const play = jest.fn(async () => {});
+    const alert = jest.spyOn(ReactNative.Alert, "alert").mockImplementation(() => {});
+    const prepare = jest.mocked(prepareLibraryPlayback);
+    prepare.mockResolvedValue({ album: { id: "blue", title: "Blue", artist: "Artist", tracks: [] }, rooms: ["Living Room"], play });
+    params.mockReturnValue({ mode: "cached", albumId: album.id });
+    openLibrary.mockReturnValue({
+      ...openLibrary(),
+      isFavourite: jest.fn(() => false),
+      getPlaybackSource: jest.fn(() => source),
+      getSelectedSonosConnection: jest.fn(() => ({ selectedHost: "192.168.1.20" })),
+      queries: {
+        ...makeQueries(),
+        getAlbum: jest.fn(() => album),
+        listTracks: jest.fn(() => ({
+          items: [{ id: "track-1", title: "Blue Song", albumTitle: "Blue", albumId: album.id, trackNumber: 1, discNumber: 1 }],
+          offset: 0, limit: 50,
+        })),
+      },
+    } as ReturnType<typeof openMobileLibrary>);
+
+    render(<LibraryScreen />);
+    const pressPlay = () => fireEvent.press(screen.getByRole("button", { name: "Play album Blue" }));
+    pressPlay();
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
+    expect(prepare).toHaveBeenCalledWith("sonos", source, undefined);
+    expect(alert.mock.calls[0]?.[1]).toContain("Living Room");
+    expect(alert.mock.calls[0]?.[2]?.[0]).toMatchObject({ text: "Cancel", style: "cancel" });
+    alert.mock.calls[0]?.[2]?.[0]?.onPress?.();
+    expect(play).not.toHaveBeenCalled();
+
+    pressPlay();
+    await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
+    expect(play).not.toHaveBeenCalled();
+    await act(async () => { alert.mock.calls[1]?.[2]?.[1]?.onPress?.(); });
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Sonos confirmed playback.")).toBeTruthy();
+  });
+
+  it("keeps cached browsing compact and puts maintenance behind labeled Library options", () => {
+    params.mockReturnValue({ mode: "cached" });
+
+    render(<LibraryScreen />);
+
+    expect(screen.getByRole("button", { name: "Library options" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Refresh from Sonos" })).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "Library options" }));
+    expect(screen.getByRole("button", { name: "Refresh from Sonos" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Load Sonos artwork over Wi-Fi" })).toBeTruthy();
   });
 
   it("shows populated and zero local counts, omits an unavailable count, and leaves playlists unchanged", () => {
@@ -164,6 +262,7 @@ describe("library route demo-mode boundary", () => {
       getRevision: jest.fn(() => "cached-revision"),
       getActiveSonosHost: jest.fn(() => null),
       queries: makeQueries(),
+      getSelectedSonosConnection: jest.fn(() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })),
       countPlaylists: jest.fn(() => 0),
       listPlaylists: jest.fn(() => []),
     };
@@ -196,7 +295,8 @@ describe("library route demo-mode boundary", () => {
       getRevision: jest.fn(() => "cached-revision"),
       getActiveSonosHost: jest.fn(() => null),
       queries: makeQueries(),
-      countPlaylists: jest.fn().mockReturnValueOnce(2).mockImplementationOnce(() => { throw new Error("offline database"); }).mockReturnValue(3),
+      getSelectedSonosConnection: jest.fn(() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })),
+      countPlaylists: jest.fn(() => 2),
       listPlaylists: jest.fn(() => [
         { id: "static-1", kind: "static", name: "Recovered", trackIds: [], createdAt: "a", updatedAt: "a", pinned: false },
       ]),
@@ -205,6 +305,7 @@ describe("library route demo-mode boundary", () => {
     params.mockReturnValue({ mode: "cached" });
 
     render(<LibraryScreen />);
+    library.countPlaylists.mockImplementationOnce(() => { throw new Error("offline database"); }).mockReturnValue(3);
     fireEvent.press(screen.getByRole("button", { name: "Playlists (2)" }));
     expect(screen.getByRole("header", { name: "Playlists" })).toBeTruthy();
     expect(screen.queryByRole("header", { name: "Playlists (0)" })).toBeNull();
@@ -222,6 +323,7 @@ describe("library route demo-mode boundary", () => {
     }));
     const library = {
       close: jest.fn(), getRevision: jest.fn(() => "cached-revision"), getActiveSonosHost: jest.fn(() => null), queries: makeQueries(),
+      getSelectedSonosConnection: jest.fn(() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })),
       countPlaylists: jest.fn(() => items.length),
       listPlaylists: jest.fn((offset = 0, limit = Number.MAX_SAFE_INTEGER) => items.slice(offset, offset + limit)),
     };

@@ -82,7 +82,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const sessionRef = useRef<ReturnType<typeof createAlbumSession> | null>(null);
+  const sessionRef = useRef<AlbumSession | null>(null);
   const busyRef = useRef(false);
   const mountedRef = useRef(true);
   const scrollRef = useRef<ScrollView>(null);
@@ -235,23 +235,25 @@ export default function HomeScreen() {
       await refreshState();
     });
 
-  const confirmPlay = (album: AlbumDetails, trackId?: string) => {
+  const confirmPlay = (album: AlbumDetails, trackId?: string) => runExclusive(async () => {
     const session = ensureSession();
+    const prepared = await session.preparePlayAlbum(album.id, trackId);
+    if (!mountedRef.current || sessionRef.current !== session) return;
     Alert.alert(
       trackId ? "Play from this track?" : "Play this album?",
       mode === "demo"
         ? "This replaces the demo queue with the full album."
-        : "This replaces the Sonos queue with the full album and turns off shuffle and repeat before playing.",
+        : `This stops current playback in ${prepared.rooms.join(", ")}, replaces the Sonos queue with the full album, and turns off shuffle and repeat.`,
       [
         { text: "Cancel", style: "cancel" },
         {
           text: "Play",
           style: "destructive",
-          onPress: () => void runPlaybackAction(session, () => session.playAlbum(album.id, trackId)),
+          onPress: () => void runPlaybackAction(session, prepared.play),
         },
       ],
     );
-  };
+  });
 
   const confirmAppend = (album: AlbumDetails) => {
     const session = ensureSession();
@@ -269,7 +271,7 @@ export default function HomeScreen() {
     return runPlaybackAction(session, () => session.control(action));
   };
 
-  const canEditQueue = !!playerState && (mode === "demo" || playerState.status === "stopped");
+  const canAppend = !!playerState && (mode === "demo" || playerState.status === "stopped");
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: palette.canvas }}>
@@ -449,14 +451,13 @@ export default function HomeScreen() {
           <View style={{ backgroundColor: palette.surface, borderRadius: 14, padding: 16, gap: 12 }}>
             <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: "800", color: palette.textPrimary }}>{selectedAlbum.title}</Text>
             <Text style={{ color: palette.textSecondary, fontSize: 16 }}>{selectedAlbum.artist}</Text>
-            {mode === "sonos" && playerState && !canEditQueue && <Text style={{ color: palette.textSecondary }}>Stop Sonos before editing its queue.</Text>}
-            <ActionButton label="Play album" primary onPress={() => confirmPlay(selectedAlbum)} disabled={loading || !canEditQueue || selectedAlbum.tracks.length === 0} />
-            <ActionButton label="Add album to queue" onPress={() => confirmAppend(selectedAlbum)} disabled={loading || !canEditQueue || selectedAlbum.tracks.length === 0} />
+            <ActionButton label="Play album" primary onPress={() => confirmPlay(selectedAlbum)} disabled={loading || selectedAlbum.tracks.length === 0} />
+            <ActionButton label="Add album to queue" onPress={() => confirmAppend(selectedAlbum)} disabled={loading || !canAppend || selectedAlbum.tracks.length === 0} />
             <Text style={{ fontWeight: "700", marginTop: 4, color: palette.textPrimary }}>Tracks ({selectedAlbum.tracks.length})</Text>
             {selectedAlbum.tracks.map((track) => (
               <View key={track.id} style={{ borderTopWidth: 1, borderColor: palette.border, paddingTop: 10, gap: 8 }}>
                 <Text style={{ fontSize: 16, color: palette.textPrimary }}>{track.disc}.{track.position}  {track.title}</Text>
-                <ActionButton label={`Play ${track.title}`} accessibilityLabel={`Play ${track.title}, disc ${track.disc}, track ${track.position}`} onPress={() => confirmPlay(selectedAlbum, track.id)} disabled={loading || !canEditQueue} />
+                <ActionButton label={`Play ${track.title}`} accessibilityLabel={`Play ${track.title}, disc ${track.disc}, track ${track.position}`} onPress={() => confirmPlay(selectedAlbum, track.id)} disabled={loading} />
               </View>
             ))}
             {selectedAlbum.tracks.length === 0 && <Text style={{ color: palette.textSecondary }}>No tracks in this album.</Text>}

@@ -11,7 +11,7 @@ const androidTabIcons = {
 
 export default function TabLayout() {
   return (
-    <NativeTabs>
+    <NativeTabs minimizeBehavior="never">
       {primaryTabs.map(({ name, title, sf }) => (
         <NativeTabs.Trigger key={name} name={name} options={{
           title,

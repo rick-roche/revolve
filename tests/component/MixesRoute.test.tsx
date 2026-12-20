@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import React from "react";
 import * as ReactNative from "react-native";
-import { StyleSheet } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import MixesScreen from "../../app/(tabs)/mixes";
 import { openMobileLibrary } from "../../src/application/mobile-library";
@@ -9,6 +9,7 @@ import { theme } from "../../src/components/theme";
 
 const effects = { simulatorConstructions: 0 };
 const mockReplace = jest.fn();
+const mockPrepareTracks = jest.fn();
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
@@ -47,6 +48,10 @@ jest.mock("../../src/providers/simulator/simulator-provider", () => ({
     }
   },
 }));
+jest.mock("../../src/application/album-session", () => ({
+  createAlbumSession: () => ({ preparePlayTracks: mockPrepareTracks }),
+}));
+jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
 
 const params = jest.mocked(useLocalSearchParams);
 const openLibrary = jest.mocked(openMobileLibrary);
@@ -107,6 +112,48 @@ describe("Mixes simulator boundary", () => {
     fireEvent.press(screen.getByText("Surprise me"));
     expect(screen.queryByText("Play mix in simulator")).toBeNull();
     expect(effects.simulatorConstructions).toBe(0);
+  });
+
+  it("does not offer simulated playback for a real cached library in development", async () => {
+    setDevMode(true);
+    render(<MixesScreen />);
+
+    expect(openLibrary).toHaveBeenCalledWith("sonos");
+    fireEvent.press(await screen.findByText("Surprise me"));
+    expect(screen.queryByText("Play mix in simulator")).toBeNull();
+    expect(effects.simulatorConstructions).toBe(0);
+  });
+
+  it("prepares a real mix and asks before replacing the selected room queue", async () => {
+    const library = openLibrary("sonos");
+    const play = jest.fn(async () => {});
+    mockPrepareTracks.mockResolvedValueOnce({ rooms: ["Kitchen"], play });
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    openLibrary.mockReturnValueOnce({
+      ...library,
+      getSelectedSonosConnection: () => ({ selectedHost: "192.168.1.1", selectedRoomName: "Kitchen", knownHosts: [] }),
+      getPlaybackSource: () => ({ albumKey: "sonos:album:A%3AALBUM%2Fa", trackKey: "sonos:track:A%3AALBUM%2Fa%2Ft" }),
+      queries: {
+        ...library.queries,
+        listAlbums: () => ({ items: [{ id: "a", title: "A", artistId: "artist", trackCount: 1 }], offset: 0, limit: 500 }),
+        listTracks: () => ({ items: [{ id: "t", title: "T", albumId: "a", albumTitle: "A", discNumber: 1, trackNumber: 1 }], offset: 0, limit: 500 }),
+      },
+    });
+    render(<MixesScreen />);
+    fireEvent.press(await screen.findByText("Track shuffle"));
+    fireEvent.press(screen.getByText("Play mix"));
+    await waitFor(() => expect(mockPrepareTracks).toHaveBeenCalledWith([{ albumId: "A:ALBUM/a", trackId: "t" }]));
+    expect(alert).toHaveBeenCalledWith(expect.stringContaining("Play"), expect.stringContaining("Kitchen"), expect.any(Array));
+    expect(play).not.toHaveBeenCalled();
+  });
+
+  it("keeps the unavailable catalogue message readable in dark mode", () => {
+    jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("dark");
+    openLibrary.mockImplementationOnce(() => { throw new Error("Library offline"); });
+    render(<MixesScreen />);
+
+    expect(screen.getByRole("header", { name: "Mixes & playlists" })).toHaveStyle({ color: theme.dark.textPrimary });
+    expect(screen.getByText(/No catalogue has been published/)).toHaveStyle({ color: theme.dark.textSecondary });
   });
 
   it("recovers to cached mixes after the route receives cached params", () => {

@@ -1,7 +1,8 @@
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { resolveColorScheme, theme } from "../../src/components/theme";
 
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import {
@@ -16,6 +17,7 @@ type Library = ReturnType<typeof openMobileLibrary>;
 
 export default function SearchScreen() {
   const router = useRouter();
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
   const genreSelectionId = useRef(0);
   const activeMode = useSyncExternalStore(subscribeToActiveLibraryMode, getActiveLibraryMode);
   const mode = resolveSearchLibraryMode(activeMode, __DEV__);
@@ -49,35 +51,36 @@ export default function SearchScreen() {
   ];
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#f8f8fb" }}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-        <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700" }}>Search</Text>
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 32 }}>
+        <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700", color: colors.textPrimary }}>Search</Text>
         <TextInput
           accessibilityLabel="Search local library"
           placeholder="Albums, artists, tracks, genres"
           returnKeyType="search"
           value={query}
           onChangeText={setQuery}
-          style={{ minHeight: 48, backgroundColor: "white", borderRadius: 10, paddingHorizontal: 14 }}
+          placeholderTextColor={colors.textSecondary}
+          style={{ minHeight: 48, backgroundColor: colors.surface, color: colors.textPrimary, borderRadius: 10, paddingHorizontal: 14 }}
         />
-        {!library && !error && <ActivityIndicator accessibilityLabel="Opening local library" />}
-        {error && <Text accessibilityRole="alert">{error}</Text>}
-        {library && !library.getRevision() && <Text>Your local library is empty. Import music from the Library tab to search it.</Text>}
+        {!library && !error && <ActivityIndicator color={colors.accent} accessibilityLabel="Opening local library" />}
+        {error && <Text accessibilityRole="alert" style={{ color: colors.textPrimary }}>{error}</Text>}
+        {library && !library.getRevision() && <Text style={{ color: colors.textSecondary }}>Your local library is empty. Import music from the Library tab to search it.</Text>}
         {settledQuery.length > 0 && groups.every(group => group.items.length === 0) && Boolean(library?.getRevision()) && (
-          <Text>No results found</Text>
+          <Text style={{ color: colors.textSecondary }}>No results found</Text>
         )}
         {groups.map(group => group.items.length > 0 && (
           <View key={group.title} style={{ gap: 6 }}>
-            <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: "700" }}>{group.title}</Text>
+            <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: "700", color: colors.textPrimary }}>{group.title}</Text>
             {group.items.map(item => (
               <Pressable
                 key={item.key}
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
                 onPress={() => router.push(item.route())}
-                style={{ minHeight: 48, justifyContent: "center", backgroundColor: "white", borderRadius: 10, padding: 12 }}
+                style={{ minHeight: 48, justifyContent: "center", backgroundColor: colors.surface, borderRadius: 10, padding: 12 }}
               >
-                <Text>{item.label}</Text>
+                <Text style={{ color: colors.textPrimary }}>{item.label}</Text>
               </Pressable>
             ))}
           </View>

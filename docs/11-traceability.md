@@ -40,3 +40,9 @@ The current G0–G11 status is in [M0 feasibility](00-feasibility.md#capability-
 
 ## Evidence format
 For each test ID record test path or manual script, revision/commit, device/OS/firmware if relevant, fixture size, expected/actual, PASS/FAIL/NOT RUN and artifact path. For performance include sample counts and p95; for screenshots include device/theme/state; for failures record issue and decision. Real Sonos gate evidence in `docs/evidence/M0-report.md`.
+### iPhone build 3 follow-up
+
+- **P05/P06 (T11/T13):** [Mounted Library tests](../tests/component/LibraryRoute.test.tsx) cover collapsed maintenance controls and the album playback confirmation. Album detail keeps its title and Play action above the scrollable tracks.
+- **P09–P11 (T25–T30):** [Album session tests](../src/application/__tests__/album-session.test.ts) use simulated Sonos responses to cover replacing an active or paused queue after confirmation, refusing changed group/source/queue targets, and halting on unconfirmed Stop, Clear, and Add writes. [The mounted Library test](../tests/component/LibraryRoute.test.tsx) covers Cancel without playback. Physical Sonos acceptance remains open.
+- **P16/P17 (T43/T44/T47):** Main tabs opt out of native minimization. Search, Mixes and Settings child screens use the resolved appearance; [mounted child-route tests](../tests/component/StandaloneRoutes.test.tsx) cover Back with and without history. Native visual and navigation acceptance remain open.
+- **Build 4 follow-up (P16/T43):** [Mounted Library Explorer tests](../tests/component/library-explorer.test.tsx) cover dark-mode album grid titles and album browse error and empty states.

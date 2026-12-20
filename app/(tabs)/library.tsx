@@ -1,13 +1,16 @@
 import { fetch as expoFetch } from "expo/fetch";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { createMobileArtwork } from "../../src/application/mobile-artwork";
 import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../../src/application/album-session";
 import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
+import { discoverSonosHousehold } from "../../src/application/sonos-discovery";
+import { saveSonosConnection } from "../../src/application/sonos-connection-store";
+import type { SonosMember } from "../../src/providers/sonos/upnp-topology";
 import { AlbumArtwork, CachedAlbumArtwork } from "../../src/components/AlbumArtwork";
 import { LibraryExplorer } from "../../src/components/library-explorer";
 import { PlaylistBrowser } from "../../src/components/playlist-browser";
@@ -39,6 +42,7 @@ function LibraryButton({ title, onPress, disabled = false, palette }: {
 function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreId, onManageMixes }: {
   mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined; onManageMixes: () => void;
 }) {
+  const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   const [library, setLibrary] = useState<MobileLibrary>();
   const [sonosHost, setSonosHost] = useState<string | null>(null);
   const [revision, setRevision] = useState<string | null>(null);
@@ -48,6 +52,12 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const [downloadArtwork, setDownloadArtwork] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [playlistsMode, setPlaylistsMode] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [roomName, setRoomName] = useState<string | null>(null);
+  const [rooms, setRooms] = useState<SonosMember[]>([]);
+  const [roomPickerOpen, setRoomPickerOpen] = useState(false);
+  const [roomLoading, setRoomLoading] = useState(false);
+  const [roomError, setRoomError] = useState<string>();
   const playbackBusy = useRef(false);
   const alive = useRef(true);
   const demoSession = useRef<AlbumSession | null>(null);
@@ -65,6 +75,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       if (!controller.signal.aborted) {
         setRevision(nextRevision);
         setSonosHost(current.getActiveSonosHost());
+        if (mode === "sonos") setRoomName(current.getSelectedSonosConnection().selectedRoomName);
       }
     } catch (caught) {
       if (!controller.signal.aborted) {
@@ -89,6 +100,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       const cachedRevision = opened.getRevision();
       setRevision(cachedRevision);
       setSonosHost(opened.getActiveSonosHost());
+      if (mode === "sonos") setRoomName(opened.getSelectedSonosConnection().selectedRoomName);
       setLibrary(opened);
       if (mode === "demo" && cachedRevision === null) void refresh(opened);
     } catch {
@@ -104,11 +116,46 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     };
   }, [mode, refresh]);
 
+  useFocusEffect(useCallback(() => {
+    if (mode !== "sonos" || !library) return;
+    try {
+      setRoomName(library.getSelectedSonosConnection().selectedRoomName);
+    } catch {
+      setMessage("Couldn’t read the selected Sonos room.");
+    }
+  }, [library, mode]));
+
   const cancel = () => {
     request.current?.abort();
     setMessage("Refresh cancelled.");
   };
   const demo = mode === "demo";
+  const discoverRooms = async () => {
+    if (!library || roomLoading) return;
+    setRoomPickerOpen(true);
+    setRoomLoading(true);
+    setRoomError(undefined);
+    setRooms([]);
+    try {
+      const saved = library.getSelectedSonosConnection();
+      setRoomName(saved.selectedRoomName);
+      const result = await discoverSonosHousehold({ fetchFn: expoFetch, savedHosts: saved.knownHosts });
+      if (alive.current) setRooms(result.topology.visibleRooms);
+    } catch (error) {
+      if (alive.current) setRoomError(error instanceof Error ? error.message : "Couldn’t find Sonos rooms.");
+    } finally {
+      if (alive.current) setRoomLoading(false);
+    }
+  };
+  const selectRoom = (room: SonosMember) => {
+    try {
+      saveSonosConnection({ selectedHost: room.host, selectedRoomName: room.name, knownHosts: rooms.map(member => member.host) });
+      setRoomName(room.name);
+      setRoomPickerOpen(false);
+    } catch {
+      setRoomError("Couldn’t save the selected room. Please try again.");
+    }
+  };
   const play = async (albumId: string, trackId?: string) => {
     if (!library || playbackBusy.current) return;
     playbackBusy.current = true;
@@ -125,11 +172,11 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       if (!alive.current) return;
       Alert.alert(trackId ? "Play from this track?" : "Play this album?",
         demo ? "This replaces the demo queue with the full album."
-          : `This replaces the Sonos queue in ${connection?.selectedRoomName ?? connection?.selectedHost} with the full album and turns off shuffle and repeat. Sonos must be stopped first.`,
+          : `This stops current playback in ${prepared.rooms.join(", ")}, replaces the Sonos queue with the full album, and turns off shuffle and repeat.`,
         [
           { text: "Cancel", style: "cancel" },
           { text: "Play", style: "destructive", onPress: () => {
-            if (playbackBusy.current) return;
+            if (!alive.current || playbackBusy.current) return;
             playbackBusy.current = true;
             setPlaying(true);
             void prepared.play().then(() => {
@@ -151,37 +198,50 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   };
   return (
     <>
-      <View style={styles.controls}>
-        <Text style={styles.copy}>
-          {demo
-            ? "Demo library · No speaker connected"
-            : sonosHost
-              ? `Sonos library · ${sonosHost}`
-              : "Sonos library · Auto-discover on Wi-Fi"}
-        </Text>
+      <View style={[styles.controls, { backgroundColor: palette.canvas }]}>
+        {demo ? <Text style={[styles.copy, { color: palette.textSecondary }]}>Demo library · No speaker connected</Text>
+          : library && <LibraryButton title={`Speaker: ${roomName ?? "Choose room"}`} onPress={() => void discoverRooms()} disabled={playing} palette={palette} />}
+        <Modal visible={roomPickerOpen} transparent animationType="slide" onRequestClose={() => setRoomPickerOpen(false)}>
+          <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#0008" }}>
+            <View style={{ maxHeight: "75%", padding: 20, gap: 12, backgroundColor: palette.canvas }}>
+              <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: 20, fontWeight: "600" }}>Choose a Sonos room</Text>
+              {roomLoading && <ActivityIndicator accessibilityLabel="Finding Sonos rooms" color={palette.accent} />}
+              {roomError && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{roomError}</Text>}
+              {!roomLoading && !roomError && rooms.length === 0 && <Text style={{ color: palette.textSecondary }}>No rooms found. Check Wi-Fi and Local Network access.</Text>}
+              <ScrollView>{rooms.map(room => <LibraryButton key={room.uuid} title={room.name} onPress={() => selectRoom(room)} palette={palette} />)}</ScrollView>
+              {!roomLoading && <LibraryButton title="Find rooms again" onPress={() => void discoverRooms()} palette={palette} />}
+              <LibraryButton title="Close" onPress={() => setRoomPickerOpen(false)} palette={palette} />
+            </View>
+          </View>
+        </Modal>
         {!demo && !revision && !opening && library && (
-          <Text style={styles.copy}>Import over Wi-Fi. Allow Local Network access if prompted. Your imported library is available offline.</Text>
+          <Text style={[styles.copy, { color: palette.textSecondary }]}>Import over Wi-Fi. Allow Local Network access if prompted. Your imported library is available offline.</Text>
         )}
-        {!demo && revision && <Text style={styles.copy}>Saved on this device. You can browse without Wi-Fi.</Text>}
-        {message && <Text accessibilityRole="alert" style={styles.copy}>{message}</Text>}
+        {!demo && revision && <Text style={[styles.copy, { color: palette.textSecondary }]}>Saved on this device. You can browse without Wi-Fi.</Text>}
+        {library && (
+          <LibraryButton title={optionsOpen ? "Hide Library options" : "Library options"} onPress={() => setOptionsOpen(value => !value)} />
+        )}
+        {library && !revision && !syncing && (
+          <LibraryButton title={demo ? "Reload demo library" : "Import from Sonos"} onPress={() => void refresh(library)} />
+        )}
+        {message && <Text accessibilityRole="alert" style={[styles.copy, { color: palette.textPrimary }]}>{message}</Text>}
         {(opening || syncing || playing) && (
           <View accessibilityLiveRegion="polite" style={styles.progress}>
             <ActivityIndicator />
-            <Text style={styles.copy}>{opening ? "Opening library…" : syncing ? "Importing library…" : "Preparing playback…"}</Text>
+            <Text style={[styles.copy, { color: palette.textSecondary }]}>{opening ? "Opening library…" : syncing ? "Importing library…" : "Preparing playback…"}</Text>
           </View>
         )}
         {!demo && syncing && <LibraryButton title="Cancel import" onPress={cancel} />}
-        {library && !syncing && (
-          <LibraryButton
-            title={demo ? "Reload demo library" : revision ? "Refresh from Sonos" : "Import from Sonos"}
-            onPress={() => void refresh(library)}
-          />
+        {optionsOpen && (
+          <>
+            {library && revision && !syncing && <LibraryButton title={demo ? "Reload demo library" : "Refresh from Sonos"} onPress={() => void refresh(library)} />}
+            {!demo && revision && (
+              <LibraryButton title={downloadArtwork ? "Stop artwork downloads" : "Load Sonos artwork over Wi-Fi"}
+                onPress={() => setDownloadArtwork((enabled) => !enabled)} />
+            )}
+            {allowDemo && <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} />}
+          </>
         )}
-        {!demo && revision && (
-          <LibraryButton title={downloadArtwork ? "Stop artwork downloads" : "Load Sonos artwork over Wi-Fi"}
-            onPress={() => setDownloadArtwork((enabled) => !enabled)} />
-        )}
-        {allowDemo && <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} />}
       </View>
       {library && revision && (
         playlistsMode
