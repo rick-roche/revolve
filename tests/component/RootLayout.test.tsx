@@ -17,6 +17,10 @@ jest.mock("expo-router", () => ({
   }, { Screen: () => null }),
 }));
 jest.mock("../../src/application/mobile-library", () => ({ openMobileLibrary: jest.fn() }));
+jest.mock("../../src/application/sonos-connection-store", () => ({
+  loadSavedSonosConnection: jest.fn(() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })),
+  saveSonosConnection: jest.fn(),
+}));
 
 describe("root appearance restoration", () => {
   const close = jest.fn();

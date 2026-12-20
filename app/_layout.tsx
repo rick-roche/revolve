@@ -1,6 +1,7 @@
 import { Stack } from "expo-router";
 import { Appearance } from "react-native";
 import { openMobileLibrary } from "../src/application/mobile-library";
+import { SonosSessionProvider } from "../src/application/sonos-session-context";
 
 export default function RootLayout() {
   let library: ReturnType<typeof openMobileLibrary> | undefined;
@@ -19,14 +20,16 @@ export default function RootLayout() {
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="(tabs)" />
-      <Stack.Screen name="settings" />
-      <Stack.Screen name="section" />
-      <Stack.Screen name="home-editor" />
-      <Stack.Screen name="integrations" />
-      <Stack.Screen name="personal-data" />
-      <Stack.Screen name="playback-demo" />
-    </Stack>
+    <SonosSessionProvider>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="section" />
+        <Stack.Screen name="home-editor" />
+        <Stack.Screen name="integrations" />
+        <Stack.Screen name="personal-data" />
+        <Stack.Screen name="playback-demo" />
+      </Stack>
+    </SonosSessionProvider>
   );
 }

@@ -19,6 +19,10 @@ jest.mock("expo-router", () => ({
 jest.mock("../../src/application/mobile-library", () => ({
   openMobileLibrary: jest.fn(),
 }));
+jest.mock("../../src/application/sonos-connection-store", () => ({
+  loadSavedSonosConnection: jest.fn(() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })),
+  saveSonosConnection: jest.fn(),
+}));
 jest.mock("expo-constants", () => ({
   __esModule: true,
   default: { get expoConfig() { return mockExpoConfig; } },
