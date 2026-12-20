@@ -1,22 +1,39 @@
 import { useEffect, useState } from "react";
-import { Image, Text, View } from "react-native";
+import { Image, Text, View, useColorScheme } from "react-native";
+import { radius, resolveColorScheme, theme } from "./theme";
 
-export function AlbumArtwork({ uri, label, size = 56, onError }: {
+function fallbackTone(seed: string, colors: typeof theme.light | typeof theme.dark) {
+  let hash = 0;
+  for (let index = 0; index < seed.length; index += 1) hash = (hash * 31 + seed.charCodeAt(index)) | 0;
+  const tones = [colors.raised, colors.surface, colors.hairline];
+  return tones[Math.abs(hash) % tones.length]!;
+}
+
+export function AlbumArtwork({ uri, label, seed, size = 56, circular = false, onError }: {
   uri: string | null;
   label: string;
+  seed?: string;
   size?: number;
+  circular?: boolean;
   onError?: () => void;
 }) {
-  if (uri) {
-    return <Image source={{ uri }} accessibilityLabel={`${label} album artwork`} style={{ width: size, height: size }}
-      {...(onError ? { onError } : {})} />;
+  const [failed, setFailed] = useState(false);
+  const colors = theme[resolveColorScheme("system", useColorScheme())];
+  const placeholder = () => {
+    const stableSeed = seed || label || "Revolve";
+    return <View testID="artwork-placeholder" accessible accessibilityRole="image" accessibilityLabel={`${label} artwork unavailable`}
+      style={{ width: size, height: size, alignItems: "center", justifyContent: "center", backgroundColor: fallbackTone(stableSeed, colors), borderRadius: circular ? size / 2 : radius.artwork, overflow: "hidden" }}>
+      <View accessibilityElementsHidden style={{ position: "absolute", width: size * 0.62, height: size * 0.62, borderRadius: size, borderWidth: Math.max(1, size * 0.035), borderColor: colors.textTertiary, alignItems: "center", justifyContent: "center", opacity: 0.55 }}>
+        <View style={{ width: size * 0.16, height: size * 0.16, borderRadius: size, backgroundColor: colors.textTertiary }} />
+      </View>
+      <Text accessibilityElementsHidden style={{ color: colors.textPrimary, fontWeight: "600", fontSize: Math.max(12, size * 0.25) }}>{stableSeed.trim().charAt(0).toLocaleUpperCase() || "R"}</Text>
+    </View>;
+  };
+  if (uri && !failed) {
+    return <Image source={{ uri }} accessibilityLabel={`${label} album artwork`} style={{ width: size, height: size, borderRadius: circular ? size / 2 : radius.artwork }}
+      onError={() => { setFailed(true); onError?.(); }} />;
   }
-  return (
-    <View accessible accessibilityRole="image" accessibilityLabel={`${label} artwork unavailable`}
-      style={{ width: size, height: size, alignItems: "center", justifyContent: "center", backgroundColor: "#e5e7eb" }}>
-      <Text accessibilityElementsHidden>♪</Text>
-    </View>
-  );
+  return placeholder();
 }
 
 export function CachedAlbumArtwork({ path, label, resolve, size = 56 }: {
