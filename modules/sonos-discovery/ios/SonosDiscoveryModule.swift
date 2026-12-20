@@ -135,7 +135,7 @@ public final class SonosDiscoveryModule: Module {
     AsyncFunction("discoverSpeakers") { (timeoutMs: Int, promise: Promise) in
       DispatchQueue.main.async { [weak self] in
         var scanner: SonosBonjourScanner?
-        scanner = SonosBonjourScanner { [weak self] hosts in
+        scanner = SonosBonjourScanner { [weak self, weak scanner] hosts in
           if let s = scanner {
             self?.activeScanners.removeValue(forKey: ObjectIdentifier(s))
           }

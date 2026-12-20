@@ -58,6 +58,42 @@ describe("discoverSonosHousehold", () => {
     expect(result.seedHost).toBe("192.168.1.50");
   });
 
+  it("retries Bonjour after a stale saved host fails, including an empty first pass", async () => {
+    let discoveryCalls = 0;
+    const tried: string[] = [];
+    const result = await discoverSonosHousehold({
+      savedHosts: ["192.168.1.10"],
+      discoverHosts: async () => {
+        discoveryCalls += 1;
+        return discoveryCalls === 1 ? [] : ["192.168.1.52"];
+      },
+      fetchFn: async (url) => {
+        tried.push(url);
+        if (url.includes("192.168.1.10")) throw new Error("Network request failed");
+        return soapTopologyResponse(householdXml);
+      },
+    });
+
+    expect(discoveryCalls).toBe(2);
+    expect(tried).toEqual([
+      "http://192.168.1.10:1400/ZoneGroupTopology/Control",
+      "http://192.168.1.52:1400/ZoneGroupTopology/Control",
+    ]);
+    expect(result.seedHost).toBe("192.168.1.52");
+  });
+
+  it("provides actionable Local Network guidance when LAN transport fails", async () => {
+    await expect(
+      discoverSonosHousehold({
+        savedHosts: ["192.168.1.10"],
+        discoverHosts: async () => [],
+        fetchFn: async () => {
+          throw new Error("Network request failed");
+        },
+      }),
+    ).rejects.toThrow(/Wi-Fi.*Local Network.*Settings.*Connection options/i);
+  });
+
   it("supports manual speaker IP override and rejects invalid IPv4 addresses", async () => {
     const fetchFn: SonosFetch = async () => soapTopologyResponse(householdXml);
 

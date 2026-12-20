@@ -46,7 +46,8 @@ export async function discoverSonosHousehold(
 
   const discover = options.discoverHosts ?? discoverSonosHosts;
   const discovered = await discover(options.timeoutMs ?? 2500);
-  const candidates = uniqueValidHosts([...discovered, ...(options.savedHosts ?? [])]);
+  const savedHosts = options.savedHosts ?? [];
+  const candidates = uniqueValidHosts([...discovered, ...savedHosts]);
   if (candidates.length === 0) {
     throw new Error(
       "No Sonos speakers were found on your local Wi-Fi network. Confirm Local Network access is enabled or enter a speaker IP in Connection options.",
@@ -66,7 +67,27 @@ export async function discoverSonosHousehold(
     }
   }
 
+  if (savedHosts.length > 0) {
+    const refreshed = uniqueValidHosts(await discover(options.timeoutMs ?? 2500));
+    const alreadyTried = new Set(candidates);
+    for (const host of refreshed) {
+      if (alreadyTried.has(host)) continue;
+      alreadyTried.add(host);
+      try {
+        const topology = await fetchSonosTopology(host, options.fetchFn);
+        if (topology.visibleRooms.length > 0) return { seedHost: host, topology };
+        lastError = new Error(`Sonos speaker at ${host} did not report any visible rooms.`);
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error("Could not reach Sonos speaker.");
+      }
+    }
+  }
+
+  const detail = lastError?.message ?? "Unknown error.";
+  const actionableDetail = /network request failed|failed to fetch|network error|timed out|timeout|connection refused|not connected/i.test(detail)
+    ? "Check that your iPhone and Sonos speakers are on Wi-Fi and that Revolve has Local Network access in iOS Settings. You can also enter a speaker IP manually in Connection options."
+    : detail;
   throw new Error(
-    `Found Sonos speaker candidates (${candidates.join(", ")}) but could not connect: ${lastError?.message ?? "Unknown error."}`,
+    `Found Sonos speaker candidates (${candidates.join(", ")}) but could not connect: ${actionableDetail}`,
   );
 }
