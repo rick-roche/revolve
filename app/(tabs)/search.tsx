@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorSche
 import { SafeAreaView } from "react-native-safe-area-context";
 import { resolveColorScheme, TAB_BAR_CLEARANCE, theme } from "../../src/components/theme";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
+import { SonosArtwork } from "../../src/components/SonosArtwork";
 
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import {
@@ -47,10 +48,10 @@ export default function SearchScreen() {
     [library, settledQuery],
   );
   const groups = [
-    { title: "Albums", items: results.albums.map(item => ({ key: item.id, label: `${item.title} · ${item.artistName ?? "Unknown artist"}`, route: () => ({ pathname: "/library" as const, params: { mode, albumId: item.id } }) })) },
-    { title: "Artists", items: results.artists.map(item => ({ key: item.id, label: item.name, route: () => ({ pathname: "/library" as const, params: { mode, artistId: item.id } }) })) },
-    { title: "Tracks", items: results.tracks.map(item => ({ key: item.id, label: `${item.title} · ${item.albumTitle}`, route: () => ({ pathname: "/library" as const, params: { mode, albumId: item.albumId } }) })) },
-    { title: "Genres", items: results.genres.map(item => ({ key: item.id, label: item.name, route: () => libraryGenreHref(mode, item.id, String(++genreSelectionId.current)) })) },
+    { title: "Albums", items: results.albums.map(item => ({ key: item.id, label: `${item.title} · ${item.artistName ?? "Unknown artist"}`, artworkUri: item.artworkUri, route: () => ({ pathname: "/library" as const, params: { mode, albumId: item.id } }) })) },
+    { title: "Artists", items: results.artists.map(item => ({ key: item.id, label: item.name, artworkUri: null, route: () => ({ pathname: "/library" as const, params: { mode, artistId: item.id } }) })) },
+    { title: "Tracks", items: results.tracks.map(item => ({ key: item.id, label: `${item.title} · ${item.albumTitle}`, artworkUri: null, route: () => ({ pathname: "/library" as const, params: { mode, albumId: item.albumId } }) })) },
+    { title: "Genres", items: results.genres.map(item => ({ key: item.id, label: item.name, artworkUri: null, route: () => libraryGenreHref(mode, item.id, String(++genreSelectionId.current)) })) },
   ];
   const visibleGroups = category === "All" ? groups : groups.filter(group => group.title === category);
 
@@ -90,8 +91,9 @@ export default function SearchScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
                 onPress={() => router.push(item.route())}
-                style={{ minHeight: 48, justifyContent: "center", backgroundColor: colors.surface, borderRadius: 16, padding: 12 }}
+                style={{ minHeight: 48, justifyContent: "center", backgroundColor: colors.surface, borderRadius: 16, padding: 12, ...(group.title === "Albums" ? { flexDirection: "row" as const, alignItems: "center" as const, gap: 10 } : {}) }}
               >
+                {group.title === "Albums" && <SonosArtwork path={item.artworkUri} label={item.label} seed={item.key} size={44} demo={mode === "demo"} />}
                 <Text style={{ color: colors.textPrimary }}>{item.label}</Text>
               </Pressable>
             ))}

@@ -1,6 +1,6 @@
 import { fetch as expoFetch } from "expo/fetch";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -12,7 +12,7 @@ import { discoverSonosHousehold } from "../../src/application/sonos-discovery";
 import { saveSonosConnection } from "../../src/application/sonos-connection-store";
 import { useOptionalSonosSession } from "../../src/application/sonos-session-context";
 import type { SonosMember } from "../../src/providers/sonos/upnp-topology";
-import { AlbumArtwork, CachedAlbumArtwork } from "../../src/components/AlbumArtwork";
+import { SonosArtwork } from "../../src/components/SonosArtwork";
 import { LibraryExplorer } from "../../src/components/library-explorer";
 import { PlaylistBrowser } from "../../src/components/playlist-browser";
 import { librarySelectionKey } from "../../src/navigation/library-routes";
@@ -72,7 +72,6 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const activeHost = sonosSession?.activeRoom?.host ?? sonosHost ?? (library?.getSelectedSonosConnection().selectedHost ?? null);
   const artworkHost = sonosSession?.status === "connected" ? (sonosSession.activeRoom?.host ?? activeHost) : activeHost;
   const loadArtwork = (downloadArtwork || sonosSession?.status === "connected") && !!artworkHost;
-  const resolveArtwork = useMemo(() => createMobileArtwork(loadArtwork, artworkHost), [loadArtwork, artworkHost]);
 
   const refresh = useCallback(async (current: MobileLibrary) => {
     if (request.current) return;
@@ -306,10 +305,8 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
           favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
           renderArtwork={({ title, artworkUri, size = 56 }) => (
-          demo
-            ? <AlbumArtwork label={title} uri={null} size={size} />
-            : <CachedAlbumArtwork label={title} path={artworkUri} resolve={resolveArtwork} size={size} />
-         )} />
+            <SonosArtwork path={artworkUri} label={title} size={size} demo={demo} host={artworkHost} downloadsEnabled={loadArtwork} />
+          )} />
         </View>
       )}
     </>

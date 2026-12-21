@@ -1,10 +1,8 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from "react-native";
-import { createMobileArtwork } from "../application/mobile-artwork";
-import { useOptionalSonosSession } from "../application/sonos-session-context";
 import { openMobileLibrary, type LibraryMode } from "../application/mobile-library";
-import { AlbumArtwork, CachedAlbumArtwork } from "./AlbumArtwork";
+import { SonosArtwork } from "./SonosArtwork";
 import { railCardWidth, resolveColorScheme, theme, typeScale } from "./theme";
 import { CompactEmptyState, SectionHeader } from "./ui";
 
@@ -19,14 +17,11 @@ const emptyCopy: Record<string, string> = {
 };
 
 function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void }) {
-  const session = useOptionalSonosSession();
   const router = useRouter();
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const styles = createStyles(colors);
   const { width } = useWindowDimensions();
   const cardWidth = railCardWidth(width, 12);
-  const artworkHost = session?.status === "connected" ? session.activeRoom?.host ?? null : null;
-  const resolveArtwork = useMemo(() => createMobileArtwork(!!artworkHost, artworkHost), [artworkHost]);
   const [rails, setRails] = useState<Rails | null>();
   const [failed, setFailed] = useState(false);
 
@@ -96,9 +91,7 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
                   onPress={() => router.push({
                     pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id },
                   })}>
-                  {mode === "demo"
-                    ? <AlbumArtwork label={item.title} uri={null} seed={item.id} size={cardWidth} circular={item.entity === "artist"} />
-                    : <CachedAlbumArtwork path={item.artworkUri} label={item.title} resolve={resolveArtwork} size={cardWidth} />}
+                  <SonosArtwork path={item.artworkUri} label={item.title} seed={item.id} size={cardWidth} circular={item.entity === "artist"} demo={mode === "demo"} />
                   <Text numberOfLines={2} style={styles.title}>{item.title}</Text>
                   {item.subtitle && <Text numberOfLines={1} style={styles.copy}>{item.subtitle}</Text>}
                   {item.detail && <Text numberOfLines={1} style={styles.copy}>{item.detail}</Text>}

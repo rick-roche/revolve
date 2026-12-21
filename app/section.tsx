@@ -1,10 +1,9 @@
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useColorScheme } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { createMobileArtwork } from "../src/application/mobile-artwork";
 import { openMobileLibrary, type LibraryMode } from "../src/application/mobile-library";
-import { AlbumArtwork, CachedAlbumArtwork } from "../src/components/AlbumArtwork";
+import { SonosArtwork } from "../src/components/SonosArtwork";
 import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
 import { TAB_BAR_CLEARANCE, theme } from "../src/components/theme";
 
@@ -26,7 +25,6 @@ function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }
   const [cursor, setCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const resolveArtwork = useMemo(() => createMobileArtwork(false), []);
   const loadFirst = useCallback(() => {
     setLoading(true); setError(false);
     try {
@@ -70,7 +68,7 @@ function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }
       {error && <><Text accessibilityRole="alert" style={[styles.copy, { color: palette.textSecondary }]}>This section changed or could not be loaded.</Text><Pressable accessibilityRole="button" onPress={loadFirst} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Reload section</Text></Pressable></>}
       {!loading && !error && items.length === 0 && <Text style={[styles.copy, { color: palette.textSecondary }]}>No matching items in this section.</Text>}
       {items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title} style={styles.item} onPress={() => router.push({ pathname: "/library", params: { mode: mode === "demo" ? "demo" : "cached", [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id } })}>
-        {mode === "demo" ? <AlbumArtwork label={item.title} uri={null} size={80} /> : <CachedAlbumArtwork path={item.artworkUri} label={item.title} resolve={resolveArtwork} size={80} />}
+        <SonosArtwork path={item.artworkUri} label={item.title} seed={item.id} size={80} circular={item.entity === "artist"} demo={mode === "demo"} />
         <Text style={[styles.buttonText, { color: palette.textPrimary }]}>{item.title}</Text>
       </Pressable>)}
       {!loading && !error && cursor && <Pressable accessibilityRole="button" onPress={loadMore} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Load more</Text></Pressable>}
@@ -79,8 +77,8 @@ function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#f8f8fb" }, content: { flex: 1, padding: 16, gap: 12 },
-  heading: { color: "#202b45", fontSize: 22, fontWeight: "700" }, copy: { color: "#515a6d", fontSize: 16 },
-  button: { minHeight: 48, justifyContent: "center", backgroundColor: "#eef0f5", paddingHorizontal: 16, borderRadius: 10 },
-  buttonText: { color: "#202b45", fontSize: 16, fontWeight: "600" }, item: { flexDirection: "row", alignItems: "center", gap: 12, padding: 8 },
+  screen: { flex: 1 }, content: { flex: 1, padding: 16, gap: 12 },
+  heading: { fontSize: 22, fontWeight: "700" }, copy: { fontSize: 16 },
+  button: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16, borderRadius: 10 },
+  buttonText: { fontSize: 16, fontWeight: "600" }, item: { flexDirection: "row", alignItems: "center", gap: 12, padding: 8 },
 });

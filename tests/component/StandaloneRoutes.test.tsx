@@ -32,6 +32,9 @@ jest.mock("../../src/application/mobile-library", () => ({
   })),
 }));
 jest.mock("../../src/application/mobile-artwork", () => ({ createMobileArtwork: jest.fn(() => jest.fn()) }));
+jest.mock("../../src/components/SonosArtwork", () => ({
+  SonosArtwork: ({ label }: { label: string }) => mockReact.createElement(mockText, null, label),
+}));
 
 const params = jest.mocked(useLocalSearchParams);
 const openLibrary = jest.mocked(openMobileLibrary);
