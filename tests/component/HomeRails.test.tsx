@@ -19,7 +19,10 @@ jest.mock("expo-router", () => {
 });
 
 jest.mock("../../src/application/mobile-artwork", () => ({
-  createMobileArtwork: () => jest.fn(),
+  createMobileArtwork: jest.fn(() => jest.fn()),
+}));
+jest.mock("../../src/application/sonos-session-context", () => ({
+  useOptionalSonosSession: () => null,
 }));
 jest.mock("../../src/application/mobile-library", () => ({
   openMobileLibrary: () => ({

@@ -2,6 +2,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from "react-native";
 import { createMobileArtwork } from "../application/mobile-artwork";
+import { useOptionalSonosSession } from "../application/sonos-session-context";
 import { openMobileLibrary, type LibraryMode } from "../application/mobile-library";
 import { AlbumArtwork, CachedAlbumArtwork } from "./AlbumArtwork";
 import { railCardWidth, resolveColorScheme, theme, typeScale } from "./theme";
@@ -18,12 +19,14 @@ const emptyCopy: Record<string, string> = {
 };
 
 function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void }) {
+  const session = useOptionalSonosSession();
   const router = useRouter();
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const styles = createStyles(colors);
   const { width } = useWindowDimensions();
   const cardWidth = railCardWidth(width, 12);
-  const resolveArtwork = useMemo(() => createMobileArtwork(false), []);
+  const artworkHost = session?.status === "connected" ? session.activeRoom?.host ?? null : null;
+  const resolveArtwork = useMemo(() => createMobileArtwork(!!artworkHost, artworkHost), [artworkHost]);
   const [rails, setRails] = useState<Rails | null>();
   const [failed, setFailed] = useState(false);
 

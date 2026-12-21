@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { createMobileArtwork } from "../../src/application/mobile-artwork";
+import { createMobileArtwork, downloadLibraryArtwork, type ArtworkDownloadProgress } from "../../src/application/mobile-artwork";
 import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../../src/application/album-session";
 import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
@@ -53,6 +53,9 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string>();
   const [downloadArtwork, setDownloadArtwork] = useState(false);
+  const [artworkProgress, setArtworkProgress] = useState<ArtworkDownloadProgress | null>(null);
+  const [artworkSummary, setArtworkSummary] = useState<string>();
+  const [artworkRefresh, setArtworkRefresh] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [playlistsMode, setPlaylistsMode] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -65,7 +68,9 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const alive = useRef(true);
   const demoSession = useRef<AlbumSession | null>(null);
   const request = useRef<AbortController | null>(null);
-  const resolveArtwork = useMemo(() => createMobileArtwork(downloadArtwork, sonosHost), [downloadArtwork, sonosHost]);
+  const artworkRequest = useRef<AbortController | null>(null);
+  const activeHost = sonosSession?.activeRoom?.host ?? sonosHost ?? (library?.getSelectedSonosConnection().selectedHost ?? null);
+  const resolveArtwork = useMemo(() => createMobileArtwork(downloadArtwork, activeHost), [downloadArtwork, activeHost]);
 
   const refresh = useCallback(async (current: MobileLibrary) => {
     if (request.current) return;
@@ -115,6 +120,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       alive.current = false;
       request.current?.abort();
       request.current = null;
+      artworkRequest.current?.abort();
       opened?.close();
     };
   }, [mode, refresh, sonosSession?.activeRoom?.name]);
@@ -132,6 +138,35 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     request.current?.abort();
     setMessage("Refresh cancelled.");
   };
+  const downloadAllArtwork = async () => {
+    if (!library || artworkRequest.current) return;
+    const controller = new AbortController();
+    artworkRequest.current = controller;
+    setArtworkSummary(undefined);
+    setArtworkProgress(null);
+    try {
+      const paths: string[] = [];
+      let offset = 0;
+      while (true) {
+        const page = library.queries.listAlbums(offset, 100);
+        paths.push(...page.items.map(album => album.artworkUri).filter((path): path is string => !!path));
+        offset += page.items.length;
+        if (page.items.length === 0 || page.items.length < page.limit) break;
+      }
+      const downloadArtworkPath = createMobileArtwork(true, activeHost);
+      const result = await downloadLibraryArtwork(paths, path => downloadArtworkPath(path), {
+        signal: controller.signal,
+        onProgress: setArtworkProgress,
+      });
+      setArtworkSummary(controller.signal.aborted
+        ? `Artwork download cancelled (${result.completed} / ${result.total}).`
+        : `Artwork saved: ${result.cached} / ${result.total}${result.failed ? ` (${result.failed} failed)` : ""}.`);
+      setArtworkRefresh(count => count + 1);
+    } finally {
+      if (artworkRequest.current === controller) artworkRequest.current = null;
+    }
+  };
+  const cancelArtwork = () => artworkRequest.current?.abort();
   const demo = mode === "demo";
   const discoverRooms = async () => {
     if (!library || roomLoading) return;
@@ -227,6 +262,15 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
                 : <LibraryButton title={`Speaker: ${roomName ?? "Choose room"}`} onPress={() => void discoverRooms()} disabled={playing} palette={palette} />}
               {!demo && !revision && !opening && <Text style={[styles.copy, { color: palette.textSecondary }]}>Import over Wi-Fi. Allow Local Network access if prompted. Your imported library is available offline.</Text>}
               {!demo && revision && <Text style={[styles.copy, { color: palette.textSecondary }]}>Saved on this device. You can browse without Wi-Fi.</Text>}
+              {!demo && revision && <LibraryButton title="Download all artwork over Wi-Fi" onPress={() => void downloadAllArtwork()} disabled={!!artworkRequest.current} palette={palette} />}
+              {artworkProgress && artworkRequest.current && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+                <Text style={[styles.copy, { color: palette.textSecondary }]}>Downloading artwork {artworkProgress.completed} / {artworkProgress.total}</Text>
+                <View style={{ height: 4, backgroundColor: palette.border, borderRadius: 2, overflow: "hidden" }}>
+                  <View style={{ height: 4, width: `${artworkProgress.completed / artworkProgress.total * 100}%`, backgroundColor: palette.accent }} />
+                </View>
+                <LibraryButton title="Cancel artwork download" onPress={cancelArtwork} palette={palette} />
+              </View>}
+              {artworkSummary && <Text accessibilityLiveRegion="polite" style={[styles.copy, { color: palette.textSecondary }]}>{artworkSummary}</Text>}
               {!syncing && <LibraryButton title={demo ? "Reload demo library" : revision ? "Refresh from Sonos" : "Import from Sonos"} onPress={() => void refresh(library)} palette={palette} />}
               {!demo && revision && <LibraryButton title={downloadArtwork ? "Stop artwork downloads" : "Load Sonos artwork over Wi-Fi"} onPress={() => setDownloadArtwork(enabled => !enabled)} palette={palette} />}
               {allowDemo && <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} palette={palette} />}
@@ -242,6 +286,9 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
         )}
         {!demo && syncing && <LibraryButton title="Cancel import" onPress={cancel} />}
       </View>
+      {artworkProgress && artworkRequest.current && <View style={{ height: 4, backgroundColor: palette.border }}>
+        <View style={{ height: 4, width: `${artworkProgress.completed / artworkProgress.total * 100}%`, backgroundColor: palette.accent }} />
+      </View>}
       {library && revision && (
         playlistsMode
           ? <View style={{ padding: 16, gap: 12 }}>
@@ -252,7 +299,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           :
         <View style={{ flex: 1 }}>
         <LibraryButton title={(() => { try { return `Playlists (${library.countPlaylists()})`; } catch { return "Playlists"; } })()} onPress={() => setPlaylistsMode(true)} />
-        <LibraryExplorer key={revision} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
+        <LibraryExplorer key={`${revision}:${artworkRefresh}`} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
           onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
           favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
           renderArtwork={({ title, artworkUri, size = 56 }) => (
