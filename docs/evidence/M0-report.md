@@ -5,10 +5,11 @@
 - **Scope executed:** M0.1 primary-source verification + M0 Step 2 environment inventory + passive Bonjour `_sonos._tcp` discovery + live read-only Sonos LAN Control API (`wss://:1443`) probe + **live read-only Sonos UPnP `ContentDirectory:1` (`port 1400`) probe** on owner's S2 speakers (`98.1-83231`). Zero playback/queue/volume mutations performed; zero secrets or private identifiers committed.
 - **Parallel authorization:** Owner explicitly authorized simulator-only M1/M4 work in parallel, and on 18 Dec 2026 approved **Option A (personal-use local Sonos UPnP on port 1400)** in `docs/adr/0005-sonos-local-upnp-adapter.md`.
 - **Documentation reconciliation:** 19 Dec 2026; G9/G11 summaries aligned with the detailed evidence below. No new hardware test was performed by this reconciliation.
+- **Owner-reported physical-phone update:** The owner subsequently reported G0 done; G1–G5, G8–G9, and G11 working; and G7 working after manually tapping **Connect** following an app restart, after which Now Playing synchronized correctly. The report did not include a date, device/build details, screenshots, or per-capability steps. G6 remains partial and G10 was not run. These updates are owner-reported smoke results, not independently captured acceptance evidence; the detailed caveats below remain in force.
 
 ## Overall Gate Verdict
 
-**`IN PROGRESS — G0 (PERSONAL-USE DECISION) AND G2 (HOST PROBE) PASS; PHYSICAL CONNECTION, ORDERED PLAYBACK, QUEUE, AND RELEASE ACCEPTANCE REMAIN OPEN/PARTIAL`**
+**`IN PROGRESS — OWNER REPORTS G0 DONE AND G1–G5, G8–G9, G11 WORKING; G7 REQUIRES MANUAL CONNECT AFTER RESTART; G6 PARTIAL; G10 NOT RUN`**
 
 Live read-only testing on owner's S2 speakers (`98.1-83231`, `apiVersion: 1.55.0`) proved:
 1. **LAN Control API v1 (`wss://:1443`)** works for `groups`, `playback`, `playbackMetadata`, `groupVolume`, `favorites`, and `playlists`, **but does NOT expose local NAS catalog browse or local queue** (`ERROR_UNSUPPORTED_NAMESPACE`).
@@ -31,6 +32,10 @@ Live read-only testing on owner's S2 speakers (`98.1-83231`, `apiVersion: 1.55.0
 | G9 | Date/genre/artwork coverage | **PARTIAL** | Host probe: artwork URI returned HTTP `200` (`image/jpeg`, `75,046` bytes). `A:GENRE` has `67` genres containing `object.container.albumlist` + `object.container.person.musicArtist`; genre-to-canonical-album links remain unverified and are excluded from the app's Sonos import. `dc:date` and `res_duration` are absent on `A:TRACKS`. Owner reports artwork persistence is unreliable. |
 | G10 | Android platform permissions and playback | **NOT RUN** | Android release gate; separate physical Android test. |
 | G11 | Native installation/update persistence | **PARTIAL** | Signed development build installed/launched on a physical iPhone and signature verified (M0.2); this is not a distributable release. Metro-off launch and signed upgrade preserving data remain unverified. |
+
+### Owner-reported physical-phone update (date and artifact not provided)
+
+The owner reports G0 done and G1–G5, G8–G9, and G11 working on their phone. For G7, after restarting the app they must tap **Connect**; after connecting, Now Playing is synchronized and correct. This is not automatic reconnect. No result was reported for G6 beyond its existing partial status, and G10 was not run. No test date, device/build details, screenshots, or detailed test steps were supplied. These statements supplement the detailed evidence above but do not erase its unverified subcriteria or convert them into independently captured acceptance results.
 
 ## M0.4 — Bounded Live Queue / Transport Probe (18 Dec 2026)
 

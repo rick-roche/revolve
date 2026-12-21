@@ -36,7 +36,7 @@ At `58afe57`, [mounted Library tests](../tests/component/library-explorer.test.t
 
 ## Real-system gate status
 
-The current G0–G11 status is in [M0 feasibility](00-feasibility.md#capability-matrix-status-updated-2026-12-19), with details and provenance in [M0 report](evidence/M0-report.md). The personal-use decision for G0 is not vendor authorization or public distribution clearance. Physical acceptance remains incomplete; the summary is not a substitute for the per-test evidence below.
+The current G0–G11 status is in [M0 feasibility](00-feasibility.md#capability-matrix-status-reconciled-2026-12-21-latest-owner-report-undated), with details and provenance in [M0 report](evidence/M0-report.md). The owner reports G0 done and G1–G5, G8–G9, and G11 working on a physical phone; G7 works after manually tapping Connect following restart. G6 remains partial and G10 was not run. These owner-reported results do not supply per-test details or close the remaining criteria. G0 is not vendor authorization or public distribution clearance.
 
 ## Evidence format
 For each test ID record test path or manual script, revision/commit, device/OS/firmware if relevant, fixture size, expected/actual, PASS/FAIL/NOT RUN and artifact path. For performance include sample counts and p95; for screenshots include device/theme/state; for failures record issue and decision. Real Sonos gate evidence in `docs/evidence/M0-report.md`.

@@ -1,13 +1,13 @@
 # Sequenced delivery backlog
 
-M0 evidence and ADR-005's owner decision are recorded in [feasibility](00-feasibility.md), the [M0 report](evidence/M0-report.md), and [ADR-005](adr/0005-sonos-local-upnp-adapter.md). The personal-use UPnP decision does not establish vendor authorization or public distribution clearance. M0 remains in progress; implementation and simulator evidence do not close physical acceptance gates. Each row is a small reviewable task (split further if needed), depends on prior row unless specified. Every task follows AGENTS.md DoD and cites requirement IDs. Simulator-only work is not real-device acceptance.
+M0 evidence and ADR-005's owner decision are recorded in [feasibility](00-feasibility.md), the [M0 report](evidence/M0-report.md), and [ADR-005](adr/0005-sonos-local-upnp-adapter.md). The personal-use UPnP decision does not establish vendor authorization or public distribution clearance. M0 remains in progress; owner-reported physical-phone smoke results supplement but do not replace per-criterion evidence. Each row is a small reviewable task (split further if needed), depends on prior row unless specified. Every task follows AGENTS.md engineering guidance and cites requirement IDs. Simulator-only work is not real-device acceptance.
 
 | Task | Deliverable / acceptance evidence | Requirements |
 |---|---|---|
 | M0.1 | Terms and route decision: owner approved personal-use UPnP only (G0); vendor authorization/public distribution remain unestablished — [ADR-005](adr/0005-sonos-local-upnp-adapter.md), [M0 report](evidence/M0-report.md) | P01,P02,P09,P11 |
-| M0.2 | Signed iPhone spike: discovery and selected permission/regrant checks reported; physical Bonjour discovery, reconnect, and release installation criteria remain open — [M0 report](evidence/M0-report.md) | P01,P02 |
-| M0.3 | Host probe paginated catalogue and playable refs; owner confirms collection read. iPhone completeness, field matrix and full ordering acceptance remain open — [M0 report](evidence/M0-report.md) | P02,P05,P13,P14 |
-| M0.4 | Owner reports playback; host probe inspected queue. Audible ordered album, full queue, timeout/external-state and force-quit acceptance remain open — [M0 report](evidence/M0-report.md) | P09–P11 |
+| M0.2 | Signed iPhone spike and owner-reported physical phone connection/permission checks; Bonjour discovery and reconnect after address change remain open — [M0 report](evidence/M0-report.md) | P01,P02 |
+| M0.3 | Host probe paginated catalogue and playable refs; owner reports collection reading works. iPhone completeness, field matrix and full ordering acceptance remain open — [M0 report](evidence/M0-report.md) | P02,P05,P13,P14 |
+| M0.4 | Owner reports playback and G3–G5 working; G7 requires manual Connect after restart for Now Playing synchronization. Detailed ordered playback, queue, timeout/external-state and continuity criteria retain caveats — [M0 report](evidence/M0-report.md) | P09–P11 |
 | M1.1 | Expo project, strict TS, compatible pinned versions, CI scripts, native dev build | P01,P16 |
 | M1.2 | Theme, four tabs, safe areas, accessible primitives, simulator indicator; screenshots | P16 |
 | M1.3 | SQLite migration and stable identity baseline; rollback tests | P14,P15 |
@@ -58,7 +58,7 @@ Develop using Expo development build and physical iPhone, not Expo Go alone. Own
 ## Release gate checklist
 - [ ] M0 signed off with actual iPhone evidence and permitted access; capability limitations accepted.
 - [ ] Six default sections, search, favourites, smart playlists, home editing and shuffle journeys pass.
-- [ ] Complete album plays in correct room and order; external controls and queue changes reflected; lock/force quit continues queued playback.
+- [ ] Complete album plays in correct room and order; external controls and queue changes reflected; lock/force quit continues queued playback. Owner-reported G3–G5/G7 smoke results are recorded, but detailed criteria remain open.
 - [ ] Permission denial/regrant, offline/resume, failed import, unknown command outcomes and no silent target switch verified.
 - [ ] Export/restore, cache rebuild, database migration and corrupt recovery verified.
 - [ ] Dark/light, VoiceOver, large text, reduced motion and performance on reference device verified.
