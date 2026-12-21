@@ -13,6 +13,12 @@ The repository now contains an implemented native app and simulator-tested produ
 3. Use the [delivery backlog](docs/10-delivery.md) and linked evidence for implementation and acceptance status. Simulator and host probes do not establish signed-device or physical playback acceptance.
 4. Use [traceability](docs/11-traceability.md) and [quality](docs/09-quality.md) to verify completion.
 
+## Local quality checks
+
+- `pnpm verify` runs lint, TypeScript, unit, contract, database and component tests.
+- `pnpm coverage` runs both coverage suites, checks their baseline thresholds and writes HTML reports to `coverage/unit` and `coverage/components`. CI uploads these reports. The Vitest report covers `src/**/*.ts`; the Jest report covers app routes and `src` TypeScript, including files not exercised by component tests. They overlap and must not be added together. Neither measures native Swift.
+- `pnpm knip` reports potentially unused files, dependencies and exports. It currently exits non-zero because the existing findings require review; it is not yet a CI gate. Expo plugins, routes, native module entry points and scripts are configured explicitly. Verify dynamic and platform use before removing anything.
+
 ## Specification map
 | File | Purpose |
 |---|---|

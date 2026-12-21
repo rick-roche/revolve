@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "app/**/*.{ts,tsx}",
+    "plugins/*.js",
+    "modules/*/index.ts",
+    "scripts/*.{js,cjs,mjs}",
+    "src/**/*.test-d.ts"
+  ]
+}

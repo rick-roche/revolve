@@ -6,6 +6,13 @@ module.exports = [
     ignores: ["node_modules/**", ".expo/**", "coverage/**"],
   },
   {
+    rules: {
+      "no-debugger": "error",
+      "no-unsafe-finally": "error",
+      "no-constant-binary-expression": "error",
+    },
+  },
+  {
     files: ["src/domain/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": ["error", {
