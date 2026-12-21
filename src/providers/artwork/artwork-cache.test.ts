@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createArtworkCache, normalizeArtworkPath } from "./artwork-cache";
 
 describe("artwork cache", () => {
@@ -82,5 +82,25 @@ describe("artwork cache", () => {
     });
     expect(await cache.get("/cancelled.jpg", request.signal)).toBeNull();
     expect(downloads).toEqual([]);
+  });
+
+  it("coalesces concurrent misses while keeping each caller's abort independent", async () => {
+    let finish!: (response: Response) => void;
+    const transport = vi.fn(() => new Promise<Response>(resolve => { finish = resolve; }));
+    const storage = {
+      get: async () => null,
+      put: async () => "file:///test/shared.jpg",
+    };
+    const cache = createArtworkCache({ storage, transport, enabled: () => true });
+    const cancelled = new AbortController();
+    const first = cache.get("/shared.jpg", cancelled.signal);
+    const second = cache.get("/shared.jpg");
+    await Promise.resolve();
+    await Promise.resolve();
+    cancelled.abort();
+    finish(new Response(Uint8Array.from([255, 216, 255]), { headers: { "content-type": "image/jpeg" } }));
+    await expect(first).resolves.toBeNull();
+    await expect(second).resolves.toBe("file:///test/shared.jpg");
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 });

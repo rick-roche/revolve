@@ -132,8 +132,14 @@ export function MixBuilder({ library, simulator, onPlayMix }: { library: Library
         const order = track.sourceOrder ?? 0;
         return [{ id: track.id, albumId: track.albumId, primaryArtistId: album.artistId ?? "unknown", discNumber: track.discNumber ?? 1, trackNumber: track.trackNumber ?? order + 1, playableRef: track.id, title: track.title }];
       });
+      const tracksByAlbum = new Map<string, ShuffleTrack[]>();
+      for (const track of tracks) {
+        const albumTracks = tracksByAlbum.get(track.albumId);
+        if (albumTracks) albumTracks.push(track);
+        else tracksByAlbum.set(track.albumId, [track]);
+      }
       const albumInputs = albums.map(album => {
-        const albumTracks = tracks.filter(track => track.albumId === album.id);
+        const albumTracks = tracksByAlbum.get(album.id) ?? [];
         return { id: album.id, title: album.title, tracks: albumTracks, orderVerified: albumTracks.length === album.trackCount && albumTracks.length > 0, playCount: 0, lastPlayedAt: new Date(0), isFavourite: false };
       });
       const next = kind === "surprise" ? planSurpriseMe(albumInputs, { seed })

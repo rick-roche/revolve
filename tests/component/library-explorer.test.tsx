@@ -15,6 +15,7 @@ const queries = {
   getTrack: jest.fn(() => ({ ...track, durationSeconds: 180, albumArtistName: "Artist" })),
   getArtist: jest.fn(() => ({ id: "artist-1", name: "Artist", sortName: "Artist", artworkUri: null })),
   getGenre: jest.fn(() => ({ ...genre, albums: [], tracks: [] })),
+  getGenreHeader: jest.fn(() => ({ ...genre })),
   listTracks: jest.fn(() => ({ items: [track] })),
   listAlbums: jest.fn(() => ({ items: [] })),
   listAlbumGenres: jest.fn(() => ({ items: [{ id: "genre-stable-id", name: "Jazz" }] })),
@@ -388,11 +389,15 @@ describe("LibraryExplorer search type filter", () => {
     fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
     fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
     expect(screen.getByText("This track is no longer available in the local library")).toBeTruthy();
+    view.unmount();
 
-    view.rerender(<LibraryExplorer queries={queries} />);
+    const retryView = render(<LibraryExplorer queries={queries} />);
+    fireEvent.press(screen.getByRole("button", { name: /^Tracks/ }));
+    fireEvent.press(screen.getByLabelText("Blue Song · Blue"));
     expect(screen.getByText("Couldn’t load this track. Please try again.")).toBeTruthy();
     fireEvent.press(screen.getByLabelText("Retry track"));
     expect(screen.getByText("Blue Song")).toBeTruthy();
+    retryView.unmount();
   });
 
   it("keeps the query and reports an empty selected group", () => {
@@ -406,6 +411,7 @@ describe("LibraryExplorer search type filter", () => {
   });
 
   it("opens artist details with independent album-artist and credited-track pages, then restores its origin", () => {
+    (queries.getTrack as jest.Mock).mockReturnValue({ ...track, durationSeconds: 180, albumArtistName: "Artist" });
     const albums = Array.from({ length: 51 }, (_, index) => ({ ...album, id: `artist-album-${index}`, title: `Artist album ${index}` }));
     const tracks = Array.from({ length: 51 }, (_, index) => ({ ...track, id: `artist-track-${index}`, title: `Artist track ${index}` }));
     (queries.listAlbums as jest.Mock).mockImplementation((offset = 0, limit = 50, filters = {}) =>
@@ -544,9 +550,9 @@ describe("LibraryExplorer search type filter", () => {
   });
 
   it("reports genre load failures and retries against the cached queries", () => {
-    (queries.getGenre as jest.Mock)
+    (queries.getGenreHeader as jest.Mock)
       .mockImplementationOnce(() => { throw new Error("offline"); })
-      .mockReturnValue({ ...genre, albums: [], tracks: [] });
+      .mockReturnValue({ ...genre });
     render(<LibraryExplorer queries={queries} initialGenreId="genre-1" />);
 
     expect(screen.getByText("Couldn’t load this genre. Please try again.")).toBeTruthy();

@@ -23,20 +23,7 @@ export async function downloadArtworkBatch(
   paths: readonly (string | null | undefined)[],
   options: { signal?: AbortSignal; onProgress?: (progress: ArtworkDownloadProgress) => void } = {},
 ): Promise<ArtworkBatchSummary> {
-  const unique = [...new Set(paths.filter((path): path is string => typeof path === "string" && path.length > 0))];
-  const progress: ArtworkDownloadProgress = { completed: 0, total: unique.length, cached: 0, failed: 0 };
-  options.onProgress?.({ ...progress });
-  for (const path of unique) {
-    if (options.signal?.aborted) break;
-    try {
-      if (await artwork.get(path, options.signal)) progress.cached += 1;
-      else progress.failed += 1;
-    } catch {
-      progress.failed += 1;
-    }
-    progress.completed += 1;
-    options.onProgress?.({ ...progress });
-  }
+  const progress = await runArtworkWorkers(paths, path => artwork.get(path, options.signal), options);
   return { ...progress, aborted: options.signal?.aborted ?? false };
 }
 
@@ -44,6 +31,14 @@ export async function downloadLibraryArtwork(
   paths: readonly (string | null | undefined)[],
   resolve: (path: string) => Promise<string | null>,
   options: { concurrency?: number; signal?: AbortSignal; onProgress?: (progress: ArtworkDownloadProgress) => void } = {},
+): Promise<ArtworkDownloadProgress> {
+  return runArtworkWorkers(paths, resolve, options);
+}
+
+async function runArtworkWorkers(
+  paths: readonly (string | null | undefined)[],
+  resolve: (path: string) => Promise<string | null>,
+  options: { concurrency?: number; signal?: AbortSignal; onProgress?: (progress: ArtworkDownloadProgress) => void },
 ): Promise<ArtworkDownloadProgress> {
   const unique = [...new Set(paths.filter((path): path is string => typeof path === "string" && path.length > 0))];
   const progress: ArtworkDownloadProgress = { completed: 0, total: unique.length, cached: 0, failed: 0 };

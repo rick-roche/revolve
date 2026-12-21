@@ -115,6 +115,10 @@ export function createLibraryQueries(db: SqlDatabase) {
     const genre = db.prepare("SELECT identity_id AS id, name FROM genres WHERE identity_id=?").get(id);
     return genre ? { ...genreSchema.parse(genre), albums: listAlbums(0, 500, { genreId: id }).items, tracks: listTracks(0, 500, { genreId: id }).items } : undefined;
   }
+  function getGenreHeader(id: string): GenreDto | undefined {
+    const genre = db.prepare("SELECT identity_id AS id, name FROM genres WHERE identity_id=?").get(id);
+    return genre ? genreSchema.parse(genre) : undefined;
+  }
   function search(query: string, limit = 50): LibrarySearchResult {
     pageArgs(0, limit);
     const normalized = normalizeCatalogueSearchText(query);
@@ -192,5 +196,5 @@ export function createLibraryQueries(db: SqlDatabase) {
       "SELECT count(*) AS count FROM favourites f JOIN identities i ON i.identity_id=f.identity_id WHERE i.entity_type IN ('album','artist','track')",
     ).get()?.count);
   }
-  return { listAlbums, listArtists, listAlbumArtists, listAlbumGenres, listGenres, listTracks, getAlbum, getTrack, getArtist, getGenre, search, listFavourites, countAlbums, countArtists, countGenres, countTracks, countFavourites };
+  return { listAlbums, listArtists, listAlbumArtists, listAlbumGenres, listGenres, listTracks, getAlbum, getTrack, getArtist, getGenre, getGenreHeader, search, listFavourites, countAlbums, countArtists, countGenres, countTracks, countFavourites };
 }

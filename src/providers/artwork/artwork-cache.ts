@@ -77,6 +77,7 @@ export function createArtworkCache(options: ArtworkCacheOptions): {
     : options.host && isValidSpeakerIPv4(options.host)
       ? `http://${options.host}:1400`
       : null;
+  const inFlight = new Map<string, Promise<string | null>>();
   return {
     async get(input, signal) {
       const path = normalizeArtworkPath(input);
@@ -84,11 +85,12 @@ export function createArtworkCache(options: ArtworkCacheOptions): {
       const cached = await options.storage.get(path).catch(() => null);
       if (cached) return cached.uri;
       if (signal?.aborted || !options.enabled() || !endpoint) return null;
-      const controller = new AbortController();
-      const abort = () => controller.abort();
-      signal?.addEventListener("abort", abort);
-      const timeout = setTimeout(() => controller.abort(), 5000);
-      try {
+      let request = inFlight.get(path);
+      if (!request) {
+        request = (async () => {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 5000);
+        try {
         const response = await options.transport(`${endpoint}${path}`, controller.signal);
         if (response.status !== 200 || Number(response.headers.get("content-length")) > maxBytes) {
           controller.abort();
@@ -98,11 +100,27 @@ export function createArtworkCache(options: ArtworkCacheOptions): {
         const bytes = await readBounded(response, maxBytes);
         if (controller.signal.aborted || !validImage(bytes, mime)) return null;
         return await options.storage.put(path, { bytes, mime });
-      } catch { return null; }
-      finally {
+        } catch { return null; }
+        finally {
         clearTimeout(timeout);
-        signal?.removeEventListener("abort", abort);
+        inFlight.delete(path);
+        }
+        })();
+        inFlight.set(path, request);
       }
+      if (!signal) return request;
+      return new Promise(resolve => {
+        if (signal.aborted) {
+          resolve(null);
+          return;
+        }
+        const onAbort = () => resolve(null);
+        signal.addEventListener("abort", onAbort, { once: true });
+        request.then(value => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(signal.aborted ? null : value);
+        });
+      });
     },
   };
 }

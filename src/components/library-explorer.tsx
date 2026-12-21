@@ -56,7 +56,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   const [searchOrigin, setSearchOrigin] = useState(false);
   const [genreOriginSearch, setGenreOriginSearch] = useState(false);
   const [genreTracksOffset, setGenreTracksOffset] = useState(0);
-  const [, setGenreRetryVersion] = useState(0);
+  const [genreRetryVersion, setGenreRetryVersion] = useState(0);
   const [, setFavouriteVersion] = useState(0);
   const [favouriteError, setFavouriteError] = useState(false);
   const [favouritesMode, setFavouritesMode] = useState(false);
@@ -88,7 +88,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     setAlbumId(id);
     setDetailOffset(0);
   };
-  const trackLoad: TrackLoad | undefined = (() => {
+  const trackLoad: TrackLoad | undefined = useMemo(() => {
     void trackRetryVersion;
     if (!trackId || trackAlbumReturn || loading) return undefined;
     try {
@@ -97,7 +97,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     } catch {
       return { status: "error" };
     }
-  })();
+  }, [queries, trackId, trackAlbumReturn, loading, trackRetryVersion]);
   const openTrack = (track: TrackDto) => {
     setTrackOriginSearch(searchMode);
     setTrackOriginPage(!searchMode ? page : null);
@@ -106,15 +106,16 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     setAlbumId(undefined);
     setSearchMode(false);
   };
-  const detail = albumId ? queries.getAlbum(albumId) : undefined;
+  const detail = useMemo(() => albumId ? queries.getAlbum(albumId) : undefined, [queries, albumId]);
   const isFavourite = albumId && favourites ? favourites.isFavourite(albumId) : false;
   const trackIsFavourite = trackId && favourites ? favourites.isFavourite(trackId) : false;
   const detailTracks = useMemo(() => albumId ? queries.listTracks(detailOffset, size, { albumId }).items : [], [queries, albumId, detailOffset]);
   const searchResults = useMemo(() => searchMode && search.trim() ? queries.search(search.trim(), 100) : { albums: [], artists: [], genres: [], tracks: [] }, [queries, search, searchMode]);
-  const genreLoad: GenreLoad | undefined = (() => {
+  const genreLoad: GenreLoad | undefined = useMemo(() => {
+    void genreRetryVersion;
     if (!page.genreId) return undefined;
     try {
-      const genre = queries.getGenre(page.genreId);
+      const genre = queries.getGenreHeader(page.genreId);
       if (!genre) return { status: "missing" };
       return {
         status: "loaded",
@@ -125,7 +126,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     } catch {
       return { status: "error" };
     }
-  })();
+  }, [queries, page.genreId, page.offset, genreTracksOffset, genreRetryVersion]);
   const artistLoad: ArtistLoad | undefined = (() => {
     if (!artistDetailId) return undefined;
     try {
