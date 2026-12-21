@@ -205,6 +205,34 @@ describe("published catalogue queries", () => {
     db.close();
   });
 
+  it("searches Latin variants and punctuation-insensitively without changing catalogue display values", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, { providerId: "fixture", revision: "latin-search", snapshot: {
+      artists: [{ sourceKey: "artist", name: "ØXN!" }], genres: [],
+      albums: [{ sourceKey: "album", title: "Rock & Roll", albumArtistKey: "artist" }],
+      tracks: [{ sourceKey: "track", albumKey: "album", title: "Track", playableRef: "fixture" }],
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `latin-${++n}`; })() });
+    const q = createLibraryQueries(db);
+    expect(q.search("oxn").artists.map(item => item.name)).toEqual(["ØXN!"]);
+    expect(q.search("rockroll").albums.map(item => item.title)).toEqual(["Rock & Roll"]);
+    expect(q.search("rock-roll").albums.map(item => item.title)).toEqual(["Rock & Roll"]);
+    db.close();
+  });
+
+  it("refreshes persisted FTS text when the search normalization migration is applied", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, { providerId: "fixture", revision: "legacy-search", snapshot: {
+      artists: [{ sourceKey: "artist", name: "ØXN" }], genres: [], albums: [], tracks: [],
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: () => "legacy-artist" });
+    db.prepare("UPDATE catalogue_fts SET title='ØXN', artist='ØXN'").run();
+    db.prepare("DELETE FROM schema_migrations WHERE version=10").run();
+    migrate(db);
+    expect(createLibraryQueries(db).search("oxn").artists.map(item => item.name)).toEqual(["ØXN"]);
+    db.close();
+  });
+
   it("returns all album tracks and stable typed search rows with available ordinal metadata", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);

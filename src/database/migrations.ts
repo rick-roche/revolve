@@ -1,6 +1,7 @@
 import type { SqlDatabase } from "./driver";
 import { normalizeQueryText } from "../domain/query/normalize-text";
 import { hashQueryIdentity } from "../domain/query/ranking";
+import { normalizeCatalogueSearchText } from "../domain/query/normalize-catalogue-search";
 
 const migrations: { version: number; name: string; sql: string; backfill?(db: SqlDatabase): void }[] = [{
   version: 1,
@@ -167,6 +168,19 @@ const migrations: { version: number; name: string; sql: string; backfill?(db: Sq
     );
     CREATE INDEX listening_sessions_target_status_idx ON listening_sessions(target_id, status);
   `,
+}, {
+  version: 10,
+  name: "010_normalized_catalogue_search",
+  sql: "",
+  backfill(db) {
+    const update = db.prepare("UPDATE catalogue_fts SET title=?, artist=? WHERE rowid=?");
+    for (const row of db.prepare("SELECT rowid, title, artist FROM catalogue_fts").all()) {
+      if (typeof row.rowid !== "number" || typeof row.title !== "string" || typeof row.artist !== "string") {
+        throw new Error("Invalid FTS row during catalogue search normalization");
+      }
+      update.run(`${row.title} ${normalizeCatalogueSearchText(row.title)}`, `${row.artist} ${normalizeCatalogueSearchText(row.artist)}`, row.rowid);
+    }
+  },
 }];
 
 export function migrate(db: SqlDatabase): void {

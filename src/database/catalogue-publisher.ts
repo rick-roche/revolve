@@ -1,5 +1,6 @@
 import type { Clock } from "../contracts/common";
 import { normalizeQueryText } from "../domain/query/normalize-text";
+import { normalizeCatalogueSearchText } from "../domain/query/normalize-catalogue-search";
 import { hashQueryIdentity } from "../domain/query/ranking";
 import { extractReleaseYearFromMediaPath } from "../domain/release-year";
 import type { SqlDatabase } from "./driver";
@@ -138,12 +139,12 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
       const id = required(artists, a.sourceKey, "artist");
       db.prepare("INSERT INTO artists (identity_id, name, sort_name, artwork_uri, catalogue_revision, query_title) VALUES (?, ?, ?, ?, ?, ?)")
         .run(id, a.name, a.sortName ?? a.name, a.artworkUri ?? null, revision, normalizeQueryText(a.name));
-      db.prepare("INSERT INTO catalogue_fts VALUES (?, 'artist', ?, ?)").run(id, a.name, a.name);
+      db.prepare("INSERT INTO catalogue_fts VALUES (?, 'artist', ?, ?)").run(id, `${a.name} ${normalizeCatalogueSearchText(a.name)}`, `${a.name} ${normalizeCatalogueSearchText(a.name)}`);
     }
     for (const g of snapshot.genres) {
       const id = required(genres, g.sourceKey, "genre");
       db.prepare("INSERT INTO genres VALUES (?, ?, ?)").run(id, g.name, revision);
-      db.prepare("INSERT INTO catalogue_fts VALUES (?, 'genre', ?, '')").run(id, g.name);
+      db.prepare("INSERT INTO catalogue_fts VALUES (?, 'genre', ?, '')").run(id, `${g.name} ${normalizeCatalogueSearchText(g.name)}`);
     }
     const publishedAddedAt = (id: string, imported: string | undefined) => {
       if (imported !== undefined) {
@@ -157,7 +158,8 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
       const id = required(albums, a.sourceKey, "album");
       db.prepare("INSERT INTO albums (identity_id, title, sort_title, album_artist_id, release_year, release_date_start, release_date_end, release_date_precision, added_at, artwork_uri, track_count, catalogue_revision, query_title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(id, a.title, a.title, a.albumArtistKey ? required(artists, a.albumArtistKey, "artist") : null, a.releaseYear ?? null, a.releaseYear ? String(a.releaseYear) : null, a.releaseYear ? `${a.releaseYear}-12-31` : null, a.releaseYear ? "year" : null, publishedAddedAt(id, a.addedAt), a.artworkUri ?? null, tracksByAlbum.get(a.sourceKey)?.length ?? 0, revision, normalizeQueryText(a.title));
       for (const genreKey of a.genreKeys ?? []) db.prepare("INSERT INTO album_genres VALUES (?, ?)").run(id, required(genres, genreKey, "genre"));
-      db.prepare("INSERT INTO catalogue_fts VALUES (?, 'album', ?, ?)").run(id, a.title, a.albumArtistKey ? snapshot.artists.find(x => x.sourceKey === a.albumArtistKey)?.name ?? "" : "");
+      const artistName = a.albumArtistKey ? snapshot.artists.find(x => x.sourceKey === a.albumArtistKey)?.name ?? "" : "";
+      db.prepare("INSERT INTO catalogue_fts VALUES (?, 'album', ?, ?)").run(id, `${a.title} ${normalizeCatalogueSearchText(a.title)}`, `${artistName} ${normalizeCatalogueSearchText(artistName)}`);
     }
     for (const t of snapshot.tracks) {
       const id = required(tracks, t.sourceKey, "track");
@@ -166,7 +168,8 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
       const keys = t.artistKeys ?? (albumArtist ? [albumArtist] : []);
       for (const [position, key] of keys.entries()) db.prepare("INSERT INTO track_artists VALUES (?, ?, ?)").run(id, required(artists, key, "artist"), position);
       for (const key of t.genreKeys ?? []) db.prepare("INSERT INTO track_genres VALUES (?, ?)").run(id, required(genres, key, "genre"));
-      db.prepare("INSERT INTO catalogue_fts VALUES (?, 'track', ?, ?)").run(id, t.title, keys.map(key => artistsByKey.get(key) ?? "").join(" "));
+      const trackArtists = keys.map(key => artistsByKey.get(key) ?? "").join(" ");
+      db.prepare("INSERT INTO catalogue_fts VALUES (?, 'track', ?, ?)").run(id, `${t.title} ${normalizeCatalogueSearchText(t.title)}`, `${trackArtists} ${normalizeCatalogueSearchText(trackArtists)}`);
     }
     db.prepare("UPDATE source_references SET status='missing' WHERE provider_id = ? AND last_seen_revision <> ?").run(providerId, revision);
     db.prepare("UPDATE identities SET tombstoned_at = ? WHERE identity_id IN (SELECT identity_id FROM source_references WHERE provider_id = ? AND status='missing')").run(deps.clock.now().toISOString(), providerId);

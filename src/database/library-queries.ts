@@ -1,5 +1,6 @@
 import type { SqlDatabase, SqlValue } from "./driver";
 import { z } from "zod";
+import { normalizeCatalogueSearchText } from "../domain/query/normalize-catalogue-search";
 
 export type LibraryEntity = "albums" | "artists" | "genres" | "tracks";
 export interface Page<T> { items: T[]; offset: number; limit: number }
@@ -116,7 +117,8 @@ export function createLibraryQueries(db: SqlDatabase) {
   }
   function search(query: string, limit = 50): LibrarySearchResult {
     pageArgs(0, limit);
-    const terms = query.normalize("NFD").replace(/\p{M}/gu, "").match(/[\p{L}\p{N}]+/gu) ?? [];
+    const normalized = normalizeCatalogueSearchText(query);
+    const terms = normalized ? [normalized] : [];
     const empty: LibrarySearchResult = { albums: [], artists: [], genres: [], tracks: [] };
     if (!terms.length) return empty;
     const match = terms.map(term => `"${term.replaceAll('"', '""')}"*`).join(" AND ");
