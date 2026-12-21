@@ -412,7 +412,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
             setFavouritesMode(false);
             setPage({ entity, offset: 0 });
           }
-         }} style={[card, { borderRadius: 999, backgroundColor: entity === page.entity && !favouritesMode ? palette.accent : palette.canvas, borderColor: entity === page.entity && !favouritesMode ? palette.accent : palette.hairline }]}><Text style={{ color: entity === page.entity && !favouritesMode ? palette.onAccent : palette.textPrimary, fontWeight: entity === page.entity && !favouritesMode ? "700" : "500" }}>{shortcutTitle(entity)}</Text></Pressable>)}
+         }} style={{ paddingHorizontal: 10, paddingVertical: 10, marginRight: 8, borderBottomWidth: entity === page.entity && !favouritesMode ? 2 : 0, borderBottomColor: palette.accent }}><Text style={{ color: entity === page.entity && !favouritesMode ? palette.accent : palette.textSecondary, fontWeight: entity === page.entity && !favouritesMode ? "700" : "500" }}>{shortcutTitle(entity)}</Text></Pressable>)}
       </ScrollView>}
       {!albumId && !searchMode && !favouritesMode && !page.artistId && !page.genreId && page.entity === "albums" && <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 4, marginBottom: 6 }}>
         {(["grid", "list"] as const).map(layout => <Pressable key={layout} accessibilityRole="button" accessibilityLabel={layout === "grid" ? "Grid view" : "List view"} accessibilityState={{ selected: albumLayout === layout }}
@@ -464,7 +464,6 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
               <Pressable accessibilityRole="button" onPress={back} style={[card, { marginVertical: 0 }]}>
                 <Text style={primaryText}>{trackAlbumReturn ? "Back to track" : searchOrigin ? "Back to search results" : page.genreId ? "Back to genre" : artistDetailId ? "Back to artist" : "Back to library"}</Text>
               </Pressable>
-              <Text numberOfLines={1} style={[secondaryText, { flex: 1, textAlign: "right" }]}>Album detail</Text>
             </View>
              <View style={{ alignItems: "center", paddingVertical: 12 }}>
                {renderArtwork?.({ title: detail.title, artworkUri: detail.artworkUri, size: Math.min(240, width - 40) })}

@@ -57,6 +57,36 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByText("Blue")).toHaveStyle({ color: theme.dark.textPrimary });
   });
 
+  it("shows the categories as an editorial text strip while keeping counts accessible", () => {
+    render(<LibraryExplorer queries={queries} />);
+
+    for (const category of ["Albums", "Artists", "Genres", "Tracks", "Favourites"]) {
+      expect(screen.getByRole("button", { name: new RegExp(`^${category} \\(`) })).toBeTruthy();
+    }
+    expect(screen.getByRole("button", { name: "Albums (1)" })).not.toHaveStyle({ borderRadius: 999 });
+    fireEvent.press(screen.getByRole("button", { name: "Artists (1)" }));
+    expect(screen.getByRole("button", { name: "Artists (1)" })).toHaveStyle({ borderBottomWidth: 2 });
+  });
+
+  it("keeps the album sleeve compact and puts the album identity before the track list", () => {
+    const renderArtwork = ({ title, size }: { title: string; artworkUri: string | null; size?: number }) =>
+      <View accessibilityRole="image" accessibilityLabel={`${title} artwork`} style={{ width: size, height: size }} />;
+    render(<LibraryExplorer queries={{
+      ...queries,
+      listAlbums: () => ({ items: [album] }),
+      getAlbum: () => ({ ...album, artistId: "artist-1", trackCount: 1 }),
+    }} renderArtwork={renderArtwork} onPlayAlbum={jest.fn()} />);
+
+    fireEvent.press(screen.getByLabelText("Blue · Artist"));
+
+    const artwork = screen.getByLabelText("Blue artwork");
+    expect(artwork.props.style.width).toBeLessThanOrEqual(260);
+    expect(artwork.props.style.width).toBeGreaterThanOrEqual(216);
+    expect(screen.queryByText("Album detail")).toBeNull();
+    expect(screen.getByRole("header", { name: "Blue" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Play album Blue" })).toBeTruthy();
+  });
+
   it("keeps the album title and accessible Play action above a scrollable track list", () => {
     const onPlayAlbum = jest.fn();
     (queries.listTracks as jest.Mock).mockReturnValue({ items: [track] });
