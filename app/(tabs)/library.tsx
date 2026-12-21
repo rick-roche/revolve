@@ -1,7 +1,7 @@
 import { fetch as expoFetch } from "expo/fetch";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { collectAlbumArtworkPaths, createMobileArtwork, downloadArtworkBatch, type ArtworkDownloadProgress } from "../../src/application/mobile-artwork";
@@ -17,7 +17,8 @@ import { LibraryExplorer } from "../../src/components/library-explorer";
 import { PlaylistBrowser } from "../../src/components/playlist-browser";
 import { librarySelectionKey } from "../../src/navigation/library-routes";
 import { rejectsLibraryDemoRoute, resolveLibraryScreenMode, resolveLibraryScreenSelection, type LibraryScreenSelection } from "../../src/navigation/library-screen-mode";
-import { theme } from "../../src/components/theme";
+import { radius, theme } from "../../src/components/theme";
+import { BottomSheet, ListIcon, SlidersIcon } from "../../src/components/ui";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
 
 type MobileLibrary = ReturnType<typeof openMobileLibrary>;
@@ -235,41 +236,51 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   };
   return (
     <>
-      <View style={[styles.controls, { backgroundColor: palette.canvas }]}>
-        <Modal visible={roomPickerOpen} transparent animationType="slide" onRequestClose={() => setRoomPickerOpen(false)}>
-          <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#0008" }}>
-            <View style={{ maxHeight: "75%", padding: 20, gap: 12, backgroundColor: palette.canvas }}>
-              <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: 20, fontWeight: "600" }}>Choose a Sonos room</Text>
-              {roomLoading && <ActivityIndicator accessibilityLabel="Finding Sonos rooms" color={palette.accent} />}
-              {roomError && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{roomError}</Text>}
-              {!roomLoading && !roomError && rooms.length === 0 && <Text style={{ color: palette.textSecondary }}>No rooms found. Check Wi-Fi and Local Network access.</Text>}
-              <ScrollView>{rooms.map(room => <LibraryButton key={room.uuid} title={room.name} onPress={() => selectRoom(room)} palette={palette} />)}</ScrollView>
-              {!roomLoading && <LibraryButton title="Find rooms again" onPress={() => void discoverRooms()} palette={palette} />}
-              <LibraryButton title="Close" onPress={() => setRoomPickerOpen(false)} palette={palette} />
-            </View>
+      <View style={[styles.controls, { backgroundColor: palette.canvas, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 2, gap: 6 }]}>
+        <BottomSheet visible={roomPickerOpen} title="Choose a Sonos room" onRequestClose={() => setRoomPickerOpen(false)}>
+          <View style={{ gap: 10 }}>
+            {roomLoading && <ActivityIndicator accessibilityLabel="Finding Sonos rooms" color={palette.accent} />}
+            {roomError && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{roomError}</Text>}
+            {!roomLoading && !roomError && rooms.length === 0 && <Text style={{ color: palette.textSecondary }}>No rooms found. Check Wi-Fi and Local Network access.</Text>}
+            {rooms.map(room => <LibraryButton key={room.uuid} title={room.name} onPress={() => selectRoom(room)} palette={palette} />)}
+            {!roomLoading && <LibraryButton title="Find rooms again" onPress={() => void discoverRooms()} palette={palette} />}
+            <LibraryButton title="Close" onPress={() => setRoomPickerOpen(false)} palette={palette} />
           </View>
-        </Modal>
-        {library && (
-          <View style={{ borderColor: palette.border, borderWidth: 1, borderRadius: 16, padding: 12, gap: 8, backgroundColor: palette.surface }}>
-            <LibraryButton title={optionsOpen ? "Hide Library options" : "Library options"} onPress={() => setOptionsOpen(value => !value)} palette={palette} />
-            {optionsOpen && <>
-              {demo ? <Text style={[styles.copy, { color: palette.textSecondary }]}>Demo library · No speaker connected</Text>
-                : <LibraryButton title={`Speaker: ${roomName ?? "Choose room"}`} onPress={() => void discoverRooms()} disabled={playing} palette={palette} />}
-              {!demo && !revision && !opening && <Text style={[styles.copy, { color: palette.textSecondary }]}>Import over Wi-Fi. Allow Local Network access if prompted. Your imported library is available offline.</Text>}
-              {!demo && revision && <Text style={[styles.copy, { color: palette.textSecondary }]}>Saved on this device. You can browse without Wi-Fi.</Text>}
-              {!demo && revision && <LibraryButton title="Download all artwork over Wi-Fi" onPress={() => void downloadAllArtwork()} disabled={!!artworkRequest.current} palette={palette} />}
-              {artworkProgress && artworkRequest.current && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
-                <Text style={[styles.copy, { color: palette.textSecondary }]}>Downloading artwork {artworkProgress.completed} / {artworkProgress.total}</Text>
-                <View style={{ height: 4, backgroundColor: palette.border, borderRadius: 2, overflow: "hidden" }}>
-                  <View style={{ height: 4, width: `${artworkProgress.completed / artworkProgress.total * 100}%`, backgroundColor: palette.accent }} />
-                </View>
-                <LibraryButton title="Cancel artwork download" onPress={cancelArtwork} palette={palette} />
-              </View>}
-              {artworkSummary && <Text accessibilityLiveRegion="polite" style={[styles.copy, { color: palette.textSecondary }]}>{artworkSummary}</Text>}
-              {!syncing && <LibraryButton title={demo ? "Reload demo library" : revision ? "Refresh from Sonos" : "Import from Sonos"} onPress={() => void refresh(library)} palette={palette} />}
-              {!demo && revision && <LibraryButton title={downloadArtwork ? "Stop artwork downloads" : "Load Sonos artwork over Wi-Fi"} onPress={() => setDownloadArtwork(enabled => !enabled)} palette={palette} />}
-              {allowDemo && <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} palette={palette} />}
-            </>}
+        </BottomSheet>
+        <BottomSheet visible={optionsOpen && !roomPickerOpen} title="Library options" onRequestClose={() => setOptionsOpen(false)}>
+          <View style={{ gap: 10 }}>
+            {demo ? <Text style={[styles.copy, { color: palette.textSecondary }]}>Demo library · No speaker connected</Text>
+              : <LibraryButton title={`Speaker: ${roomName ?? "Choose room"}`} onPress={() => void discoverRooms()} disabled={playing} palette={palette} />}
+            {!demo && !revision && !opening && <Text style={[styles.copy, { color: palette.textSecondary }]}>Import over Wi-Fi. Allow Local Network access if prompted. Your imported library is available offline.</Text>}
+            {!demo && revision && <Text style={[styles.copy, { color: palette.textSecondary }]}>Saved on this device. You can browse without Wi-Fi.</Text>}
+            {!demo && revision && <LibraryButton title="Download all artwork over Wi-Fi" onPress={() => void downloadAllArtwork()} disabled={!!artworkRequest.current} palette={palette} />}
+            {artworkProgress && artworkRequest.current && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+              <Text style={[styles.copy, { color: palette.textSecondary }]}>Downloading artwork {artworkProgress.completed} / {artworkProgress.total}</Text>
+              <View style={{ height: 4, backgroundColor: palette.border, borderRadius: 2, overflow: "hidden" }}>
+                <View style={{ height: 4, width: `${artworkProgress.completed / artworkProgress.total * 100}%`, backgroundColor: palette.accent }} />
+              </View>
+              <LibraryButton title="Cancel artwork download" onPress={cancelArtwork} palette={palette} />
+            </View>}
+            {artworkSummary && <Text accessibilityLiveRegion="polite" style={[styles.copy, { color: palette.textSecondary }]}>{artworkSummary}</Text>}
+            {!syncing && library && <LibraryButton title={demo ? "Reload demo library" : revision ? "Refresh from Sonos" : "Import from Sonos"} onPress={() => void refresh(library)} palette={palette} />}
+            {!demo && revision && <LibraryButton title={downloadArtwork ? "Stop artwork downloads" : "Load Sonos artwork over Wi-Fi"} onPress={() => setDownloadArtwork(enabled => !enabled)} palette={palette} />}
+            {allowDemo && <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} palette={palette} />}
+          </View>
+        </BottomSheet>
+        {library && !playlistsMode && (
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            {revision ? (
+              <Pressable accessibilityRole="button" onPress={() => setPlaylistsMode(true)}
+                style={({ pressed }) => ({ minHeight: 38, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.72 : 1 })}>
+                <ListIcon color={palette.textSecondary} size={15} />
+                <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: "600" }}>{(() => { try { return `Playlists (${library.countPlaylists()})`; } catch { return "Playlists"; } })()}</Text>
+              </Pressable>
+            ) : <View />}
+            <Pressable accessibilityRole="button" accessibilityLabel={optionsOpen ? "Hide Library options" : "Library options"} onPress={() => setOptionsOpen(value => !value)}
+              style={({ pressed }) => ({ minHeight: 38, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.72 : 1 })}>
+              <SlidersIcon color={palette.textSecondary} size={15} />
+              <Text style={{ color: palette.textSecondary, fontSize: 13, fontWeight: "600" }}>{optionsOpen ? "Hide Library options" : "Library options"}</Text>
+            </Pressable>
           </View>
         )}
         {message && <Text accessibilityRole="alert" style={[styles.copy, { color: palette.textPrimary }]}>{message}</Text>}
@@ -286,14 +297,13 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       </View>}
       {library && revision && (
         playlistsMode
-          ? <View style={{ padding: 16, gap: 12 }}>
+          ? <View style={{ padding: 20, gap: 12 }}>
             <LibraryButton title="Back to Library" onPress={() => setPlaylistsMode(false)} palette={palette} />
             <PlaylistBrowser library={library} />
             <LibraryButton title="Manage playlists in Mixes" onPress={onManageMixes} palette={palette} />
           </View>
           :
         <View style={{ flex: 1 }}>
-        <LibraryButton title={(() => { try { return `Playlists (${library.countPlaylists()})`; } catch { return "Playlists"; } })()} onPress={() => setPlaylistsMode(true)} palette={palette} />
         <LibraryExplorer key={`${revision}:${artworkRefresh}`} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
           onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
           favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}

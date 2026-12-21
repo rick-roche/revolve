@@ -624,7 +624,7 @@ describe("LibraryExplorer search type filter", () => {
     const compactRows = list.props.data.filter((row: { albums?: unknown[] }) => row.albums);
     expect(compactRows.map((row: { albums: unknown[] }) => row.albums.length)).toEqual([2, 2, 2]);
     expect(new Set(compactRows.map((row: { key: string }) => row.key)).size).toBe(3);
-    expect(screen.getByLabelText("Album 0 artwork").props.style).toEqual({ width: 159, height: 159 });
+    expect(screen.getByLabelText("Album 0 artwork").props.style).toEqual({ width: 168, height: 168 });
 
     width = 768;
     act(() => ReactNative.Dimensions.set({ window: { width, height: 800, scale: 1, fontScale: 1 } }));
@@ -633,7 +633,7 @@ describe("LibraryExplorer search type filter", () => {
     expect(wideRows.map((row: { albums: unknown[] }) => row.albums.length)).toEqual([2, 2, 2]);
     expect(new Set(wideRows.map((row: { key: string }) => row.key)).size).toBe(3);
     expect(wideRows[0].key).toBe("album-grid:album-0");
-    expect(screen.getByLabelText("Album 0 artwork").props.style).toEqual({ width: 348, height: 348 });
+    expect(screen.getByLabelText("Album 0 artwork").props.style).toEqual({ width: 357, height: 357 });
   });
 
   it("keeps the paged cached albums and restores the current layout's browse offset after detail", () => {
