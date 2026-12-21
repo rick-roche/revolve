@@ -26,11 +26,11 @@ export interface SonosSession {
   refresh(): Promise<void>;
   executeCommand(command: PlaybackCommand): Promise<void>;
 }
-type Dependencies = { discover?: typeof discoverSonosHousehold; createProvider?: typeof createSonosPlaybackProvider; fetchFn?: SonosFetch; loadConnection?: () => SavedSonosConnection; saveConnection?: (connection: SavedSonosConnection) => void };
+type Dependencies = { autoConnect?: boolean; discover?: typeof discoverSonosHousehold; createProvider?: typeof createSonosPlaybackProvider; fetchFn?: SonosFetch; loadConnection?: () => SavedSonosConnection; saveConnection?: (connection: SavedSonosConnection) => void };
 const Context = createContext<SonosSession | null>(null);
 const CoordinatorContext = createContext<ReturnType<typeof createSonosSessionCoordinator> | null>(null);
 const defaultFetch = fetch as unknown as SonosFetch;
-export function SonosSessionProvider({ children, discover, createProvider, fetchFn = defaultFetch, loadConnection, saveConnection: persist }: React.PropsWithChildren<Dependencies>) {
+export function SonosSessionProvider({ children, autoConnect = true, discover, createProvider, fetchFn = defaultFetch, loadConnection, saveConnection: persist }: React.PropsWithChildren<Dependencies>) {
   const coordinatorRef = useRef<ReturnType<typeof createSonosSessionCoordinator> | null>(null);
   if (!coordinatorRef.current) coordinatorRef.current = createSonosSessionCoordinator({ ...(discover ? { discover } : {}), ...(createProvider ? { createProvider } : {}), fetch: fetchFn, loadConnection: loadConnection ?? loadSavedSonosConnection, saveConnection: persist ?? saveSonosConnection });
   const coordinator = coordinatorRef.current;
@@ -38,8 +38,9 @@ export function SonosSessionProvider({ children, discover, createProvider, fetch
   useEffect(() => {
     coordinator.setForeground(AppState.currentState === "active");
     const subscription = AppState.addEventListener("change", state => coordinator.setForeground(state === "active"));
+    if (autoConnect) void coordinator.connect().catch(() => undefined);
     return () => { subscription?.remove(); coordinator.dispose(); };
-  }, [coordinator]);
+  }, [autoConnect, coordinator]);
   const session = useMemo<SonosSession>(() => ({ ...snapshot, connect: coordinator.connect, disconnect: coordinator.disconnect, selectRoom: coordinator.selectRoom, refresh: coordinator.refresh, executeCommand: coordinator.executeCommand }), [snapshot, coordinator]);
   return <CoordinatorContext.Provider value={coordinator}><Context.Provider value={session}>{children}</Context.Provider></CoordinatorContext.Provider>;
 }

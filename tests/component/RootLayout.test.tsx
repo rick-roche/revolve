@@ -21,6 +21,9 @@ jest.mock("../../src/application/sonos-connection-store", () => ({
   loadSavedSonosConnection: jest.fn(() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })),
   saveSonosConnection: jest.fn(),
 }));
+jest.mock("../../src/application/sonos-discovery", () => ({
+  discoverSonosHousehold: jest.fn(() => new Promise(() => {})),
+}));
 
 describe("root appearance restoration", () => {
   const close = jest.fn();

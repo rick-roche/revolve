@@ -39,11 +39,49 @@ function setup() {
     session = useSonosSession();
     return <Harness />;
   }
-  const view = render(<SonosSessionProvider discover={discover} createProvider={createProvider} loadConnection={loadConnection} saveConnection={saveConnection}><Capture /></SonosSessionProvider>);
+  const view = render(<SonosSessionProvider autoConnect={false} discover={discover} createProvider={createProvider} loadConnection={loadConnection} saveConnection={saveConnection}><Capture /></SonosSessionProvider>);
   return { view, provider, discover, saveConnection, loadConnection, createProvider, get session() { return session!; } };
 }
 
 describe("SonosSessionProvider", () => {
+  it("automatically connects on mount by default", async () => {
+    const provider: PlaybackProvider = {
+      getCapabilities: jest.fn(async () => ok({})),
+      reconnect: jest.fn(async () => ok(undefined)),
+      listTargets: jest.fn(async () => ok(targets)),
+      getState: jest.fn(async () => ok(state)),
+      getQueue: jest.fn(async () => ok(queue)),
+      execute: jest.fn(async () => ok({ accepted: true })),
+      observe: jest.fn(() => (async function* () {})()),
+    };
+    const discover = jest.fn(async () => ({ seedHost: room.host, topology }));
+    let session: ReturnType<typeof useSonosSession> | undefined;
+    function CaptureAutoConnect() {
+      session = useSonosSession();
+      return <Harness />;
+    }
+    const view = render(<SonosSessionProvider discover={discover} createProvider={() => provider} loadConnection={() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })} saveConnection={jest.fn()}><CaptureAutoConnect /></SonosSessionProvider>);
+    await waitFor(() => expect(session?.status).toBe("connected"));
+    expect(discover).toHaveBeenCalledTimes(1);
+    expect(session?.activeRoom).toEqual(room);
+    expect(session?.playbackState).toEqual(state);
+    view.unmount();
+  });
+
+  it("handles an automatic connection failure without an unhandled rejection", async () => {
+    let session: ReturnType<typeof useSonosSession> | undefined;
+    function CaptureAutoConnect() {
+      session = useSonosSession();
+      return <Harness />;
+    }
+    const discover = jest.fn(async () => { throw new Error("offline"); });
+    const view = render(<SonosSessionProvider discover={discover} createProvider={() => { throw new Error("unreachable"); }} loadConnection={() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })} saveConnection={jest.fn()}><CaptureAutoConnect /></SonosSessionProvider>);
+    await waitFor(() => expect(session?.status).toBe("error"));
+    expect(session?.error).toBe("offline");
+    expect(discover).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
   it("starts disconnected", () => {
     const { view } = setup();
     expect(view.getByText("disconnected|-|0|-|-")).toBeTruthy();
