@@ -37,12 +37,13 @@ export function createSonosPlaybackProvider(options: Options & { seedHost: strin
     async listTargets() { try { return { ok: true, value: await targets() as Target[] }; } catch (e) { return failure(e); } },
     async getState(targetId) {
       try {
-        const g = await groupFor(targetId), [state, pos, volume, mute] = await Promise.all([getSonosTransportState(g.coordinatorHost, request), getSonosPositionInfo(g.coordinatorHost, request), getSonosGroupVolume(g.coordinatorHost, request), getSonosGroupMute(g.coordinatorHost, request)]);
+        const g = await groupFor(targetId), [state, pos, volume, mute, mode] = await Promise.all([getSonosTransportState(g.coordinatorHost, request), getSonosPositionInfo(g.coordinatorHost, request), getSonosGroupVolume(g.coordinatorHost, request), getSonosGroupMute(g.coordinatorHost, request), getSonosPlayMode(g.coordinatorHost, request)]);
         const errors = [!state.success && `transport: ${state.error}`, !pos.success && `position: ${pos.error}`, !volume.success && `volume: ${volume.error}`, !mute.success && `mute: ${mute.error}`].filter(Boolean);
         if (errors.length) throw new Error(`Unable to read Sonos playback state (${errors.join("; ")}).`);
         if (!state.success || !pos.success || !volume.success || !mute.success) throw new Error(`Unable to read Sonos playback state (${errors.join("; ")}).`);
         const status: PlaybackState["status"] = state.data === "no-media" ? "stopped" : state.data;
-        return { ok: true, value: { targetId, status, observedAt: new Date().toISOString(), positionSeconds: pos.data.relTime, durationSeconds: pos.data.trackDuration, volume: volume.data, source: pos.data.isExternalSource ? "external" : "local", ...(pos.data.title ? { title: pos.data.title } : {}), ...(pos.data.artist ? { artist: pos.data.artist } : {}), ...(pos.data.album ? { album: pos.data.album } : {}), ...(pos.data.artworkUri ? { artworkUri: pos.data.artworkUri } : {}) } };
+        const repeat = mode.success ? mode.data === "REPEAT_ONE" || mode.data === "SHUFFLE_REPEAT_ONE" ? "one" : mode.data === "REPEAT_ALL" || mode.data === "SHUFFLE" ? "all" : "off" : undefined;
+        return { ok: true, value: { targetId, status, observedAt: new Date().toISOString(), positionSeconds: pos.data.relTime, durationSeconds: pos.data.trackDuration, volume: volume.data, source: pos.data.isExternalSource ? "external" : "local", ...(mode.success ? { repeat, shuffle: mode.data.startsWith("SHUFFLE") } : {}), ...(pos.data.title ? { title: pos.data.title } : {}), ...(pos.data.artist ? { artist: pos.data.artist } : {}), ...(pos.data.album ? { album: pos.data.album } : {}), ...(pos.data.artworkUri ? { artworkUri: pos.data.artworkUri } : {}) } };
       } catch (e) { return failure(e); }
     },
     async getQueue(targetId) {
@@ -54,6 +55,15 @@ export function createSonosPlaybackProvider(options: Options & { seedHost: strin
         const g = await groupFor(command.targetId), host = g.coordinatorHost;
         if (command.expectedCoordinatorId !== g.coordinatorUuid) throw new Error("Sonos coordinator changed.");
         const send = async (r: { success: boolean; error?: string }) => { if (!r.success) throw new Error(r.error); };
+        let queue: Awaited<ReturnType<typeof browseSonosQueue>> | undefined;
+        if (command.type === "clearQueue" || command.type === "removeQueueItem" || command.type === "reorderQueueItem") {
+          queue = await browseSonosQueue(host, request);
+          if (!queue.success) throw new Error(queue.error);
+          if (!queue.data.updateId || queue.data.updateId !== command.expectedQueueRevision) throw new Error("Sonos queue changed; refresh before editing.");
+          if (queue.data.items.length !== queue.data.totalMatches) throw new Error("The complete Sonos queue is required before editing.");
+          const currentGroup = await groupFor(command.targetId);
+          if (currentGroup.coordinatorUuid !== g.coordinatorUuid || currentGroup.coordinatorHost !== host) throw new Error("Sonos coordinator changed.");
+        }
         switch (command.type) {
           case "play": case "pause": case "stop": await send(await sendSonosTransportCommand(host, command.type === "play" ? "Play" : command.type === "pause" ? "Pause" : "Stop", request)); break;
           case "next": await send(await sendSonosNext(host, request)); break;
@@ -77,8 +87,18 @@ export function createSonosPlaybackProvider(options: Options & { seedHost: strin
             }
             if (command.type === "replaceQueueAndPlay") await send(await sendSonosTransportCommand(host, "Play", request)); break;
           }
-          case "removeQueueItem": { const r = await removeSonosQueueItem(host, command.occurrenceId, undefined, request); await send(r); break; }
-          case "reorderQueueItem": { const r = await reorderSonosQueueItem(host, 1, 1, command.toIndex + 1, undefined, request); await send(r); break; }
+          case "removeQueueItem": {
+            if (!queue?.success || queue.data.items.filter(item => item.id === command.occurrenceId).length !== 1) throw new Error("Sonos queue occurrence is no longer available.");
+            await send(await removeSonosQueueItem(host, command.occurrenceId, queue.data.updateId, request)); break;
+          }
+          case "reorderQueueItem": {
+            if (!queue?.success) throw new Error("Sonos queue is unavailable.");
+            const matches = queue.data.items.filter(item => item.id === command.occurrenceId);
+            if (matches.length !== 1 || command.toIndex >= queue.data.items.length) throw new Error("Sonos queue occurrence or destination is no longer available.");
+            const index = matches[0]!.index;
+            if (index !== command.toIndex + 1) await send(await reorderSonosQueueItem(host, index, 1, command.toIndex + (index <= command.toIndex + 1 ? 2 : 1), queue.data.updateId, request));
+            break;
+          }
           case "setGroup": {
             const topology = await fetchSonosTopology(seedHost, fetchFn);
             const coordinatorId = command.expectedCoordinatorId;

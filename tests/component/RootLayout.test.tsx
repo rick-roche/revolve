@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react-native";
+import { render, screen } from "@testing-library/react-native";
 import * as mockReact from "react";
 import { Appearance } from "react-native";
 import { openMobileLibrary } from "../../src/application/mobile-library";
@@ -70,5 +70,12 @@ describe("root appearance restoration", () => {
 
     expect(() => render(<RootLayout />)).not.toThrow();
     expect(mockStackSawAppliedScheme).toBe(false);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Appearance settings could not be restored/);
+  });
+
+  it("reports a failure to close the settings database", () => {
+    close.mockImplementationOnce(() => { throw new Error("private database detail"); });
+    render(<RootLayout />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/Settings could not be closed/);
   });
 });

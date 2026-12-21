@@ -51,6 +51,7 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
   const [appActive, setAppActive] = useState(AppState.currentState === "active");
   const mounted = useRef(true);
   const generation = useRef(0);
+  const observationGeneration = useRef(0);
   const operation = useRef<Promise<void> | null>(null);
   const current = useRef({ provider, activeRoom, topology, status });
   current.current = { provider, activeRoom, topology, status };
@@ -58,19 +59,27 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
   liveState.current = playbackState;
   useEffect(() => () => { mounted.current = false; generation.current++; }, []);
 
-  const guarded = useCallback(async (work: () => Promise<void>) => {
-    if (operation.current) return operation.current;
+  const guarded = useCallback(async (work: (token: number) => Promise<void>) => {
+    observationGeneration.current++;
+    const previous = operation.current;
     const token = generation.current;
     setBusy(true);
-    const pending = (async () => {
-      try { await work(); }
+    let pending!: Promise<void>;
+    pending = (async () => {
+      try {
+        if (previous) await previous.catch(() => undefined);
+        if (!mounted.current || token !== generation.current) throw new Error("Sonos session changed before the operation could run.");
+        await work(token);
+      }
       catch (cause) {
         const message = errorText(cause);
         if (mounted.current && token === generation.current) { setError(message); setStatus("error"); }
         throw cause;
       } finally {
-        if (mounted.current && token === generation.current) setBusy(false);
-        operation.current = null;
+        if (operation.current === pending) {
+          operation.current = null;
+          if (mounted.current && token === generation.current) setBusy(false);
+        }
       }
     })();
     operation.current = pending;
@@ -78,6 +87,7 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
   }, []);
 
   const readActive = useCallback(async (activeProvider: PlaybackProvider, room: SonosMember, nextTopology?: SonosTopology) => {
+    const token = generation.current;
     const targetId = nextTopology?.groups.find(group => group.members.some(member => member.uuid === room.uuid))?.coordinatorUuid
       ?? current.current.topology?.groups.find(group => group.members.some(member => member.uuid === room.uuid))?.coordinatorUuid
       ?? room.uuid;
@@ -87,7 +97,7 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
     if (!targetResult.ok) throw new Error(targetResult.message);
     if (!stateResult.ok) throw new Error(stateResult.message);
     if (!queueResult.ok) throw new Error(queueResult.message);
-    if (!mounted.current) return;
+    if (!mounted.current || token !== generation.current) return;
     setTargets(targetResult.value);
     setPlaybackState(stateResult.value);
     setQueue(queueResult.value);
@@ -100,7 +110,7 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
     return guarded(() => readActive(active.provider!, active.activeRoom!));
   }, [guarded, readActive]);
 
-  const connect = useCallback((manualHost?: string) => guarded(async () => {
+  const connect = useCallback((manualHost?: string) => guarded(async token => {
     if (mounted.current) { setStatus("connecting"); setError(null); }
     const saved = loadConnection();
     const result = await discover({ fetchFn, savedHosts: saved.knownHosts, ...(manualHost ? { manualHost } : {}) });
@@ -109,7 +119,7 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
     if (!room) throw new Error("No visible Sonos rooms were found.");
     const nextProvider = createProvider({ seedHost: result.seedHost, fetchFn });
     const targetId = result.topology.groups.find(group => group.members.some(member => member.uuid === room.uuid))?.coordinatorUuid ?? room.uuid;
-    if (!mounted.current) return;
+    if (!mounted.current || token !== generation.current) return;
     setTopology(result.topology);
     setActiveRoom(room);
     setProvider(nextProvider);
@@ -119,7 +129,7 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
     if (!targetResult.ok) throw new Error(targetResult.message);
     if (!stateResult.ok) throw new Error(stateResult.message);
     if (!queueResult.ok) throw new Error(queueResult.message);
-    if (!mounted.current) return;
+    if (!mounted.current || token !== generation.current) return;
     setTargets(targetResult.value);
     setPlaybackState(stateResult.value);
     setQueue(queueResult.value);
@@ -142,10 +152,11 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
     await readActive(active.provider, room);
   }), [guarded, loadConnection, persist, readActive]);
 
-  const executeCommand = useCallback((command: PlaybackCommand) => guarded(async () => {
+  const executeCommand = useCallback((command: PlaybackCommand) => guarded(async token => {
     const activeProvider = current.current.provider;
     if (!activeProvider) throw new Error("Connect to Sonos before issuing playback commands.");
     const result = await activeProvider.execute(command);
+    if (!mounted.current || token !== generation.current) throw new Error("Sonos session changed while the command was in progress; its outcome is unknown.");
     if (!result.ok) throw new Error(result.message);
     const room = current.current.activeRoom;
     if (!room) throw new Error("No active Sonos room is selected.");
@@ -162,30 +173,38 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
 
   useEffect(() => {
     if (status !== "connected" || !appActive) return;
-    const timer = setInterval(() => {
+    let stopped = false;
+    let failures = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const baseDelay = liveState.current?.status === "playing" || liveState.current?.status === "transitioning" ? 3000 : 10000;
+    const schedule = () => { if (!stopped) timer = setTimeout(poll, Math.min(baseDelay * 2 ** failures, 60000)); };
+    const poll = async () => {
       const active = current.current;
-      if (active.status !== "connected" || !active.provider || !active.activeRoom || operation.current) return;
+      if (active.status !== "connected" || !active.provider || !active.activeRoom || operation.current) { schedule(); return; }
       const token = generation.current;
+      const observation = observationGeneration.current;
       const room = active.activeRoom;
       const activeProvider = active.provider;
-      void (async () => {
         try {
           const targetId = active.topology?.groups.find(group => group.members.some(member => member.uuid === room.uuid))?.coordinatorUuid ?? room.uuid;
           const [targetResult, stateResult, queueResult] = await Promise.all([
             activeProvider.listTargets(), activeProvider.getState(targetId), activeProvider.getQueue(targetId),
           ]);
-          if (!targetResult.ok || !stateResult.ok || !queueResult.ok) return;
+          if (!targetResult.ok || !stateResult.ok || !queueResult.ok) { failures++; return; }
           const latest = current.current;
-          if (!mounted.current || token !== generation.current || latest.status !== "connected" || latest.provider !== activeProvider || latest.activeRoom?.uuid !== room.uuid) return;
+          if (stopped || !mounted.current || token !== generation.current || observation !== observationGeneration.current || latest.status !== "connected" || latest.provider !== activeProvider || latest.activeRoom?.uuid !== room.uuid) return;
+          failures = 0;
           setTargets(targetResult.value);
           setPlaybackState(stateResult.value);
           setQueue(queueResult.value);
         } catch {
-          // A transient background poll failure must not disturb the current session.
+          failures++;
+        } finally {
+          schedule();
         }
-      })();
-    }, liveState.current?.status === "playing" || liveState.current?.status === "transitioning" ? 3000 : 10000);
-    return () => clearInterval(timer);
+    };
+    schedule();
+    return () => { stopped = true; clearTimeout(timer); };
   }, [status, appActive, playbackState?.status, provider, activeRoom]);
 
   useEffect(() => {

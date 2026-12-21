@@ -82,6 +82,57 @@ describe("SonosSessionProvider", () => {
     expect(app.provider.getQueue).toHaveBeenCalledTimes(2);
   });
 
+  it("executes overlapping commands separately in order", async () => {
+    const app = setup();
+    await act(() => app.session.connect());
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    jest.mocked(app.provider.execute).mockImplementationOnce(async () => { await blocked; return ok({ accepted: true }); });
+    const base = { targetId: room.uuid, expectedCoordinatorId: room.uuid };
+    await act(async () => {
+      const first = app.session.executeCommand({ ...base, type: "next", commandId: "next" });
+      const second = app.session.executeCommand({ ...base, type: "pause", commandId: "pause" });
+      release();
+      await Promise.all([first, second]);
+    });
+    expect(jest.mocked(app.provider.execute).mock.calls.map(([command]) => command.type)).toEqual(["next", "pause"]);
+  });
+
+  it("does not reconnect when discovery finishes after disconnect", async () => {
+    const app = setup();
+    let release!: (value: { seedHost: string; topology: typeof topology }) => void;
+    app.discover.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    await act(async () => {
+      const connecting = app.session.connect();
+      app.session.disconnect();
+      release({ seedHost: room.host, topology });
+      await connecting;
+    });
+    expect(app.session.status).toBe("disconnected");
+    expect(app.session.provider).toBeNull();
+    expect(app.saveConnection).not.toHaveBeenCalled();
+  });
+
+  it("does not run queued commands after disconnect", async () => {
+    const app = setup();
+    await act(() => app.session.connect());
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    jest.mocked(app.provider.execute).mockImplementationOnce(async () => { await blocked; return ok({ accepted: true }); });
+    const base = { targetId: room.uuid, expectedCoordinatorId: room.uuid };
+    await act(async () => {
+      const first = app.session.executeCommand({ ...base, type: "next", commandId: "next" });
+      const second = app.session.executeCommand({ ...base, type: "pause", commandId: "pause" });
+      const settled = Promise.allSettled([first, second]);
+      app.session.disconnect();
+      release();
+      await settled;
+    });
+    expect(app.provider.execute).toHaveBeenCalledTimes(1);
+    expect(app.session.status).toBe("disconnected");
+    expect(app.session.playbackState).toBeNull();
+  });
+
   it("refreshes on foreground only while connected", async () => {
     const addListener = jest.spyOn(AppState, "addEventListener");
     let listener: ((state: string) => void) | undefined;
@@ -128,6 +179,40 @@ describe("SonosSessionProvider", () => {
     expect(app.provider.getState).toHaveBeenCalledTimes(2);
     app.view.unmount();
     addListener.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it("does not let a delayed poll overwrite a newer command snapshot", async () => {
+    jest.useFakeTimers();
+    Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
+    const app = setup();
+    await act(() => app.session.connect());
+    let release!: (value: ReturnType<typeof ok<typeof state>>) => void;
+    jest.mocked(app.provider.getState).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    jest.mocked(app.provider.getState).mockResolvedValueOnce(ok({ ...state, status: "paused" }));
+    await act(() => app.session.executeCommand({ type: "pause", commandId: "pause", targetId: room.uuid, expectedCoordinatorId: room.uuid }));
+    await act(async () => { release(ok(state)); });
+    expect(app.session.playbackState?.status).toBe("paused");
+    app.view.unmount();
+    jest.useRealTimers();
+  });
+
+  it("backs off after a failed poll and resumes normal polling after recovery", async () => {
+    jest.useFakeTimers();
+    Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
+    const app = setup();
+    await act(() => app.session.connect());
+    jest.mocked(app.provider.getState).mockResolvedValueOnce({ ok: false, code: "SONOS_UNAVAILABLE", message: "offline", retryable: true });
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    expect(app.provider.getState).toHaveBeenCalledTimes(2);
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    expect(app.provider.getState).toHaveBeenCalledTimes(2);
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    expect(app.provider.getState).toHaveBeenCalledTimes(3);
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    expect(app.provider.getState).toHaveBeenCalledTimes(4);
+    app.view.unmount();
     jest.useRealTimers();
   });
 

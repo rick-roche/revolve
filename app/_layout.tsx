@@ -1,26 +1,28 @@
 import { Stack } from "expo-router";
-import { Appearance } from "react-native";
+import { Appearance, Text } from "react-native";
 import { openMobileLibrary } from "../src/application/mobile-library";
 import { SonosSessionProvider } from "../src/application/sonos-session-context";
 
 export default function RootLayout() {
   let library: ReturnType<typeof openMobileLibrary> | undefined;
+  let startupError = "";
   try {
     library = openMobileLibrary("sonos");
     const preference = library.getAppearancePreference();
     Appearance.setColorScheme(preference === "system" ? null : preference);
   } catch {
-    // Keep routes available and defer recovery to Settings when restoration fails.
+    startupError = "Appearance settings could not be restored. Check Settings.";
   } finally {
     try {
       library?.close();
     } catch {
-      // A close failure must not block route mounting.
+      startupError = startupError || "Settings could not be closed. Restart the app if problems persist.";
     }
   }
 
   return (
     <SonosSessionProvider>
+      {!!startupError && <Text accessibilityRole="alert">{startupError}</Text>}
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="settings" />

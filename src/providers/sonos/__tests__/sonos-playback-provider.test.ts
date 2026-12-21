@@ -22,6 +22,36 @@ const fetchMock = (...responses: string[]) => {
 };
 
 describe("Sonos PlaybackProvider", () => {
+  it("checks the queue revision and reorders the requested occurrence", async () => {
+    const didl = `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"><item id="Q:0/1"><title>Same</title></item><item id="Q:0/2"><title>Same</title></item><item id="Q:0/3"><title>Other</title></item></DIDL-Lite>`;
+    const browse = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:BrowseResponse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><Result>${didl.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</Result><TotalMatches>3</TotalMatches><UpdateID>42</UpdateID></u:BrowseResponse></s:Body></s:Envelope>`;
+    const fetchFn = fetchMock(browse, "<ReorderTracksInQueueResponse/>");
+    const provider = createSonosPlaybackProvider({ seedHost: "192.168.1.10", fetchFn });
+    await expect(provider.execute({ type: "reorderQueueItem", commandId: "c", targetId: "RINCON-ONE", expectedCoordinatorId: "RINCON-ONE", expectedQueueRevision: "42", occurrenceId: "Q:0/2", toIndex: 0 })).resolves.toMatchObject({ ok: true });
+    const body = String(fetchFn.mock.calls.at(-1)?.[1]?.body);
+    expect(body).toContain("<StartingIndex>2</StartingIndex>");
+    expect(body).toContain("<InsertBefore>1</InsertBefore>");
+    expect(body).toContain("<UpdateID>42</UpdateID>");
+  });
+
+  it("rejects stale queue revisions without sending a mutation", async () => {
+    const browse = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:BrowseResponse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><Result></Result><TotalMatches>0</TotalMatches><UpdateID>43</UpdateID></u:BrowseResponse></s:Body></s:Envelope>`;
+    const fetchFn = fetchMock(browse);
+    const provider = createSonosPlaybackProvider({ seedHost: "192.168.1.10", fetchFn });
+    await expect(provider.execute({ type: "clearQueue", commandId: "c", targetId: "RINCON-ONE", expectedCoordinatorId: "RINCON-ONE", expectedQueueRevision: "42" })).resolves.toMatchObject({ ok: false });
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes the selected occurrence with the confirmed revision", async () => {
+    const didl = `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/"><item id="Q:0/1"><title>Same</title></item><item id="Q:0/2"><title>Same</title></item></DIDL-Lite>`;
+    const browse = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:BrowseResponse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><Result>${didl.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</Result><TotalMatches>2</TotalMatches><UpdateID>42</UpdateID></u:BrowseResponse></s:Body></s:Envelope>`;
+    const fetchFn = fetchMock(browse, "<RemoveTrackFromQueueResponse/>");
+    const provider = createSonosPlaybackProvider({ seedHost: "192.168.1.10", fetchFn });
+    await expect(provider.execute({ type: "removeQueueItem", commandId: "c", targetId: "RINCON-ONE", expectedCoordinatorId: "RINCON-ONE", expectedQueueRevision: "42", occurrenceId: "Q:0/2" })).resolves.toMatchObject({ ok: true });
+    const body = String(fetchFn.mock.calls.at(-1)?.[1]?.body);
+    expect(body).toContain("<ObjectID>Q:0/2</ObjectID>");
+    expect(body).toContain("<UpdateID>42</UpdateID>");
+  });
   it("preserves Sonos artist, album, and artwork metadata in state and queue", async () => {
     const queue = `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="Q:0/1"><dc:title>Track</dc:title><upnp:artist>Artist</upnp:artist><upnp:album>Album</upnp:album><upnp:albumArtURI>/getaa?u=1</upnp:albumArtURI><res>file:///track</res></item></DIDL-Lite>`;
     const fetchFn = vi.fn<SonosFetch>(async (_url, init) => {
@@ -30,6 +60,7 @@ describe("Sonos PlaybackProvider", () => {
       const fields = action === "GetTransportInfo" ? "<CurrentTransportState>PLAYING</CurrentTransportState>"
         : action === "GetPositionInfo" ? "<Track>1</Track><TrackDuration>0:03:00</TrackDuration><RelTime>0:00:10</RelTime><TrackURI>file:///track</TrackURI><TrackMetaData>&lt;DIDL-Lite xmlns:dc=&quot;http://purl.org/dc/elements/1.1/&quot; xmlns:upnp=&quot;urn:schemas-upnp-org:metadata-1-0/upnp/&quot;&gt;&lt;item&gt;&lt;dc:title&gt;Track&lt;/dc:title&gt;&lt;upnp:artist&gt;Artist&lt;/upnp:artist&gt;&lt;upnp:album&gt;Album&lt;/upnp:album&gt;&lt;upnp:albumArtURI&gt;/getaa?u=1&lt;/upnp:albumArtURI&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;</TrackMetaData>"
         : action === "GetGroupVolume" ? "<CurrentVolume>20</CurrentVolume>" : action === "GetGroupMute" ? "<CurrentMute>0</CurrentMute>"
+        : action === "GetTransportSettings" ? "<CurrentPlayMode>SHUFFLE_REPEAT_ONE</CurrentPlayMode>"
         : `<Result>${queue.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</Result><NumberReturned>1</NumberReturned><TotalMatches>1</TotalMatches><UpdateID>1</UpdateID>`;
       const service = action === "GetGroupVolume" || action === "GetGroupMute" ? "urn:schemas-upnp-org:service:GroupRenderingControl:1"
         : action === "GetZoneGroupState" ? "urn:schemas-upnp-org:service:ZoneGroupTopology:1"
@@ -40,7 +71,7 @@ describe("Sonos PlaybackProvider", () => {
     });
     const provider = createSonosPlaybackProvider({ seedHost: "192.168.1.10", fetchFn });
     const state = await provider.getState("RINCON-ONE");
-    expect(state).toMatchObject({ ok: true, value: { artist: "Artist", album: "Album", artworkUri: "/getaa?u=1" } });
+    expect(state).toMatchObject({ ok: true, value: { artist: "Artist", album: "Album", artworkUri: "/getaa?u=1", shuffle: true, repeat: "one" } });
     await expect(provider.getQueue("RINCON-ONE")).resolves.toMatchObject({ ok: true, value: { items: [{ artist: "Artist", album: "Album", artworkUri: "/getaa?u=1" }] } });
   });
 

@@ -26,14 +26,14 @@ export default function Player() {
     setError("");
     void session.executeCommand({ ...fields, commandId: `player-${++sequence}` }).catch(cause => setError(cause instanceof Error ? cause.message : "Sonos command failed."));
   };
-  const action = (label: string, onPress: () => void, role: "button" | "tab" = "button", selected = false, primary = false) =>
-    <Pressable key={label} accessibilityRole={role} accessibilityLabel={label} accessibilityState={role === "tab" ? { selected } : undefined} onPress={onPress}
+  const action = (label: string, onPress: () => void, role: "button" | "tab" = "button", selected = false, primary = false, disabled = false) =>
+    <Pressable key={label} accessibilityRole={role} accessibilityLabel={label} accessibilityState={{ ...(role === "tab" ? { selected } : {}), disabled }} disabled={disabled} onPress={onPress}
       style={{ minHeight: 44, minWidth: 44, justifyContent: "center", alignItems: "center", paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: primary ? colors.accent : selected ? colors.raised : "transparent" }}>
       <Text style={{ color: primary ? colors.onAccent : colors.textPrimary, fontWeight: selected || primary ? "600" : "400" }}>{label}</Text>
     </Pressable>;
   const run = (type: "play" | "pause" | "stop" | "next" | "previous") => activeTarget && send({ type, targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId });
   const setVolume = (volume: number) => activeTarget && send({ type: "setVolume", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, volume: Math.max(0, Math.min(100, volume)) });
-  const repeat = (state as (typeof state & { repeat?: "off" | "all" | "one" }) | null)?.repeat ?? "off";
+  const repeat = state?.repeat;
   const repeatNext = repeat === "off" ? "all" : repeat === "all" ? "one" : "off";
   const artworkSize = Math.max(120, Math.min(300, width - 40, height < 700 ? height * 0.34 : width - 40));
   const targets = session.targets ?? [];
@@ -82,8 +82,8 @@ export default function Player() {
           {action("Next", () => run("next"))}
         </View>
         <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8 }}>
-          {action("Shuffle", () => activeTarget && send({ type: "setShuffle", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, enabled: !(state as (typeof state & { shuffle?: boolean }) | null)?.shuffle }), "button", !!(state as (typeof state & { shuffle?: boolean }) | null)?.shuffle)}
-          {action(`Repeat: ${repeat[0]!.toUpperCase()}${repeat.slice(1)}`, () => activeTarget && send({ type: "setRepeat", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, mode: repeatNext }), "button", repeat !== "off")}
+          {action("Shuffle", () => activeTarget && send({ type: "setShuffle", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, enabled: !state?.shuffle }), "button", !!state?.shuffle, false, state?.shuffle === undefined || state.source !== "local")}
+          {action(`Repeat: ${repeat ? `${repeat[0]!.toUpperCase()}${repeat.slice(1)}` : "Unknown"}`, () => activeTarget && send({ type: "setRepeat", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, mode: repeatNext }), "button", !!repeat && repeat !== "off", false, repeat === undefined || state?.source !== "local")}
           {action("Stop", () => run("stop"))}
         </View>
         <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
@@ -138,7 +138,13 @@ export default function Player() {
               return included ? base.filter(id => !target.roomIds.includes(id)) : [...new Set([...base, ...target.roomIds])];
             }), "button", included);
           })}
-          {action("Apply group", () => activeTarget && send({ type: "setGroup", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, roomIds: selectedGroupRooms }), "button", false, true)}
+          {action("Apply group", () => {
+            if (!activeTarget) return;
+            Alert.alert("Change room group?", "Grouping rooms may change playback in the selected rooms.", [
+              { text: "Cancel", style: "cancel" },
+              { text: "Apply", onPress: () => send({ type: "setGroup", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, roomIds: selectedGroupRooms }) },
+            ]);
+          }, "button", false, true)}
         </View>
       </>}
     </ScrollView>}

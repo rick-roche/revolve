@@ -24,7 +24,7 @@ const mockSession = {
     { id: "target-a", name: "Kitchen", coordinatorId: "room-a", roomIds: ["room-a"], capabilities: {} },
     { id: "target-b", name: "Bedroom", coordinatorId: "room-b", roomIds: ["room-b"], capabilities: {} },
   ],
-  playbackState: { targetId: "target-a", status: "playing", observedAt: "2025-01-01T00:00:00.000Z", source: "local", positionSeconds: 15, durationSeconds: 180, volume: 40, title: "Track One", artist: "Artist One", album: "Album One", artworkUri: "/artwork.jpg" },
+  playbackState: { targetId: "target-a", status: "playing", observedAt: "2025-01-01T00:00:00.000Z", source: "local", positionSeconds: 15, durationSeconds: 180, volume: 40, repeat: "off", shuffle: false, title: "Track One", artist: "Artist One", album: "Album One", artworkUri: "/artwork.jpg" },
   queue: { targetId: "target-a", revision: "rev-1", observedAt: "2025-01-01T00:00:00.000Z", currentOccurrenceId: "occ-1", items: [{ occurrenceId: "occ-1", title: "Track One", artist: "Artist One", artworkUri: "/artwork.jpg" }, { occurrenceId: "occ-2", title: "Track Two", artist: "Artist Two", artworkUri: "/artwork-2.jpg" }] },
   executeCommand: jest.fn().mockResolvedValue(undefined),
   connect: jest.fn().mockResolvedValue(undefined),
@@ -70,6 +70,13 @@ describe("NowPlayingBar", () => {
     fireEvent.press(screen.getByLabelText("Open player"));
     expect(mockPush).toHaveBeenCalledWith("/player");
   });
+
+  it("reports a failed mini-player command", async () => {
+    mockSession.executeCommand.mockRejectedValueOnce(new Error("Speaker unavailable"));
+    render(<NowPlayingBar />);
+    await act(async () => fireEvent.press(screen.getByLabelText("Pause")));
+    expect(screen.getByRole("alert")).toHaveTextContent("Speaker unavailable");
+  });
 });
 
 describe("Player", () => {
@@ -100,6 +107,13 @@ describe("Player", () => {
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setRepeat", mode: "all" }));
   });
 
+  it("does not assume unknown repeat and shuffle settings", () => {
+    (useSonosSession as jest.Mock).mockReturnValue({ ...mockSession, playbackState: { ...mockSession.playbackState, repeat: undefined, shuffle: undefined } });
+    render(<Player />);
+    expect(screen.getByLabelText("Shuffle")).toBeDisabled();
+    expect(screen.getByLabelText("Repeat: Unknown")).toBeDisabled();
+  });
+
   it("renders compact queue actions with descriptive accessible labels", () => {
     render(<Player />);
     fireEvent.press(screen.getByLabelText("Queue"));
@@ -127,13 +141,19 @@ describe("Player", () => {
   });
 
   it("switches rooms and groups the selected room", async () => {
+    const alert = jest.spyOn(Alert, "alert");
     render(<Player />);
     fireEvent.press(screen.getByLabelText("Rooms"));
     await act(async () => fireEvent.press(screen.getByLabelText("Select Bedroom")));
     expect(mockSession.selectRoom).toHaveBeenCalledWith("room-b");
     await act(async () => fireEvent.press(screen.getByLabelText("Bedroom")));
     await act(async () => fireEvent.press(screen.getByLabelText("Apply group")));
+    expect(mockSession.executeCommand).not.toHaveBeenCalled();
+    const confirm = alert.mock.calls[0]?.[2]?.[1]?.onPress;
+    expect(confirm).toBeDefined();
+    await act(async () => confirm?.());
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setGroup", roomIds: ["room-a", "room-b"] }));
+    alert.mockRestore();
   });
 
   it("offers an explicit connection action while disconnected", async () => {
