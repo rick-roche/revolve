@@ -6,8 +6,6 @@ import * as ReactNative from "react-native";
 import LibraryScreen from "../../app/(tabs)/library";
 import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary } from "../../src/application/mobile-library";
-import { discoverSonosHousehold } from "../../src/application/sonos-discovery";
-import { saveSonosConnection } from "../../src/application/sonos-connection-store";
 import { theme } from "../../src/components/theme";
 
 const mockReplace = jest.fn();
@@ -127,44 +125,12 @@ describe("library route demo-mode boundary", () => {
     expect(screen.getByText("Now playing dock")).toBeTruthy();
   });
 
-  it("discovers named rooms and selects a playback room without starting playback", async () => {
-    const rooms = [
-      { uuid: "one", name: "Kitchen", host: "192.168.1.10", groupId: "a", isCoordinator: true, hasBondedSatellites: false },
-      { uuid: "two", name: "Lounge", host: "192.168.1.20", groupId: "b", isCoordinator: true, hasBondedSatellites: false },
-    ];
-    jest.mocked(discoverSonosHousehold).mockResolvedValue({ seedHost: rooms[0]!.host, topology: { visibleRooms: rooms, groups: [] } });
-    const library = openLibrary();
-    jest.mocked(library.getSelectedSonosConnection).mockReturnValue({
-      selectedHost: rooms[0]!.host, selectedRoomName: "Kitchen", knownHosts: rooms.map(room => room.host),
-    });
-    params.mockReturnValue({ mode: "cached" });
-
-    render(<LibraryScreen />);
-    fireEvent.press(screen.getByRole("button", { name: "Library options" }));
-    expect(screen.getByRole("button", { name: "Speaker: Kitchen" })).toBeTruthy();
-    fireEvent.press(screen.getByRole("button", { name: "Speaker: Kitchen" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Lounge" })).toBeTruthy());
-    fireEvent.press(screen.getByRole("button", { name: "Lounge" }));
-    expect(saveSonosConnection).toHaveBeenCalledWith({
-      selectedHost: rooms[1]!.host, selectedRoomName: "Lounge", knownHosts: rooms.map(room => room.host),
-    });
-    expect(screen.getByRole("button", { name: "Speaker: Lounge" })).toBeTruthy();
-    expect(prepareLibraryPlayback).not.toHaveBeenCalled();
-  });
-
-  it("shows a recoverable discovery failure without changing the selected room", async () => {
-    jest.mocked(discoverSonosHousehold).mockRejectedValue(new Error("Wi-Fi unavailable"));
-    const library = openLibrary();
-    jest.mocked(library.getSelectedSonosConnection).mockReturnValue({
-      selectedHost: "192.168.1.10", selectedRoomName: "Kitchen", knownHosts: ["192.168.1.10"],
-    });
+  it("keeps speaker and room selection out of Library options", () => {
     params.mockReturnValue({ mode: "cached" });
     render(<LibraryScreen />);
     fireEvent.press(screen.getByRole("button", { name: "Library options" }));
-    fireEvent.press(screen.getByRole("button", { name: "Speaker: Kitchen" }));
-    await waitFor(() => expect(screen.getByText("Wi-Fi unavailable")).toBeTruthy());
-    expect(screen.getByRole("button", { name: "Find rooms again" })).toBeTruthy();
-    expect(saveSonosConnection).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /^Speaker:/ })).toBeNull();
+    expect(screen.queryByText("Choose a Sonos room")).toBeNull();
   });
 
   it("leaves playback untouched on Cancel and starts it only on confirmation", async () => {

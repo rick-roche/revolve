@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSonosSession } from "../../src/application/sonos-session-context";
 import { HomeRails } from "../../src/components/home-rails";
@@ -16,6 +16,7 @@ export default function HomeScreen() {
   const [manualOpen, setManualOpen] = useState(false);
   const [manualIp, setManualIp] = useState("");
   const [surpriseOpen, setSurpriseOpen] = useState(false);
+  const [roomPickerOpen, setRoomPickerOpen] = useState(false);
   const connect = (host?: string) => { void session.connect(host).catch(() => undefined); };
   const showSurpriseChoices = () => setSurpriseOpen(true);
   const chooseSurprise = (path: "/section" | "/(tabs)/mixes" | "/(tabs)/library") => {
@@ -28,7 +29,7 @@ export default function HomeScreen() {
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
         <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: typeScale.brand.size, lineHeight: typeScale.brand.line, fontWeight: "700", letterSpacing: -0.8 }}>revolve.</Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          <Pressable accessibilityRole="button" accessibilityLabel={session.status === "connected" ? "Select room" : session.status === "connecting" ? "Connecting to Sonos" : "Connect Sonos"} onPress={() => session.status === "connected" ? router.push("/player") : session.status === "disconnected" || session.status === "error" ? connect() : undefined}
+          <Pressable accessibilityRole="button" accessibilityLabel={session.status === "connected" ? "Select room" : session.status === "connecting" ? "Connecting to Sonos" : "Connect Sonos"} onPress={() => session.status === "connected" ? setRoomPickerOpen(true) : session.status === "disconnected" || session.status === "error" ? connect() : undefined}
             style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "center", borderWidth: 1, borderColor: palette.hairline, backgroundColor: palette.surface, borderRadius: radius.pill, paddingHorizontal: 12 }}>
             <SpeakerDot color={session.status === "connected" ? palette.accent : palette.textTertiary} />
             <Text numberOfLines={1} style={{ color: palette.textPrimary }}>{session.status === "connected" ? session.activeRoom?.name ?? "Choose room" : session.status === "connecting" ? "Connecting…" : "Connect Sonos"}</Text>
@@ -70,6 +71,16 @@ export default function HomeScreen() {
       <SheetMenuRow label="Rediscover albums" subtitle="Return to music you haven’t played lately" leading={<HistoryIcon color={palette.textPrimary} size={18} />} onPress={() => { setSurpriseOpen(false); router.push({ pathname: "/section", params: { railId: "rediscover" } }); }} />
       <SheetMenuRow label="Open Mixes" subtitle="Built-in shuffles and smart playlists" leading={<ShuffleIcon color={palette.textPrimary} size={18} />} onPress={() => chooseSurprise("/(tabs)/mixes")} />
       <SheetMenuRow label="Browse Library" subtitle="Albums, artists, genres, and tracks" leading={<ListIcon color={palette.textPrimary} size={18} />} onPress={() => chooseSurprise("/(tabs)/library")} />
+    </BottomSheet>
+    <BottomSheet visible={roomPickerOpen} title="Choose a Sonos room" onRequestClose={() => setRoomPickerOpen(false)}>
+      {session.status === "connecting" && <ActivityIndicator accessibilityLabel="Finding Sonos rooms" color={palette.accent} />}
+      {session.error && <Text accessibilityRole="alert" style={{ color: palette.error }}>{session.error}</Text>}
+      {(session.topology?.visibleRooms ?? []).map(room => (
+        <SheetMenuRow key={room.uuid} label={room.name} selected={room.uuid === session.activeRoom?.uuid}
+          onPress={() => { void session.selectRoom(room.uuid).catch(() => undefined); setRoomPickerOpen(false); }} />
+      ))}
+      {session.status !== "connecting" && !session.error && (session.topology?.visibleRooms ?? []).length === 0 && <Text style={{ color: palette.textSecondary }}>No rooms found. Check Wi-Fi and Local Network access.</Text>}
+      <ActionButton disabled={session.status === "connecting"} onPress={() => connect()}>Find rooms again</ActionButton>
     </BottomSheet>
     </SafeAreaView>;
 }

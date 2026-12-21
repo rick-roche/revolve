@@ -131,16 +131,27 @@ describe("Home demo entry boundary", () => {
   });
 
   it("shows the connected room controls and retains Home rails", () => {
+    const connect = jest.fn().mockResolvedValue(undefined);
+    const selectRoom = jest.fn().mockResolvedValue(undefined);
+    const room = { uuid: "kitchen-id", name: "Kitchen", host: "192.168.1.10", groupId: "a", isCoordinator: true, hasBondedSatellites: false };
     jest.mocked(useSonosSession).mockReturnValue({
-      status: "connected", error: null, activeRoom: { name: "Kitchen" },
-      connect: jest.fn(), disconnect: jest.fn(), refresh: jest.fn(),
+      status: "connected", error: null, activeRoom: room,
+      topology: { visibleRooms: [room], groups: [] },
+      connect, selectRoom,
+      disconnect: jest.fn(), refresh: jest.fn(),
     } as ReturnType<typeof useSonosSession>);
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { default: Home } = require("../../app/(tabs)/index");
     render(<Home />);
     expect(screen.getByRole("button", { name: "Select room" })).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Select room" }));
-    expect(mockRouterPush).toHaveBeenCalledWith("/player");
+    expect(screen.getByText("Choose a Sonos room")).toBeTruthy();
+    expect(mockRouterPush).not.toHaveBeenCalledWith("/player");
+    fireEvent.press(screen.getAllByRole("button", { name: "Kitchen" })[1]!);
+    expect(selectRoom).toHaveBeenCalledWith(room.uuid);
+    fireEvent.press(screen.getByRole("button", { name: "Select room" }));
+    fireEvent.press(screen.getByRole("button", { name: "Find rooms again" }));
+    expect(connect).toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
     expect(mockHomeRails).toHaveBeenCalled();
   });
