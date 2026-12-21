@@ -91,7 +91,7 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
                   onPress={() => router.push({
                     pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id },
                   })}>
-                  <SonosArtwork path={item.artworkUri} label={item.title} seed={item.id} size={cardWidth} circular={item.entity === "artist"} demo={mode === "demo"} />
+                  <SonosArtwork path={item.artworkUri} {...(item.artworkUris ? { paths: item.artworkUris } : {})} label={item.title} seed={item.id} size={cardWidth} circular={item.entity === "artist"} demo={mode === "demo"} />
                   <Text numberOfLines={2} style={styles.title}>{item.title}</Text>
                   {item.subtitle && <Text numberOfLines={1} style={styles.copy}>{item.subtitle}</Text>}
                   {item.detail && <Text numberOfLines={1} style={styles.copy}>{item.detail}</Text>}

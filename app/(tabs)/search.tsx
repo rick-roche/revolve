@@ -48,10 +48,10 @@ export default function SearchScreen() {
     [library, settledQuery],
   );
   const groups = [
-    { title: "Albums", items: results.albums.map(item => ({ key: item.id, label: `${item.title} · ${item.artistName ?? "Unknown artist"}`, artworkUri: item.artworkUri, route: () => ({ pathname: "/library" as const, params: { mode, albumId: item.id } }) })) },
-    { title: "Artists", items: results.artists.map(item => ({ key: item.id, label: item.name, artworkUri: null, route: () => ({ pathname: "/library" as const, params: { mode, artistId: item.id } }) })) },
-    { title: "Tracks", items: results.tracks.map(item => ({ key: item.id, label: `${item.title} · ${item.albumTitle}`, artworkUri: null, route: () => ({ pathname: "/library" as const, params: { mode, albumId: item.albumId } }) })) },
-    { title: "Genres", items: results.genres.map(item => ({ key: item.id, label: item.name, artworkUri: null, route: () => libraryGenreHref(mode, item.id, String(++genreSelectionId.current)) })) },
+    { title: "Albums", items: results.albums.map(item => ({ key: item.id, label: `${item.title} · ${item.artistName ?? "Unknown artist"}`, artworkUri: item.artworkUri, artworkUris: undefined, route: () => ({ pathname: "/library" as const, params: { mode, albumId: item.id } }) })) },
+    { title: "Artists", items: results.artists.map(item => ({ key: item.id, label: item.name, artworkUri: item.artworkUri, artworkUris: item.artworkUris, route: () => ({ pathname: "/library" as const, params: { mode, artistId: item.id } }) })) },
+    { title: "Tracks", items: results.tracks.map(item => ({ key: item.id, label: `${item.title} · ${item.albumTitle}`, artworkUri: null, artworkUris: undefined, route: () => ({ pathname: "/library" as const, params: { mode, albumId: item.albumId } }) })) },
+    { title: "Genres", items: results.genres.map(item => ({ key: item.id, label: item.name, artworkUri: null, artworkUris: undefined, route: () => libraryGenreHref(mode, item.id, String(++genreSelectionId.current)) })) },
   ];
   const visibleGroups = category === "All" ? groups : groups.filter(group => group.title === category);
 
@@ -94,6 +94,7 @@ export default function SearchScreen() {
                 style={{ minHeight: 48, justifyContent: "center", backgroundColor: colors.surface, borderRadius: 16, padding: 12, ...(group.title === "Albums" ? { flexDirection: "row" as const, alignItems: "center" as const, gap: 10 } : {}) }}
               >
                 {group.title === "Albums" && <SonosArtwork path={item.artworkUri} label={item.label} seed={item.key} size={44} demo={mode === "demo"} />}
+                {group.title === "Artists" && <SonosArtwork path={item.artworkUri} {...(item.artworkUris ? { paths: item.artworkUris } : {})} label={item.label} seed={item.key} size={44} circular demo={mode === "demo"} />}
                 <Text style={{ color: colors.textPrimary }}>{item.label}</Text>
               </Pressable>
             ))}

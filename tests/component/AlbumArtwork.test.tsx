@@ -1,7 +1,29 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { AlbumArtwork, CachedAlbumArtwork } from "../../src/components/AlbumArtwork";
+import { SonosArtwork } from "../../src/components/SonosArtwork";
+
+jest.mock("../../src/application/sonos-session-context", () => ({ useOptionalSonosSession: () => null }));
+jest.mock("../../src/application/mobile-artwork", () => ({ createMobileArtwork: () => jest.fn() }));
 
 describe("album artwork", () => {
+  it.each([2, 3, 4])("renders an accessible mosaic for %i artist artwork paths", (count) => {
+    render(<SonosArtwork path={null} paths={Array.from({ length: count }, (_, i) => `album-${i}`)} label="Artist" circular demo />);
+    expect(screen.getByTestId("artist-artwork-mosaic")).toHaveProp("accessibilityLabel", "Artist artwork");
+    expect(screen.getAllByLabelText("Artist artwork")).toHaveLength(1);
+  });
+
+  it("uses single artwork for one path", () => {
+    render(<SonosArtwork path={null} paths={["album-1"]} label="Artist" circular demo />);
+    expect(screen.queryByTestId("artist-artwork-mosaic")).toBeNull();
+    expect(screen.getByRole("image", { name: "Artist artwork unavailable" })).toBeTruthy();
+  });
+
+  it("preserves the placeholder for zero paths", () => {
+    render(<SonosArtwork path={null} paths={[]} label="Artist" circular demo />);
+    expect(screen.queryByTestId("artist-artwork-mosaic")).toBeNull();
+    expect(screen.getByRole("image", { name: "Artist artwork unavailable" })).toBeTruthy();
+  });
+
   it("announces unavailable artwork when no URI is supplied", () => {
     render(<CachedAlbumArtwork path={null} label="Kind of Blue" resolve={jest.fn()} />);
 

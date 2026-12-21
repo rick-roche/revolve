@@ -297,8 +297,8 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
         <LibraryExplorer key={`${revision}:${artworkRefresh}`} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
           onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
           favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
-          renderArtwork={({ title, artworkUri, size = 56 }) => (
-            <SonosArtwork path={artworkUri} label={title} size={size} demo={demo} host={artworkHost} downloadsEnabled={loadArtwork} />
+          renderArtwork={({ title, artworkUri, artworkUris, circular, size = 56 }) => (
+            <SonosArtwork path={artworkUri} {...(artworkUris ? { paths: artworkUris } : {})} label={title} size={size} {...(circular !== undefined ? { circular } : {})} demo={demo} host={artworkHost} downloadsEnabled={loadArtwork} />
           )} />
         </View>
       )}
