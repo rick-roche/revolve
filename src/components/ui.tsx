@@ -1,70 +1,68 @@
 import { type ReactNode } from "react";
-import { Platform, Pressable, Text, View, useColorScheme } from "react-native";
+import { Modal, Platform, Pressable, ScrollView, Text, View, useColorScheme, type ViewStyle } from "react-native";
 import { minimumTouchTarget, radius, resolveColorScheme, spacing, theme, typeScale } from "./theme";
 
-type ActionButtonProps = {
-  children: ReactNode;
-  onPress?: () => void;
-  variant?: "primary" | "secondary" | "ghost" | "inline";
-  shape?: "pill" | "control";
-  disabled?: boolean;
-  accessibilityLabel?: string;
-};
-
-export function ActionButton({ children, onPress, variant = "secondary", shape = "control", disabled = false, accessibilityLabel }: ActionButtonProps) {
-  const colors = theme[resolveColorScheme("system", useColorScheme())];
-  const touchTarget = Platform.OS === "ios" ? minimumTouchTarget.ios : minimumTouchTarget.android;
-  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled }}
-    disabled={disabled} onPress={onPress}
-    style={({ pressed }) => ({
-      minHeight: touchTarget, minWidth: touchTarget, paddingHorizontal: variant === "inline" ? spacing.xs : spacing.md,
-      alignItems: "center", justifyContent: "center",
-      borderRadius: shape === "pill" ? radius.pill : radius.control,
-      backgroundColor: variant === "primary" ? colors.accent : variant === "secondary" ? colors.raised : pressed ? colors.raised : "transparent",
-      borderWidth: variant === "secondary" ? 1 : 0, borderColor: colors.hairline,
-      opacity: disabled ? 0.55 : pressed ? 0.72 : 1,
-    })}>
-    <Text style={{ color: variant === "primary" ? colors.onAccent : colors.textPrimary, fontSize: 15, fontWeight: "600", letterSpacing: -0.1 }}>{children}</Text>
-  </Pressable>;
-}
-
-export function SectionHeader({ title, onRefresh, onViewAll, viewAllLabel = "View all" }: {
-  title: string; onRefresh?: () => void; onViewAll?: () => void; viewAllLabel?: string;
-}) {
-  const colors = theme[resolveColorScheme("system", useColorScheme())];
-  return <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: spacing.xs }}>
-    <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typeScale.section.size, lineHeight: typeScale.section.line, fontWeight: "600", letterSpacing: -0.3 }}>{title}</Text>
-    <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing.xs }}>
-      {onRefresh ? <Pressable accessibilityRole="button" onPress={onRefresh} accessibilityLabel={`Refresh ${title}`} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.xs }}><Text style={{ color: colors.textSecondary, fontSize: 14, fontWeight: "500" }}>Refresh</Text></Pressable> : null}
-      {onViewAll ? <Pressable accessibilityRole="button" onPress={onViewAll} accessibilityLabel={viewAllLabel} style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.xs }}><Text style={{ color: colors.textSecondary, fontSize: 14, fontWeight: "500" }}>{viewAllLabel}</Text></Pressable> : null}
-    </View>
-  </View>;
-}
-
-export function CompactEmptyState({ message, actionLabel, onAction }: {
-  message: string; actionLabel?: string; onAction?: () => void;
-}) {
-  const colors = theme[resolveColorScheme("system", useColorScheme())];
-  return <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing.xs, padding: spacing.md, borderWidth: 1, borderColor: colors.hairline, borderRadius: radius.control, backgroundColor: colors.surface }}>
-    <Text style={{ color: colors.textSecondary, fontSize: 14 }}>{message}</Text>
-    {actionLabel && onAction ? <ActionButton variant="inline" onPress={onAction}>{actionLabel}</ActionButton> : null}
-  </View>;
-}
-
 type IconProps = { color: string; size?: number };
-export function PlayIcon({ color, size = 18 }: IconProps) {
-  return <View style={{ width: 0, height: 0, borderTopWidth: size / 2, borderBottomWidth: size / 2, borderLeftWidth: size * 0.72, borderTopColor: "transparent", borderBottomColor: "transparent", borderLeftColor: color }} />;
+const stroke = 1.8;
+const line = (color: string, width: number, height: number, transform?: ViewStyle["transform"]) => <View style={{ position: "absolute", width, height, backgroundColor: color, borderRadius: 2, transform }} />;
+const circle = (color: string, size: number, filled = false) => <View style={{ width: size, height: size, borderRadius: size, borderWidth: filled ? 0 : stroke, borderColor: color, backgroundColor: filled ? color : "transparent" }} />;
+function Mark({ color, size, kind }: { color: string; size: number; kind: "plus" | "close" | "check" }) {
+  return <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
+    {kind === "plus" ? <>{line(color, size * .68, stroke)}{line(color, stroke, size * .68)}</> :
+      kind === "close" ? <>{line(color, size * .78, stroke, [{ rotate: "45deg" }])}{line(color, size * .78, stroke, [{ rotate: "-45deg" }])}</> :
+        <><View style={{ position: "absolute", width: size * .35, height: stroke, backgroundColor: color, transform: [{ rotate: "45deg" }, { translateX: -size * .12 }, { translateY: size * .09 }] }} /><View style={{ position: "absolute", width: size * .62, height: stroke, backgroundColor: color, transform: [{ rotate: "-48deg" }, { translateX: size * .12 }] }} /></>}
+  </View>;
 }
-export function PauseIcon({ color, size = 18 }: IconProps) {
-  return <View style={{ width: size * 0.72, height: size, flexDirection: "row", justifyContent: "space-between" }}><View style={{ width: size * 0.25, backgroundColor: color, borderRadius: 1 }} /><View style={{ width: size * 0.25, backgroundColor: color, borderRadius: 1 }} /></View>;
+export function ActionButton({ children, onPress, variant = "secondary", shape = "control", disabled = false, accessibilityLabel }: { children: ReactNode; onPress?: () => void; variant?: "primary" | "secondary" | "ghost" | "inline"; shape?: "pill" | "control"; disabled?: boolean; accessibilityLabel?: string }) {
+  const colors = theme[resolveColorScheme("system", useColorScheme())], touchTarget = Platform.OS === "ios" ? minimumTouchTarget.ios : minimumTouchTarget.android;
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => ({ minHeight: touchTarget, minWidth: touchTarget, paddingHorizontal: variant === "inline" ? spacing.xs : spacing.md, alignItems: "center", justifyContent: "center", borderRadius: shape === "pill" ? radius.pill : radius.control, backgroundColor: variant === "primary" ? colors.accent : variant === "secondary" ? colors.raised : "transparent", borderWidth: variant === "secondary" ? 1 : 0, borderColor: colors.hairline, opacity: disabled ? .55 : pressed ? .72 : 1 })}><Text style={{ color: variant === "primary" ? colors.onAccent : colors.textPrimary, fontSize: 15, fontWeight: "600" }}>{children}</Text></Pressable>;
 }
-export function NextIcon({ color, size = 18 }: IconProps) {
-  return <View style={{ width: size, height: size, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><PlayIcon color={color} size={size * 0.66} /><View style={{ width: 2, height: size * 0.78, backgroundColor: color }} /></View>;
+export function IconButton({ children, variant = "ghost", shape = "pill", disabled = false, accessibilityLabel, accessibilityState, onPress }: { children: ReactNode; variant?: "ghost" | "secondary" | "outlined" | "accent"; shape?: "pill" | "control"; disabled?: boolean; accessibilityLabel: string; accessibilityState?: { disabled?: boolean; selected?: boolean; checked?: boolean; busy?: boolean; expanded?: boolean }; onPress?: () => void }) {
+  const c = theme[resolveColorScheme("system", useColorScheme())], touch = Platform.OS === "ios" ? 44 : 48;
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ ...accessibilityState, disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => ({ width: touch, height: touch, alignItems: "center", justifyContent: "center", borderRadius: shape === "pill" ? radius.pill : radius.control, backgroundColor: variant === "accent" ? c.accent : variant === "secondary" ? c.raised : "transparent", borderColor: c.hairline, borderWidth: variant === "outlined" || variant === "secondary" ? 1 : 0, opacity: disabled ? .55 : pressed ? .72 : 1 })}>{children}</Pressable>;
 }
+export function SectionHeader({ title, onRefresh, onViewAll, viewAllLabel = "View all" }: { title: string; onRefresh?: () => void; onViewAll?: () => void; viewAllLabel?: string }) {
+  const c = theme[resolveColorScheme("system", useColorScheme())];
+  return <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: spacing.xs }}><Text accessibilityRole="header" style={{ color: c.textPrimary, fontSize: typeScale.section.size, lineHeight: typeScale.section.line, fontWeight: "600" }}>{title}</Text><View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+    {onRefresh ? <IconButton accessibilityLabel={`Refresh ${title}`} onPress={onRefresh}><RefreshIcon color={c.textSecondary} size={17} /></IconButton> : null}
+    {onViewAll ? <Pressable accessibilityRole="button" onPress={onViewAll} accessibilityLabel={viewAllLabel} style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: spacing.xs }}><Text style={{ color: c.textSecondary, fontSize: 14, fontWeight: "500" }}>{viewAllLabel}</Text><ChevronIcon color={c.textSecondary} size={7} /></Pressable> : null}
+  </View></View>;
+}
+export function CompactEmptyState({ message, actionLabel, onAction }: { message: string; actionLabel?: string; onAction?: () => void }) { const c = theme[resolveColorScheme("system", useColorScheme())]; return <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: spacing.xs, padding: spacing.md, borderWidth: 1, borderColor: c.hairline, borderRadius: radius.control, backgroundColor: c.surface }}><Text style={{ color: c.textSecondary, fontSize: 14 }}>{message}</Text>{actionLabel && onAction ? <ActionButton variant="inline" onPress={onAction}>{actionLabel}</ActionButton> : null}</View>; }
+export function BottomSheet({ visible, title, onRequestClose, children }: { visible: boolean; title: string; onRequestClose: () => void; children: ReactNode }) {
+  const c = theme[resolveColorScheme("system", useColorScheme())];
+  return <Modal visible={visible} transparent animationType="slide" onRequestClose={onRequestClose}><View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.55)" }}><View style={{ backgroundColor: c.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, borderWidth: 1, borderColor: c.hairline, padding: 20, paddingBottom: 32, maxHeight: "82%" }}><View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><Text accessibilityRole="header" style={{ color: c.textPrimary, fontSize: 20, lineHeight: 26, fontWeight: "600" }}>{title}</Text><IconButton accessibilityLabel="Close" onPress={onRequestClose}><CloseIcon color={c.textPrimary} size={18} /></IconButton></View><ScrollView style={{ flexShrink: 1 }}>{children}</ScrollView></View></View></Modal>;
+}
+export function SheetMenuRow({ label, subtitle, leading, selected, onPress }: { label: string; subtitle?: string; leading?: ReactNode; selected?: boolean; onPress?: () => void }) {
+  const c = theme[resolveColorScheme("system", useColorScheme())];
+  return <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => ({ minHeight: 48, flexDirection: "row", alignItems: "center", gap: spacing.md, borderBottomWidth: 1, borderBottomColor: c.hairline, opacity: pressed ? .72 : 1 })}>{leading}<View style={{ flex: 1, paddingVertical: spacing.sm }}><Text style={{ color: c.textPrimary, fontSize: 16, lineHeight: 22 }}>{label}</Text>{subtitle ? <Text style={{ color: c.textSecondary, fontSize: 13 }}>{subtitle}</Text> : null}</View>{selected ? <CheckIcon color={c.accent} size={17} /> : <ChevronIcon color={c.textSecondary} size={7} />}</Pressable>;
+}
+export function PlayIcon({ color, size = 18 }: IconProps) { return <View style={{ width: 0, height: 0, borderTopWidth: size * .45, borderBottomWidth: size * .45, borderLeftWidth: size * .72, borderTopColor: "transparent", borderBottomColor: "transparent", borderLeftColor: color }} />; }
+export function PauseIcon({ color, size = 18 }: IconProps) { return <View style={{ width: size * .72, height: size, flexDirection: "row", justifyContent: "space-between" }}>{line(color, size * .23, size)}{line(color, size * .23, size)}</View>; }
+export function NextIcon({ color, size = 18 }: IconProps) { return <View style={{ width: size, height: size, flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}><PlayIcon color={color} size={size * .66} />{line(color, stroke, size * .78)}</View>; }
 export function PrevIcon({ color, size = 18 }: IconProps) { return <View style={{ transform: [{ scaleX: -1 }] }}><NextIcon color={color} size={size} /></View>; }
-export function ChevronIcon({ color, size = 8 }: IconProps) { return <View style={{ width: size, height: size, borderRightWidth: 1.5, borderTopWidth: 1.5, borderColor: color, transform: [{ rotate: "45deg" }] }} />; }
-export function SettingsIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, borderWidth: 1.6, borderColor: color, borderRadius: size / 2, alignItems: "center", justifyContent: "center" }}><View style={{ width: size * 0.32, height: size * 0.32, borderWidth: 1.5, borderColor: color, borderRadius: size / 2 }} /></View>; }
-export function ShuffleIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, justifyContent: "center", borderTopWidth: 1.5, borderBottomWidth: 1.5, borderColor: color }} />; }
-export function HeartIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size * 0.7, height: size * 0.7, borderLeftWidth: 1.5, borderBottomWidth: 1.5, borderColor: color, transform: [{ rotate: "-45deg" }] }} />; }
-export function SearchIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size * 0.65, height: size * 0.65, borderWidth: 1.5, borderColor: color, borderRadius: size, marginRight: size * 0.25, marginBottom: size * 0.25 }} />; }
+export function ChevronIcon({ color, size = 8, direction = "right" }: IconProps & { direction?: "right" | "left" | "down" | "up" }) { const rotate = { right: "45deg", left: "225deg", down: "135deg", up: "-45deg" }[direction]; return <View style={{ width: size, height: size, borderRightWidth: stroke, borderTopWidth: stroke, borderColor: color, transform: [{ rotate }] }} />; }
+export function SettingsIcon({ color, size = 20 }: IconProps) { const c = theme[resolveColorScheme("system", useColorScheme())]; return <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>{Array.from({ length: 8 }, (_, i) => <View key={i} style={{ position: "absolute", width: size * .22, height: size * .36, borderRadius: 2, backgroundColor: color, transform: [{ rotate: `${i * 45}deg` }, { translateY: -size * .32 }] }} />)}<View style={{ width: size * .62, height: size * .62, borderRadius: size, borderWidth: stroke, borderColor: color, backgroundColor: c.surface, alignItems: "center", justifyContent: "center" }}><View style={{ width: size * .22, height: size * .22, borderRadius: size, backgroundColor: color }} /></View></View>; }
+export function ShuffleIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size }}>{line(color, size * .7, stroke, [{ rotate: "35deg" }, { translateY: -size * .18 }])}{line(color, size * .7, stroke, [{ rotate: "-35deg" }, { translateY: size * .18 }])}<View style={{ position: "absolute", right: 0, top: 0, width: size * .27, height: size * .27, borderTopWidth: stroke, borderRightWidth: stroke, borderColor: color }} /><View style={{ position: "absolute", right: 0, bottom: 0, width: size * .27, height: size * .27, borderTopWidth: stroke, borderRightWidth: stroke, borderColor: color, transform: [{ rotate: "90deg" }] }} /></View>; }
+export function HeartIcon({ color, size = 20, filled = false }: IconProps & { filled?: boolean }) { const c = theme[resolveColorScheme("system", useColorScheme())]; return <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}><View style={{ position: "absolute", top: size * .18, left: size * .13, width: size * .38, height: size * .38, borderRadius: size, backgroundColor: color }} /><View style={{ position: "absolute", top: size * .18, right: size * .13, width: size * .38, height: size * .38, borderRadius: size, backgroundColor: color }} /><View style={{ position: "absolute", top: size * .38, width: size * .55, height: size * .55, backgroundColor: color, transform: [{ rotate: "45deg" }] }} />{!filled ? <View style={{ position: "absolute", top: size*.28, left: size*.28, width: size*.44, height: size*.44, backgroundColor: c.surface, transform: [{ rotate: "45deg" }] }} /> : null}</View>; }
+export function SearchIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size }}><View style={{ position: "absolute", left: 1, top: 1, width: size * .62, height: size * .62, borderWidth: stroke, borderColor: color, borderRadius: size }} />{line(color, size * .4, stroke, [{ rotate: "45deg" }, { translateX: size * .61 }, { translateY: size * .61 }])}</View>; }
+export function RepeatIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, justifyContent: "center", gap: size * .25 }}>{[0, 1].map((n) => <View key={n} style={{ height: stroke, backgroundColor: color, width: size * .8, alignSelf: n ? "flex-start" : "flex-end" }} />)}<ChevronIcon color={color} size={size * .22} direction="right" /></View>; }
+export function DiceIcon({ color, size = 20 }: IconProps) { const pips: [number, number][] = [[.25,.25],[.75,.25],[.5,.5],[.25,.75],[.75,.75]]; return <View style={{ width: size, height: size, borderWidth: stroke, borderColor: color, borderRadius: size * .18 }}>{pips.map(([x,y],i) => <View key={i} style={{ position: "absolute", width: size * .12, height: size * .12, borderRadius: size, backgroundColor: color, left: `${x * 100}%`, top: `${y * 100}%`, marginLeft: -size * .06, marginTop: -size * .06 }} />)}</View>; }
+export function SlidersIcon({ color, size = 20 }: IconProps) { const c = theme[resolveColorScheme("system", useColorScheme())]; return <View style={{ width: size, height: size, justifyContent: "space-evenly" }}>{[.3,.65,.42].map((x,i)=><View key={i} style={{ height: stroke, backgroundColor: color, width: size, position: "relative" }}><View style={{ position: "absolute", left: size*x, top: -size*.12, width: size*.22, height: size*.22, borderRadius: size, borderWidth: stroke, borderColor: color, backgroundColor: c.surface }} /></View>)}</View>; }
+export function RefreshIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, borderWidth: stroke, borderColor: color, borderLeftColor: "transparent", borderRadius: size, transform: [{ rotate: "-45deg" }] }}><View style={{ position: "absolute", top: -2, right: -2, width: size*.28, height: size*.28, borderTopWidth: stroke, borderRightWidth: stroke, borderColor: color }} /></View>; }
+export function PlusIcon({ color, size = 18 }: IconProps) { return <Mark color={color} size={size} kind="plus" />; }
+export function CloseIcon({ color, size = 18 }: IconProps) { return <Mark color={color} size={size} kind="close" />; }
+export function CheckIcon({ color, size = 18 }: IconProps) { return <Mark color={color} size={size} kind="check" />; }
+export function MoreIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, flexDirection: "row", alignItems: "center", justifyContent: "space-evenly" }}>{[0,1,2].map(i=><View key={i} style={{ width: size*.16, height: size*.16, borderRadius: size, backgroundColor: color }} />)}</View>; }
+export function GridIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignContent: "space-between" }}>{[0,1,2,3].map(i=><View key={i} style={{ width: size*.42, height: size*.42, borderWidth: stroke, borderColor: color, borderRadius: size*.08 }} />)}</View>; }
+export function ListIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, justifyContent: "space-evenly" }}>{[0,1,2].map(i=><View key={i} style={{ flexDirection: "row", alignItems: "center", gap: size*.16 }}><View style={{ width: size*.12, height: size*.12, borderRadius: size, backgroundColor: color }} />{line(color, size*.68, stroke)}</View>)}</View>; }
+export function SortIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, justifyContent: "space-evenly" }}>{[.55,.4,.25].map((w,i)=><View key={i} style={{ width: size*w, height: stroke, backgroundColor: color }} />)}<ChevronIcon color={color} size={size*.3} direction="up" /></View>; }
+export function FilterIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, justifyContent: "space-evenly", alignItems: "center" }}>{[1,.68,.34].map((w,i)=><View key={i} style={{ width: size*w, height: stroke, backgroundColor: color }} />)}</View>; }
+export function VolumeIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, justifyContent: "center" }}><View style={{ position: "absolute", left: 1, width: size*.35, height: size*.4, backgroundColor: color }} /><View style={{ position: "absolute", left: size*.22, width: size*.48, height: size*.7, backgroundColor: color, transform: [{ rotate: "45deg" }] }} /><View style={{ position: "absolute", right: size*.04, width: size*.3, height: size*.5, borderRightWidth: stroke, borderColor: color, borderRadius: size }} /></View>; }
+export function QueueIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, justifyContent: "space-evenly" }}>{[0,1,2].map(i=><View key={i} style={{ width: size*.72, height: stroke, backgroundColor: color }} />)}<PlayIcon color={color} size={size*.3} /></View>; }
+export function SpeakerIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size*.55, height: size, borderWidth: stroke, borderColor: color, borderRadius: size*.15, alignItems: "center", justifyContent: "center", gap: size*.12 }}><View style={{ width: size*.28, height: size*.28, borderWidth: stroke, borderColor: color, borderRadius: size }} /><View style={{ width: size*.1, height: size*.1, borderRadius: size, backgroundColor: color }} /></View>; }
+export function DiscIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, borderWidth: stroke, borderColor: color, borderRadius: size, alignItems: "center", justifyContent: "center" }}><View style={{ width: size*.55, height: size*.55, borderWidth: 1, borderColor: color, borderRadius: size, alignItems: "center", justifyContent: "center" }}>{circle(color,size*.15,true)}</View></View>; }
+export function HistoryIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size, borderWidth: stroke, borderColor: color, borderLeftColor: "transparent", borderRadius: size, alignItems: "center", justifyContent: "center" }}>{line(color, size*.34, stroke, [{ translateX: size*.08 }])}{line(color, stroke, size*.28, [{ translateY: -size*.12 }])}</View>; }
+export function CalendarIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size, height: size*.85, borderWidth: stroke, borderColor: color, borderRadius: size*.12, marginTop: size*.15 }}><View style={{ position: "absolute", top: size*.22, width: size, height: stroke, backgroundColor: color }} />{[.28,.72].map((x,i)=><View key={i} style={{ position: "absolute", top: -size*.2, left: size*x, width: stroke, height: size*.3, backgroundColor: color }} />)}</View>; }
+export function PinIcon({ color, size = 20 }: IconProps) { return <View style={{ width: size*.65, height: size*.65, borderWidth: stroke, borderColor: color, borderRadius: size, borderBottomLeftRadius: 0, transform: [{ rotate: "-45deg" }], alignItems: "center", justifyContent: "center" }}><View style={{ width: size*.2, height: size*.2, borderRadius: size, borderWidth: stroke, borderColor: color }} /></View>; }
 export function SpeakerDot({ color, size = 8 }: IconProps) { return <View style={{ width: size, height: size, borderRadius: size, backgroundColor: color }} />; }

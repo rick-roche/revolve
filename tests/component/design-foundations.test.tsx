@@ -1,11 +1,26 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { AlbumArtwork } from "../../src/components/AlbumArtwork";
-import { ActionButton, CompactEmptyState, SectionHeader, PlayIcon, SettingsIcon } from "../../src/components/ui";
+import { ActionButton, BottomSheet, CheckIcon, ChevronIcon, CloseIcon, CompactEmptyState, DiceIcon, FilterIcon, GridIcon, HeartIcon, IconButton, ListIcon, MoreIcon, PinIcon, PlusIcon, QueueIcon, RefreshIcon, RepeatIcon, SearchIcon, SectionHeader, SettingsIcon, ShuffleIcon, SlidersIcon, SortIcon, SpeakerIcon, VolumeIcon, SheetMenuRow, HistoryIcon, CalendarIcon, DiscIcon, NextIcon, PauseIcon, PlayIcon, PrevIcon } from "../../src/components/ui";
 
 describe("design foundation primitives", () => {
   it("provides geometric icon primitives without text glyphs", () => {
-    const { toJSON } = render(<><PlayIcon color="#000" /><SettingsIcon color="#000" /></>);
-    expect(JSON.stringify(toJSON())).not.toMatch(/[⚙Ⅱ▶›]/);
+    const { toJSON } = render(<>{[PlayIcon, PauseIcon, NextIcon, PrevIcon, SettingsIcon, ShuffleIcon, SearchIcon, HeartIcon, RepeatIcon, DiceIcon, SlidersIcon, RefreshIcon, PlusIcon, CloseIcon, MoreIcon, GridIcon, ListIcon, SortIcon, FilterIcon, VolumeIcon, QueueIcon, SpeakerIcon, CheckIcon, DiscIcon, HistoryIcon, CalendarIcon, PinIcon].map((Icon, i) => <Icon key={i} color="#000" />)}<ChevronIcon color="#000" direction="left" /></>);
+    expect(JSON.stringify(toJSON())).not.toMatch(/[⚙Ⅱ▶›⌄✓×]/);
+    expect(toJSON()).toBeTruthy();
+  });
+  it("renders accessible icon buttons and sheet menu rows", () => {
+    const press = jest.fn();
+    render(<><IconButton accessibilityLabel="Add" onPress={press}><PlusIcon color="#000" /></IconButton><SheetMenuRow label="Play next" selected /></>);
+    fireEvent.press(screen.getByRole("button", { name: "Add" }));
+    expect(press).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Play next")).toBeTruthy();
+  });
+  it("renders a dismissible bottom sheet", () => {
+    const close = jest.fn();
+    render(<BottomSheet visible title="Options" onRequestClose={close}><SheetMenuRow label="Queue" /></BottomSheet>);
+    expect(screen.getByText("Options")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Close" }));
+    expect(close).toHaveBeenCalledTimes(1);
   });
   it("provides accessible section controls and button behavior", () => {
     const refresh = jest.fn();
