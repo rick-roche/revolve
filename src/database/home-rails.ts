@@ -1,9 +1,17 @@
 import { z } from "zod";
 import { hashQueryIdentity } from "../domain/query/ranking";
+import { MusicQuerySchema } from "../contracts/query";
 import type { SqlDatabase } from "./driver";
 import { executeMusicQuery } from "./query-executor";
 import { scoreRediscovery } from "../domain/rediscovery";
 import { createHomeSectionsStore, ensureDefaultHomeSections } from "./home-sections";
+
+const rediscoverFallbackQuery = MusicQuerySchema.parse({
+  version: 1,
+  entity: "album",
+  filter: { field: "playCount", operator: "eq", value: 0 },
+  orderBy: [{ field: "random", direction: "desc" }],
+});
 
 type HomeCard = {
   id: string;
@@ -40,12 +48,26 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
   const rails = sections.filter(section => !options.railId || section.id === options.railId).map(({ id, title, query, limitCount, refreshCounter }) => {
     const counter = refreshCounter;
     const seed = hashQueryIdentity(`${options.installationId ?? "local"}:${id}:${localDate}:${counter}`);
-    const result = executeMusicQuery(db, query, {
+    let result = executeMusicQuery(db, query, {
       nowIso, catalogueRevision, seed,
-      ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+      ...(id === "rediscover" ? {} : options.cursor !== undefined ? { cursor: options.cursor } : {}),
       pageSize: options.pageSize ?? limitCount,
     });
     if (!result.ok) throw new Error(result.message);
+    if (id === "rediscover" && result.value.items.length === 0) {
+      result = executeMusicQuery(db, rediscoverFallbackQuery, {
+        nowIso, catalogueRevision, seed,
+        ...(options.cursor !== undefined ? { cursor: options.cursor } : {}),
+        pageSize: options.pageSize ?? limitCount,
+      });
+      if (!result.ok) throw new Error(result.message);
+    } else if (id === "rediscover" && options.cursor !== undefined) {
+      result = executeMusicQuery(db, query, {
+        nowIso, catalogueRevision, seed, cursor: options.cursor,
+        pageSize: options.pageSize ?? limitCount,
+      });
+      if (!result.ok) throw new Error(result.message);
+    }
     return query.entity === "artist"
       ? { id, title, entity: "artist" as const, rows: z.array(artistRow).parse(result.value.items), isRandom: query.orderBy?.some(order => order.field === "random") ?? false }
       : query.entity === "track"
@@ -92,9 +114,11 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
           ? `${addedLabel} ${row.added_at.slice(0, 10)}`
           : rail.id === "new" && row.release_date_start
             ? `Released ${row.release_date_start}`
-            : rail.id === "rediscover" && info?.last_played_at
-              ? `Rediscovery v1 · ${info.play_count} recorded plays${info.is_favourite === 1 ? " · Favourite" : ""} · last played ${info.last_played_at.slice(0, 10)}`
-              : undefined;
+              : rail.id === "rediscover" && info?.last_played_at
+                ? `Rediscovery v1 · ${info.play_count} recorded plays${info.is_favourite === 1 ? " · Favourite" : ""} · last played ${info.last_played_at.slice(0, 10)}`
+                : rail.id === "rediscover"
+                  ? `${row.release_date_start ? `Released ${row.release_date_start.slice(0, 4)} · ` : ""}Unplayed`
+                : undefined;
         return {
           id: row.identity_id, entity: rail.entity, title: row.title, artworkUri: row.artwork_uri,
           subtitle: info?.artist_name ?? "Unknown artist", detail,
@@ -113,7 +137,14 @@ export function readHomeRailPage(db: SqlDatabase, catalogueRevision: string, now
   const counter = rail.refreshCounter;
   const date = [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
   const seed = String(hashQueryIdentity(`${options.installationId}:${railId}:${date}:${counter}`));
-  const result = executeMusicQuery(db, rail.query, { nowIso: now.toISOString(), catalogueRevision, seed: Number(seed), ...(options.cursor !== undefined ? { cursor: options.cursor } : {}), pageSize: options.pageSize ?? 50 });
+  let result = executeMusicQuery(db, rail.query, { nowIso: now.toISOString(), catalogueRevision, seed: Number(seed), ...(railId !== "rediscover" && options.cursor !== undefined ? { cursor: options.cursor } : {}), pageSize: options.pageSize ?? 50 });
   if (!result.ok) throw new Error(result.message);
+  if (railId === "rediscover" && result.value.totalCount === 0) {
+    result = executeMusicQuery(db, rediscoverFallbackQuery, { nowIso: now.toISOString(), catalogueRevision, seed: Number(seed), ...(options.cursor !== undefined ? { cursor: options.cursor } : {}), pageSize: options.pageSize ?? 50 });
+    if (!result.ok) throw new Error(result.message);
+  } else if (railId === "rediscover" && options.cursor !== undefined) {
+    result = executeMusicQuery(db, rail.query, { nowIso: now.toISOString(), catalogueRevision, seed: Number(seed), cursor: options.cursor, pageSize: options.pageSize ?? 50 });
+    if (!result.ok) throw new Error(result.message);
+  }
   return { ...preview, entity: rail.query.entity, totalMatches: result.value.totalCount, nextCursor: result.value.nextCursor, revision: catalogueRevision, seed };
 }

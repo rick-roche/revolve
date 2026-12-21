@@ -71,7 +71,7 @@ it("reopens the published library without contacting the source and retains it a
     expect(rails?.map(({ id, items }) => [id, items.map(item => item.title)])).toEqual([
       ["recently-added", ["First Light"]],
       ["new", []],
-      ["rediscover", []],
+      ["rediscover", ["First Light"]],
       ["random-albums", ["First Light"]],
       ["random-artists", []],
       ["favourite-albums", []],
@@ -84,6 +84,45 @@ it("reopens the published library without contacting the source and retains it a
   } finally {
     db.close();
     rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it("uses deterministic unplayed Rediscover albums and keeps paged and refreshed views aligned", async () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", deps);
+    const albums = Array.from({ length: 15 }, (_, index) => ({
+      sourceKey: `album-${index}`, title: `Album ${index}`, releaseYear: 2020 + index % 5,
+    }));
+    await library.refresh({
+      fetchPage: async () => ({
+        consistencyToken: "fixture", nextCursor: null,
+        counts: { albums: albums.length, tracks: 0, genres: 0, artists: 0 },
+        snapshot: { albums, artists: [], tracks: [], genres: [] },
+      }),
+    });
+    const getIds = () => library.getHomeRails()?.find(rail => rail.id === "rediscover")?.items;
+    const initial = getIds();
+    expect(initial).toHaveLength(12);
+    expect(initial?.every(item => item.detail?.endsWith(" · Unplayed") && !item.detail.includes("Last played"))).toBe(true);
+    expect(getIds()).toEqual(initial);
+
+    const firstPage = library.getHomeRailPage("rediscover", { pageSize: 5 });
+    expect(firstPage?.totalMatches).toBe(15);
+    expect(firstPage?.items).toEqual(initial?.slice(0, 5));
+    const cursor = firstPage?.nextCursor;
+    if (!cursor) throw new Error("Missing Rediscover next page cursor");
+    const secondPage = library.getHomeRailPage("rediscover", { pageSize: 5, cursor });
+    expect(secondPage?.items).toEqual(library.getHomeRailPage("rediscover", { pageSize: 10 })?.items.slice(5));
+
+    const refreshed = library.refreshHomeRail("rediscover")?.find(rail => rail.id === "rediscover")?.items;
+    expect(refreshed).toHaveLength(12);
+    expect(refreshed?.every(item => item.detail?.includes(" · Unplayed"))).toBe(true);
+    const refreshedPage = library.getHomeRailPage("rediscover", { pageSize: 5 });
+    expect(refreshedPage?.items).toEqual(refreshed?.slice(0, 5));
+    expect(refreshedPage?.totalMatches).toBe(15);
+  } finally {
+    db.close();
   }
 });
 
@@ -126,6 +165,7 @@ it("keeps addition provenance, original release precision, and recorded history 
     expect(rails?.find(rail => rail.id === "rediscover")?.items).toMatchObject([
       { title: "Known", detail: "Rediscovery v1 · 2 recorded plays · Favourite · last played 2025-01-01" },
     ]);
+    expect(rails?.find(rail => rail.id === "rediscover")?.items).toHaveLength(1);
     expect(rails?.find(rail => rail.id === "favourite-albums")?.items.map(item => item.id)).toEqual([known.id]);
   } finally {
     db.close();
