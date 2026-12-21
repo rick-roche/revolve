@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Platform, Pressable, ScrollView, Text as NativeText, TextInput as NativeTextInput, View, useColorScheme } from "react-native";
 import type { ComponentProps } from "react";
 import { minimumTouchTarget, resolveColorScheme, spacing, TAB_BAR_CLEARANCE, theme, typography } from "./theme";
+import { BottomSheet, DiceIcon, DiscIcon, HistoryIcon, IconButton, ListIcon, MoreIcon, PinIcon, PlayIcon, SheetMenuRow, ShuffleIcon, SlidersIcon } from "./ui";
 import type { MusicQuery } from "../contracts/query";
 import type { PlaybackProvider } from "../contracts/providers";
 import { executeMixPlan } from "../application/mix-play";
@@ -57,10 +58,15 @@ function TextInput(props: ComponentProps<typeof NativeTextInput>) {
     }, props.style]}
   />;
 }
-function Button({ title, onPress }: { title: string; onPress: () => void }) {
+function Button({ title, onPress, variant = "secondary" }: { title: string; onPress: () => void; variant?: "primary" | "secondary" | "ghost" }) {
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const touchTarget = minimumTouchTarget[Platform.OS === "ios" ? "ios" : "android"];
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: false }} style={{ minHeight: touchTarget, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, backgroundColor: colors.raised, borderRadius: 10, justifyContent: "center" }} onPress={onPress}><Text style={{ color: colors.textPrimary, fontSize: 16, lineHeight: 22 }}>{title}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled: false }} style={({ pressed }) => ({
+    minHeight: touchTarget, minWidth: touchTarget, paddingHorizontal: variant === "ghost" ? spacing.sm : spacing.md,
+    paddingVertical: spacing.sm, backgroundColor: variant === "primary" ? colors.accent : variant === "secondary" ? colors.raised : "transparent",
+    borderWidth: variant === "secondary" ? 1 : 0, borderColor: colors.hairline, borderRadius: variant === "primary" ? 999 : 12,
+    justifyContent: "center", alignItems: "center", opacity: pressed ? 0.72 : 1,
+  })} onPress={onPress}><Text style={{ color: variant === "primary" ? colors.onAccent : colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: variant === "primary" ? "600" : "500" }}>{title}</Text></Pressable>;
 }
 function allPages<T>(read: (offset: number, limit: number) => { items: T[] }): T[] {
   const items: T[] = [];
@@ -103,17 +109,19 @@ export function MixBuilder({ library, simulator, onPlayMix }: { library: Library
   const [preview, setPreview] = useState<ReturnType<Library["previewQuery"]>>();
   const [previewError, setPreviewError] = useState<string>();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
-  const [mixSeed, setMixSeed] = useState(1);
   const [mixPlan, setMixPlan] = useState<ShufflePlan>();
   const [playOutcome, setPlayOutcome] = useState<string>();
   const [editing, setEditing] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [creatingStatic, setCreatingStatic] = useState(false);
+  const [openActions, setOpenActions] = useState<string>();
   const artists = library.queries.listArtists(0, 100).items, genres = library.queries.listGenres(0, 100).items;
   const query: MusicQuery = useMemo(() => ({ version: 1, entity, filter: filter as MusicQuery["filter"], orderBy: [{ field: sort as "title", direction }], ...(limit ? { limit: Number(limit) } : {}) }), [entity, filter, sort, direction, limit]);
   useEffect(() => { try { setPreviewError(undefined); setPreview(library.previewQuery(query, { pageSize: 12 })); } catch (error) { setPreview(undefined); setPreviewError(error instanceof Error ? error.message : "Could not preview query."); } }, [query, library]);
   const refresh = () => setPlaylists(library.listPlaylists());
   useEffect(refresh, [library]);
   const save = () => { try { library.saveSmartPlaylist({ ...(id ? { id } : {}), name, query }); setId(undefined); setName(""); refresh(); } catch (error) { Alert.alert("Could not save mix", error instanceof Error ? error.message : "Invalid mix."); } };
-  const buildMix = (kind: "surprise" | "track" | "album" | "balanced" | "rediscovery", seed = mixSeed) => {
+  const buildMix = (kind: "surprise" | "track" | "album" | "balanced" | "rediscovery", seed = 1) => {
     try {
       const albums = allPages(library.queries.listAlbums);
       const sourceTracks = allPages(library.queries.listTracks);
@@ -140,85 +148,135 @@ export function MixBuilder({ library, simulator, onPlayMix }: { library: Library
               : planTrackShuffle(tracks, { seed });
       setMixPlan(next);
       setPlayOutcome(undefined);
+      return next;
     } catch (error) { Alert.alert("Could not build mix", error instanceof Error ? error.message : "Local library snapshot is unavailable."); }
   };
-  const playMix = async () => {
-    if (!simulator || !mixPlan) return;
-    const outcome = await executeMixPlan({ provider: simulator, targetId: "sim-room-0", plan: mixPlan, idGenerator: () => `mix-${Date.now()}-${Math.random()}` });
+  const playMix = async (plan = mixPlan) => {
+    if (!simulator || !plan) return;
+    const outcome = await executeMixPlan({ provider: simulator, targetId: "sim-room-0", plan, idGenerator: () => `mix-${Date.now()}-${Math.random()}` });
     const rooms = await simulator.listTargets();
     const targetName = rooms.ok ? rooms.value.find(target => target.id === "sim-room-0")?.name ?? "unknown room" : "unknown room";
     setPlayOutcome(`${outcome.status} · ${targetName}${outcome.message ? ` · ${outcome.message}` : ""}`);
   };
-  return <ScrollView style={{ backgroundColor: colors.canvas }} contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingTop: spacing.md, paddingBottom: TAB_BAR_CLEARANCE + 84, gap: spacing.md }}>
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-      <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: 30, lineHeight: 36, letterSpacing: -0.6, fontWeight: "700" }}>Mixes</Text>
-      <Button title="New mix" onPress={() => { setEditing(true); setId(undefined); setName(""); }} />
+  const playSaved = (playlist: Playlist) => {
+    const allTracks = allPages(library.queries.listTracks);
+    const albumsById = new Map(allPages(library.queries.listAlbums).map(album => [album.id, album]));
+    let selected: typeof allTracks;
+    if (playlist.kind === "static") {
+      const byId = new Map(allTracks.map(track => [track.id, track]));
+      selected = playlist.trackIds.flatMap(trackId => {
+        const track = byId.get(trackId);
+        return track ? [track] : [];
+      });
+    } else {
+      const result = library.previewQuery(playlist.query, { pageSize: 500 });
+      if (!result?.ok) return;
+      const ids = new Set(result.items.flatMap(item => typeof item.id === "string" ? [item.id] : []));
+      selected = playlist.query.entity === "track" ? allTracks.filter(track => ids.has(track.id))
+        : playlist.query.entity === "album" ? allTracks.filter(track => ids.has(track.albumId))
+          : allTracks.filter(track => {
+            const album = albumsById.get(track.albumId);
+            return album?.artistId && ids.has(album.artistId);
+          });
+    }
+    const tracks: ShuffleTrack[] = selected.flatMap((track, index) => {
+      const album = albumsById.get(track.albumId);
+      return album ? [{ id: track.id, albumId: track.albumId, primaryArtistId: album.artistId ?? "unknown", discNumber: track.discNumber ?? 1, trackNumber: track.trackNumber ?? (track.sourceOrder ?? index) + 1, playableRef: track.id, title: track.title }] : [];
+    });
+    if (tracks.length) onPlayMix?.({ tracks, totalEligibleCount: tracks.length, queuedCount: tracks.length, remainingEligibleCount: 0, skippedAlbums: [], disableNativeShuffle: true });
+  };
+  return <ScrollView style={{ backgroundColor: colors.canvas }} contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingTop: spacing.lg, paddingBottom: TAB_BAR_CLEARANCE + 84, gap: spacing.md }}>
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md, marginBottom: spacing.sm }}>
+      <View style={{ flex: 1, gap: spacing.xs }}>
+        <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: 32, lineHeight: 38, letterSpacing: -0.8, fontWeight: "700" }}>Mixes</Text>
+        <Text style={{ color: colors.textSecondary }}>Make room for a different kind of listening.</Text>
+      </View>
+      <Button title="New mix" variant="primary" onPress={() => setCreating(true)} />
     </View>
-    {playlists.length > 0 && <>
+    {playlists.filter(playlist => playlist.kind === "smart").length > 0 && <>
       <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.section, lineHeight: 26, fontWeight: "600", marginTop: spacing.sm }}>Your mixes</Text>
-      {playlists.map(playlist => <Text key={playlist.id} style={{ paddingVertical: spacing.sm }}>{playlist.name}{playlist.kind === "static" ? ` · ${playlist.trackIds.length} tracks` : " · Smart mix"}</Text>)}
+      {playlists.map((playlist, index) => <View key={playlist.id} style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm, paddingVertical: spacing.sm, borderBottomWidth: index === playlists.length - 1 ? 0 : 1, borderBottomColor: colors.hairline }}>
+        <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, alignItems: "center", justifyContent: "center" }}>
+          {playlist.kind === "static" ? <ListIcon color={colors.accent} size={18} /> : <SlidersIcon color={colors.accent} size={18} />}
+        </View>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text numberOfLines={1} style={{ fontWeight: "600" }}>{playlist.name}</Text>
+          <Text numberOfLines={1} style={{ color: colors.textSecondary, fontSize: typography.caption }}>{playlist.kind === "static" ? `${playlist.trackIds.length} tracks · Static playlist` : `${playlist.query.entity === "album" ? "Albums" : playlist.query.entity === "artist" ? "Artists" : "Tracks"} · ${playlist.query.filter && !("all" in playlist.query.filter && playlist.query.filter.all.length === 0) ? "Custom rules" : `All ${playlist.query.entity === "album" ? "albums" : playlist.query.entity === "artist" ? "artists" : "tracks"}`}${playlist.pinned ? " · Pinned" : ""}`}</Text>
+        </View>
+        <IconButton variant="secondary" accessibilityLabel={`Play ${playlist.name}`} onPress={() => playSaved(playlist)}>
+          <PlayIcon color={colors.accent} size={15} />
+        </IconButton>
+        <IconButton variant="ghost" accessibilityLabel={`Actions for ${playlist.name}`} onPress={() => setOpenActions(openActions === playlist.id ? undefined : playlist.id)}>
+          <MoreIcon color={colors.textSecondary} size={18} />
+        </IconButton>
+      </View>)}
+      <BottomSheet visible={Boolean(openActions && playlists.some(p => p.id === openActions))} title={playlists.find(p => p.id === openActions)?.name ?? "Mix actions"} onRequestClose={() => setOpenActions(undefined)}>
+        {(() => {
+          const playlist = playlists.find(p => p.id === openActions);
+          if (!playlist) return null;
+          return <>
+            <SheetMenuRow label={playlist.kind === "static" ? "Edit playlist" : "Edit mix"} leading={<SlidersIcon color={colors.textPrimary} size={18} />} onPress={() => {
+              if (playlist.kind === "static") setCreatingStatic(true);
+              else { setId(playlist.id); setName(playlist.name); setEntity(playlist.query.entity); setFilter((playlist.query.filter as Group) ?? { all: [] }); setEditing(true); }
+              setOpenActions(undefined);
+            }} />
+            {playlist.kind === "smart" && <SheetMenuRow label={playlist.pinned ? "Unpin from Home" : "Pin to Home"} leading={<PinIcon color={colors.textPrimary} size={18} />} onPress={() => { (playlist.pinned ? library.unpinPlaylistFromHome : library.pinPlaylistToHome)(playlist.id); refresh(); setOpenActions(undefined); }} />}
+            <SheetMenuRow label="Delete mix" onPress={() => { library.deletePlaylist(playlist.id); refresh(); setOpenActions(undefined); }} />
+          </>;
+        })()}
+      </BottomSheet>
     </>}
     <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.section, lineHeight: 26, fontWeight: "600", marginTop: spacing.sm }}>Ready to play</Text>
     {([
-      ["surprise", "Surprise me", "A little of everything"],
-      ["track", "Track shuffle", "Shuffle tracks across your collection"],
-      ["album", "Album shuffle", "Play complete albums in a new order"],
-      ["balanced", "Balanced shuffle", "Balance artists and albums"],
-      ["rediscovery", "Rediscovery shuffle", "Return to albums from your rediscovery list"],
-    ] as const).map(([kind, title, summary]) => <View key={kind} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: colors.hairline, paddingVertical: spacing.xs }}>
-      <View style={{ flex: 1, paddingVertical: spacing.xs }}>
-        <Button title={title} onPress={() => buildMix(kind)} />
-        <Text style={{ color: colors.textSecondary, fontSize: typography.caption }}>{summary}</Text>
+      ["surprise", "Surprise me", "A little of everything", <DiceIcon key="d" color={colors.accent} size={19} />],
+      ["track", "Track shuffle", "Shuffle tracks across your collection", <ShuffleIcon key="s" color={colors.accent} size={19} />],
+      ["album", "Album shuffle", "Play complete albums in a new order", <DiscIcon key="a" color={colors.accent} size={19} />],
+      ["balanced", "Balanced shuffle", "Balance artists and albums", <SlidersIcon key="b" color={colors.accent} size={19} />],
+      ["rediscovery", "Rediscovery", "Return to albums from your rediscovery list", <HistoryIcon key="r" color={colors.accent} size={19} />],
+    ] as const).map(([kind, title, summary, icon], index) => <View key={kind} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md, borderBottomWidth: index === 4 ? 0 : 1, borderBottomColor: colors.hairline, paddingVertical: spacing.sm }}>
+      <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, alignItems: "center", justifyContent: "center" }}>
+        {icon}
       </View>
+      <View style={{ flex: 1, minWidth: 0, paddingVertical: spacing.xs, gap: 2 }}>
+        <Pressable accessibilityRole="button" onPress={() => buildMix(kind)} style={({ pressed }) => ({ opacity: pressed ? 0.65 : 1, minHeight: 30, justifyContent: "center" })}>
+          <Text style={{ fontWeight: "600", fontSize: 16 }}>{title}</Text>
+        </Pressable>
+        <Text numberOfLines={2} style={{ color: colors.textSecondary, fontSize: typography.caption }}>{summary}</Text>
+      </View>
+      <IconButton variant="secondary" accessibilityLabel={`Play ${title}`} onPress={() => { const plan = buildMix(kind); if (plan && onPlayMix) onPlayMix(plan); else if (plan && simulator) void playMix(plan); }}>
+        <PlayIcon color={colors.accent} size={15} />
+      </IconButton>
     </View>)}
-    {preview?.ok && preview.items.slice(0, 3).map((item, index) => <Text key={String(item.id ?? index)}>{String(item.title ?? item.name ?? item.id ?? "")}</Text>)}
-    <Button title="Generate another mix" onPress={() => { const seed = mixSeed + 1; setMixSeed(seed); buildMix("surprise", seed); }} />
     {mixPlan && <View accessibilityLiveRegion="polite" style={{ padding: spacing.md, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: 16, gap: spacing.xs }}>
       <Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Mix plan</Text>
-      <Text>Queued: {mixPlan.queuedCount}</Text><Text>Remaining eligible: {mixPlan.remainingEligibleCount}</Text>
-      <Text>Skipped albums: {mixPlan.skippedAlbums.length ? mixPlan.skippedAlbums.map(item => `${item.id} (${item.reason})`).join(", ") : "None"}</Text>
-      <Text>Unavoidable repeats: {mixPlan.unavoidableRepeats ?? 0}</Text>
-      {simulator && <Button title="Play mix in simulator" onPress={() => { void playMix(); }} />}
-      {onPlayMix && mixPlan.tracks.length > 0 && <Button title="Play mix" onPress={() => onPlayMix(mixPlan)} />}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+        <Text style={{ color: colors.textSecondary, fontSize: typography.caption }}>Queued: {mixPlan.queuedCount}</Text>
+        <Text style={{ color: colors.textSecondary, fontSize: typography.caption }}>Remaining eligible: {mixPlan.remainingEligibleCount}</Text>
+      </View>
+      <Text style={{ color: colors.textSecondary, fontSize: typography.caption }}>Skipped albums: {mixPlan.skippedAlbums.length ? mixPlan.skippedAlbums.map(item => `${item.id} (${item.reason})`).join(", ") : "None"}</Text>
+      <Text style={{ color: colors.textSecondary, fontSize: typography.caption }}>Unavoidable repeats: {mixPlan.unavoidableRepeats ?? 0}</Text>
+      {mixPlan.tracks.slice(0, 3).map((track, index) => <Text key={`${track.id}-${index}`}>{track.title}</Text>)}
+      {simulator && <Button title="Play mix in simulator" variant="primary" onPress={() => { void playMix(); }} />}
+      {onPlayMix && mixPlan.tracks.length > 0 && <Button title="Play mix" variant="primary" onPress={() => onPlayMix(mixPlan)} />}
       {simulator && playOutcome && <Text accessibilityRole="alert">Playback outcome · {playOutcome}</Text>}
     </View>}
+    <BottomSheet visible={creating} title="Choose a mix type" onRequestClose={() => setCreating(false)}>
+      <SheetMenuRow label="Smart mix" subtitle="Dynamic rules that stay updated as your library grows" leading={<SlidersIcon color={colors.accent} size={18} />} onPress={() => { setCreating(false); setEditing(true); setId(undefined); setName(""); setEntity("album"); setFilter({ all: [] }); }} />
+      <SheetMenuRow label="Static playlist" subtitle="Hand-picked list of tracks in your chosen order" leading={<ListIcon color={colors.accent} size={18} />} onPress={() => { setCreating(false); setCreatingStatic(true); }} />
+    </BottomSheet>
     {editing && <>
     <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.section, lineHeight: 26, fontWeight: "600", marginTop: spacing.md }}>Build your mix</Text>
-    <Text>Choose music type</Text>{(["album", "artist", "track"] as const).map(value => <Button key={value} title={`Select ${value}`} onPress={() => setEntity(value)} />)}
+    <Text style={{ color: colors.textSecondary }}>Choose music type</Text>{(["album", "artist", "track"] as const).map(value => <Button key={value} title={`${entity === value ? "Selected" : "Select"} ${value}`} onPress={() => setEntity(value)} />)}
     <GroupEditor group={filter} change={setFilter} depth={0} options={{ artists, genres }} />
     <Text>Sort field</Text><TextInput accessibilityLabel="Sort field" value={sort} onChangeText={setSort} style={{ borderWidth: 1, padding: 8 }} />
     <Button title={`Direction: ${direction}`} onPress={() => setDirection(direction === "asc" ? "desc" : "asc")} />
     <TextInput accessibilityLabel="Optional limit" placeholder="Optional result limit" keyboardType="number-pad" value={limit} onChangeText={setLimit} style={{ borderWidth: 1, padding: 8 }} />
     <TextInput accessibilityLabel="Mix name" placeholder="Mix name" value={name} onChangeText={setName} style={{ borderWidth: 1, padding: 8 }} />
-    <Button title={id ? "Save changes" : "Save smart mix"} onPress={() => { save(); setEditing(false); }} />
+    <Button title={id ? "Save changes" : "Save smart mix"} onPress={() => { if (name.trim()) { save(); setEditing(false); } else Alert.alert("Name your mix", "Enter a name before saving."); }} />
     <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.section, lineHeight: 26, fontWeight: "600", marginTop: spacing.md }}>Live preview</Text>
     {previewError ? <Text accessibilityRole="alert">{previewError}</Text> : preview === null ? <Text>No catalogue published yet.</Text> : preview && !preview.ok ? <Text accessibilityRole="alert">{preview.message}</Text> : preview?.ok ? <><Text>{preview.totalMatches} matching {entity}{preview.totalMatches === 1 ? "" : "s"}</Text>{preview.items.slice(0, 3).map((item, index) => <Text key={String(item.id ?? index)}>{String(item.title ?? item.name ?? item.id ?? "")}</Text>)}</> : null}
     </>}
-    {playlists.map(playlist => <View key={playlist.id} style={{ gap: spacing.xs, paddingVertical: spacing.md, borderBottomWidth: 1, borderBottomColor: colors.hairline }}>
-      <Text>{playlist.name}{playlist.kind === "static" ? ` · ${playlist.trackIds.length} tracks` : ""}</Text>
-      <Button title={`Play ${playlist.name}`} onPress={() => {
-        const allTracks = allPages(library.queries.listTracks);
-        const ids = playlist.kind === "static" ? playlist.trackIds : library.previewQuery(playlist.query, { pageSize: 500 })?.ok
-          ? (library.previewQuery(playlist.query, { pageSize: 500 }) as { ok: true; items: Record<string, unknown>[] }).items.flatMap(item => typeof item.id === "string" ? [item.id] : [])
-          : [];
-        const selected = playlist.kind === "static"
-          ? ids.flatMap(trackId => allTracks.filter(track => track.id === trackId))
-          : playlist.query.entity === "track" ? allTracks.filter(track => ids.includes(track.id))
-            : playlist.query.entity === "album" ? allTracks.filter(track => ids.includes(track.albumId))
-              : [];
-        const albumsById = new Map(allPages(library.queries.listAlbums).map(album => [album.id, album]));
-        const tracks: ShuffleTrack[] = selected.flatMap((track, index) => {
-          const album = albumsById.get(track.albumId);
-          return album ? [{ id: track.id, albumId: track.albumId, primaryArtistId: album.artistId ?? "unknown", discNumber: track.discNumber ?? 1, trackNumber: track.trackNumber ?? (track.sourceOrder ?? index) + 1, playableRef: track.id, title: track.title }] : [];
-        });
-        if (tracks.length) onPlayMix?.({ tracks, totalEligibleCount: tracks.length, queuedCount: tracks.length, remainingEligibleCount: 0, skippedAlbums: [], disableNativeShuffle: true });
-      }} />
-      <Button title="Edit smart mix" onPress={() => { if (playlist.kind === "smart") { setId(playlist.id); setName(playlist.name); setEntity(playlist.query.entity); setFilter((playlist.query.filter as Group) ?? { all: [] }); } }} />
-      {playlist.kind === "smart" && <Button title={playlist.pinned ? "Unpin from Home" : "Pin to Home"} onPress={() => { (playlist.pinned ? library.unpinPlaylistFromHome : library.pinPlaylistToHome)(playlist.id); refresh(); }} />}
-      {playlist.kind === "static" && <Text>{playlist.trackIds.join(", ")}</Text>}
-      <Button title="Delete playlist" onPress={() => { library.deletePlaylist(playlist.id); refresh(); }} />
-    </View>)}
-    <StaticSection library={library} refresh={refresh} />
+    {(creatingStatic || playlists.some(playlist => playlist.kind === "static")) && <StaticSection library={library} refresh={refresh} />}
   </ScrollView>;
 }
 function StaticSection({ library, refresh }: { library: Library; refresh: () => void }) {

@@ -38,10 +38,10 @@ jest.mock("../../src/application/mobile-library", () => ({
     pinPlaylistToHome: jest.fn(),
     unpinPlaylistFromHome: jest.fn(),
     queries: {
-      listAlbums: () => ({ items: [] }),
+      listAlbums: () => ({ items: [{ id: "test-album", title: "Test album", artistId: "test-artist", trackCount: 1 }] }),
       listArtists: () => ({ items: [] }),
       listGenres: () => ({ items: [] }),
-      listTracks: () => ({ items: [] }),
+      listTracks: () => ({ items: [{ id: "track-1", title: "Test track", albumId: "test-album", albumTitle: "Test album", discNumber: 1, trackNumber: 1 }] }),
     },
   })),
 }));
@@ -121,11 +121,11 @@ describe("Mixes simulator boundary", () => {
     const route = render(<MixesScreen />);
 
     expect(openLibrary).toHaveBeenCalledWith("sonos");
-    expect(await screen.findByText("Test track")).toBeTruthy();
     expect(route.root.findByType(ReactNative.ScrollView).props.contentContainerStyle).toEqual(
       expect.objectContaining({ paddingBottom: TAB_BAR_CLEARANCE + 84 }),
     );
-    fireEvent.press(screen.getByText("Surprise me"));
+    fireEvent.press(screen.getByText("Track shuffle"));
+    expect(await screen.findByText("Test track")).toBeTruthy();
     expect(screen.queryByText("Play mix in simulator")).toBeNull();
     expect(effects.simulatorConstructions).toBe(0);
   });
@@ -224,8 +224,8 @@ describe("Mixes simulator boundary", () => {
     render(<MixesScreen />);
 
     expect(openLibrary).toHaveBeenCalledWith("demo");
-    expect(await screen.findByText("Test track")).toBeTruthy();
-    fireEvent.press(screen.getByText("Surprise me"));
+    fireEvent.press(screen.getByText("Track shuffle"));
+    expect(await screen.findByText("Mix plan")).toBeTruthy();
     expect(screen.getByText("Play mix in simulator")).toBeTruthy();
     expect(effects.simulatorConstructions).toBe(1);
   });
