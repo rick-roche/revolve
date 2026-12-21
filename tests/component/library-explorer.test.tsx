@@ -249,6 +249,10 @@ describe("LibraryExplorer search type filter", () => {
         if (!React.isValidElement(child)) return;
         const label = child.props.accessibilityLabel;
         if (typeof label === "string") headerLabels.push(label);
+        if (typeof child.type === "function" && child.type.name === "AlbumFilterHeader") {
+          collectLabels(child.type(child.props));
+          return;
+        }
         collectLabels(child.props.children);
       });
     };
