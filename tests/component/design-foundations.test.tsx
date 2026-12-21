@@ -1,8 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { AlbumArtwork } from "../../src/components/AlbumArtwork";
-import { ActionButton, CompactEmptyState, SectionHeader } from "../../src/components/ui";
+import { ActionButton, CompactEmptyState, SectionHeader, PlayIcon, SettingsIcon } from "../../src/components/ui";
 
 describe("design foundation primitives", () => {
+  it("provides geometric icon primitives without text glyphs", () => {
+    const { toJSON } = render(<><PlayIcon color="#000" /><SettingsIcon color="#000" /></>);
+    expect(JSON.stringify(toJSON())).not.toMatch(/[⚙Ⅱ▶›]/);
+  });
   it("provides accessible section controls and button behavior", () => {
     const refresh = jest.fn();
     const viewAll = jest.fn();

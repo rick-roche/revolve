@@ -127,11 +127,11 @@ function createStyles(colors: typeof theme.light | typeof theme.dark) {
   return StyleSheet.create({
     section: { gap: 12 },
     heading: { color: colors.textPrimary, fontSize: typeScale.section.size, lineHeight: typeScale.section.line, fontWeight: "600" },
-    copy: { color: colors.textSecondary, fontSize: 15 },
+    copy: { color: colors.textSecondary, fontSize: typeScale.artist.size, lineHeight: typeScale.artist.line },
     button: { minHeight: 48, justifyContent: "center", padding: 12, borderRadius: 10, backgroundColor: colors.elevated },
     buttonText: { color: colors.textPrimary, fontSize: 16, fontWeight: "600" },
     cards: { gap: 12, paddingBottom: 4 },
     card: { gap: 4 },
-    title: { color: colors.textPrimary, fontSize: typeScale.railTitle.size, lineHeight: typeScale.railTitle.line, fontWeight: "500" },
+    title: { color: colors.textPrimary, fontSize: typeScale.railTitle.size, lineHeight: typeScale.railTitle.line, fontWeight: "600" },
   });
 }

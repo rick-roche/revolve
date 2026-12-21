@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useColorScheme } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary, type LibraryMode } from "../src/application/mobile-library";
 import { SonosArtwork } from "../src/components/SonosArtwork";
@@ -20,6 +20,9 @@ export default function SectionScreen() {
 function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }) {
   const router = useRouter();
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
+  const { width: screenWidth } = useWindowDimensions();
+  const margin = screenWidth < 375 ? 16 : screenWidth < 480 ? 20 : 24;
+  const cardWidth = (screenWidth - 2 * margin - 14) / 2;
   const [page, setPage] = useState<Page>();
   const [items, setItems] = useState<Page["items"]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -60,25 +63,35 @@ function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }
   };
   return <SafeAreaView style={[styles.screen, { backgroundColor: palette.canvas }]}>
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE + 84 }]}>
-      <Pressable accessibilityRole="button" onPress={() => router.back()} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Back</Text></Pressable>
+      <View style={styles.top}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={[styles.button, { backgroundColor: palette.surface, borderColor: palette.hairline }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Back</Text></Pressable>
+        {railId && ["rediscover", "random-albums", "random-artists"].includes(railId) && <Pressable accessibilityRole="button" onPress={refresh} style={[styles.refresh, { borderColor: palette.hairline }]}><Text style={{ color: palette.textSecondary, fontSize: 14 }}>Refresh</Text></Pressable>}
+      </View>
       <Text accessibilityRole="header" style={[styles.heading, { color: palette.textPrimary }]}>{page?.title ?? "Section"}</Text>
-      {railId && ["rediscover", "random-albums", "random-artists"].includes(railId) && <Pressable accessibilityRole="button" onPress={refresh} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Refresh</Text></Pressable>}
       {page && <Text style={[styles.copy, { color: palette.textSecondary }]}>{page.totalMatches} matches</Text>}
       {loading && <ActivityIndicator accessibilityLabel="Loading section" />}
       {error && <><Text accessibilityRole="alert" style={[styles.copy, { color: palette.textSecondary }]}>This section changed or could not be loaded.</Text><Pressable accessibilityRole="button" onPress={loadFirst} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Reload section</Text></Pressable></>}
       {!loading && !error && items.length === 0 && <Text style={[styles.copy, { color: palette.textSecondary }]}>No matching items in this section.</Text>}
-      {items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={item.title} style={styles.item} onPress={() => router.push({ pathname: "/library", params: { mode: mode === "demo" ? "demo" : "cached", [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id } })}>
-        <SonosArtwork path={item.artworkUri} {...(item.artworkUris ? { paths: item.artworkUris } : {})} label={item.title} seed={item.id} size={80} circular={item.entity === "artist"} demo={mode === "demo"} />
-        <Text style={[styles.buttonText, { color: palette.textPrimary }]}>{item.title}</Text>
+      <View style={styles.grid}>
+      {items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={[item.title, item.subtitle, item.detail].filter(Boolean).join(", ")} style={[styles.item, { width: cardWidth }]} onPress={() => router.push({ pathname: "/library", params: { mode: mode === "demo" ? "demo" : "cached", [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id } })}>
+        <SonosArtwork path={item.artworkUri} {...(item.artworkUris ? { paths: item.artworkUris } : {})} label={item.title} seed={item.id} size={cardWidth} circular={item.entity === "artist"} demo={mode === "demo"} />
+        <Text numberOfLines={2} style={[styles.itemTitle, { color: palette.textPrimary }]}>{item.title}</Text>
+        {item.subtitle && <Text numberOfLines={1} style={[styles.subtitle, { color: palette.textSecondary }]}>{item.subtitle}</Text>}
+        {item.detail && <Text numberOfLines={1} style={[styles.detail, { color: palette.textTertiary }]}>{item.detail}</Text>}
       </Pressable>)}
+      </View>
       {!loading && !error && cursor && <Pressable accessibilityRole="button" onPress={loadMore} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Load more</Text></Pressable>}
     </ScrollView>
   </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1 }, content: { flex: 1, padding: 16, gap: 12 },
-  heading: { fontSize: 22, fontWeight: "700" }, copy: { fontSize: 16 },
-  button: { minHeight: 48, justifyContent: "center", paddingHorizontal: 16, borderRadius: 10 },
-  buttonText: { fontSize: 16, fontWeight: "600" }, item: { flexDirection: "row", alignItems: "center", gap: 12, padding: 8 },
+  screen: { flex: 1 }, content: { paddingHorizontal: 20, paddingTop: 12, gap: 8 },
+  top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  heading: { fontSize: 28, lineHeight: 34, fontWeight: "700" }, copy: { fontSize: 13, lineHeight: 18 },
+  button: { minHeight: 44, justifyContent: "center", paddingHorizontal: 14, borderRadius: 999, borderWidth: 1 },
+  refresh: { minHeight: 40, justifyContent: "center", paddingHorizontal: 14, borderRadius: 999, borderWidth: 1 },
+  buttonText: { fontSize: 15, fontWeight: "600" }, grid: { flexDirection: "row", flexWrap: "wrap", gap: 14, marginTop: 8 },
+  item: { gap: 3 }, itemTitle: { fontSize: 14, lineHeight: 19, fontWeight: "600", marginTop: 4 },
+  subtitle: { fontSize: 13, lineHeight: 18 }, detail: { fontSize: 12, lineHeight: 17 },
 });

@@ -1,11 +1,11 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
+import { Modal, Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSonosSession } from "../../src/application/sonos-session-context";
 import { HomeRails } from "../../src/components/home-rails";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
-import { ActionButton } from "../../src/components/ui";
+import { ActionButton, ChevronIcon, SettingsIcon, SpeakerDot } from "../../src/components/ui";
 import { contentMargin, radius, resolveColorScheme, TAB_BAR_CLEARANCE, theme, typeScale } from "../../src/components/theme";
 
 export default function HomeScreen() {
@@ -15,24 +15,27 @@ export default function HomeScreen() {
   const palette = theme[resolveColorScheme("system", useColorScheme())];
   const [manualOpen, setManualOpen] = useState(false);
   const [manualIp, setManualIp] = useState("");
+  const [surpriseOpen, setSurpriseOpen] = useState(false);
   const connect = (host?: string) => { void session.connect(host).catch(() => undefined); };
-  const showSurpriseChoices = () => Alert.alert("Surprise me", "Choose how you’d like to explore.", [
-    { text: "Shuffle random album", onPress: () => router.push({ pathname: "/section", params: { railId: "random-albums" } }) },
-    { text: "Open Mixes", onPress: () => router.push("/(tabs)/mixes") },
-    { text: "Browse Library", onPress: () => router.push("/(tabs)/library") },
-    { text: "Cancel", style: "cancel" },
-  ]);
+  const showSurpriseChoices = () => setSurpriseOpen(true);
+  const chooseSurprise = (path: "/section" | "/(tabs)/mixes" | "/(tabs)/library") => {
+    setSurpriseOpen(false);
+    if (path === "/section") router.push({ pathname: path, params: { railId: "random-albums" } });
+    else router.push(path);
+  };
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.canvas }}>
-    <ScrollView contentContainerStyle={{ paddingHorizontal: contentMargin(width), paddingTop: 12, gap: 24, paddingBottom: TAB_BAR_CLEARANCE + 84 }}>
+    <ScrollView contentContainerStyle={{ paddingHorizontal: contentMargin(width), paddingTop: 12, gap: 28, paddingBottom: TAB_BAR_CLEARANCE + 84 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-        <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: typeScale.brand.size, lineHeight: typeScale.brand.line, fontWeight: "700" }}>revolve.</Text>
+        <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: typeScale.brand.size, lineHeight: typeScale.brand.line, fontWeight: "700", letterSpacing: -0.8 }}>revolve.</Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
           <Pressable accessibilityRole="button" accessibilityLabel={session.status === "connected" ? "Select room" : session.status === "connecting" ? "Connecting to Sonos" : "Connect Sonos"} onPress={() => session.status === "connected" ? router.push("/player") : session.status === "disconnected" || session.status === "error" ? connect() : undefined}
-            style={{ minHeight: 44, justifyContent: "center", borderWidth: 1, borderColor: palette.hairline, borderRadius: radius.pill, paddingHorizontal: 12 }}>
+            style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, justifyContent: "center", borderWidth: 1, borderColor: palette.hairline, backgroundColor: palette.surface, borderRadius: radius.pill, paddingHorizontal: 12 }}>
+            <SpeakerDot color={session.status === "connected" ? palette.accent : palette.textTertiary} />
             <Text numberOfLines={1} style={{ color: palette.textPrimary }}>{session.status === "connected" ? session.activeRoom?.name ?? "Choose room" : session.status === "connecting" ? "Connecting…" : "Connect Sonos"}</Text>
+            <ChevronIcon color={palette.textSecondary} />
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel="Settings" onPress={() => router.push("/settings")} style={{ minWidth: 44, minHeight: 44, justifyContent: "center", alignItems: "center" }}>
-            <Text style={{ color: palette.textPrimary }}>⚙</Text>
+            <SettingsIcon color={palette.textPrimary} />
           </Pressable>
         </View>
       </View>
@@ -56,5 +59,18 @@ export default function HomeScreen() {
       <HomeRails allowDemo={__DEV__} />
     </ScrollView>
     <NowPlayingBar />
-  </SafeAreaView>;
+    <Modal transparent visible={surpriseOpen} animationType="slide" onRequestClose={() => setSurpriseOpen(false)}>
+      <Pressable onPress={() => setSurpriseOpen(false)} style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#0008" }}>
+        <Pressable onPress={() => undefined} style={{ backgroundColor: palette.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, padding: 24, gap: 8 }}>
+          <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: 20, fontWeight: "600", marginBottom: 4 }}>Surprise me</Text>
+          {([
+            ["Shuffle random album", "/section"],
+            ["Open Mixes", "/(tabs)/mixes"],
+            ["Browse Library", "/(tabs)/library"],
+          ] as const).map(([label, path]) => <Pressable key={label} accessibilityRole="button" onPress={() => chooseSurprise(path)} style={{ minHeight: 48, justifyContent: "center" }}><Text style={{ color: palette.textPrimary, fontSize: 16 }}>{label}</Text></Pressable>)}
+          <Pressable accessibilityRole="button" onPress={() => setSurpriseOpen(false)} style={{ minHeight: 48, justifyContent: "center" }}><Text style={{ color: palette.textSecondary, fontSize: 16 }}>Cancel</Text></Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
+    </SafeAreaView>;
 }
