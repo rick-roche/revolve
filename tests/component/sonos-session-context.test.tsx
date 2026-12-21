@@ -59,6 +59,20 @@ describe("SonosSessionProvider", () => {
     expect(app.session.queue).toEqual(queue);
   });
 
+  it("persists the selected room host rather than the discovery seed host", async () => {
+    const otherRoom = { ...room, host: "192.168.1.3" };
+    const app = setup();
+    app.discover.mockResolvedValue({ seedHost: room.host, topology: { groups: [], visibleRooms: [otherRoom] } });
+
+    await act(() => app.session.connect());
+
+    expect(app.saveConnection).toHaveBeenCalledWith({
+      selectedHost: otherRoom.host,
+      selectedRoomName: otherRoom.name,
+      knownHosts: [otherRoom.host, room.host],
+    });
+  });
+
   it("executes commands and refreshes playback data", async () => {
     const app = setup();
     await act(() => app.session.connect());

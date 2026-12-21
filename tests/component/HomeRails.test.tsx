@@ -32,7 +32,12 @@ jest.mock("../../src/application/mobile-library", () => ({
       id: "favourite-albums",
       title: "Favourite albums",
       items: [{ id: "favourite-album", entity: "album", title: "Favourite album" }],
-      isRandom: false,
+      isRandom: true,
+    }, {
+      id: "rediscover",
+      title: "Rediscover albums",
+      items: [],
+      isRandom: true,
     }],
     close: jest.fn(),
   }),
@@ -55,6 +60,13 @@ describe("Home rails appearance", () => {
       pathname: "/section",
       params: { mode: "cached", railId: "favourite-albums" },
     });
+  });
+
+  it("hides refresh for empty rails but keeps it for populated random rails", async () => {
+    render(<HomeRails allowDemo={false} />);
+
+    await waitFor(() => expect(screen.getByText("Rediscover albums")).toBeTruthy());
+    expect(screen.getAllByRole("button", { name: "Refresh" })).toHaveLength(1);
   });
 
   it.each([

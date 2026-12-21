@@ -70,7 +70,7 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
       )}
       {rails?.map(rail => (
         <View key={rail.id} style={styles.section}>
-          <SectionHeader title={rail.title} {...(rail.isRandom ? { onRefresh: () => {
+          <SectionHeader title={rail.title} {...(rail.isRandom && rail.items.length > 0 ? { onRefresh: () => {
               try {
                 const library = openMobileLibrary(mode);
                 try {

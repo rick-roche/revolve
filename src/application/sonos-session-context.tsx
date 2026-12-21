@@ -110,7 +110,7 @@ export function SonosSessionProvider({ children, discover = discoverSonosHouseho
     setTopology(result.topology);
     setActiveRoom(room);
     setProvider(nextProvider);
-    persist({ selectedHost: result.seedHost, selectedRoomName: room.name, knownHosts: [...new Set([result.seedHost, ...saved.knownHosts])] });
+    persist({ selectedHost: room.host, selectedRoomName: room.name, knownHosts: [...new Set([room.host, result.seedHost, ...saved.knownHosts])] });
     setActiveLibraryMode("sonos");
     const [targetResult, stateResult, queueResult] = await Promise.all([nextProvider.listTargets(), nextProvider.getState(targetId), nextProvider.getQueue(targetId)]);
     if (!targetResult.ok) throw new Error(targetResult.message);
@@ -163,4 +163,8 @@ export function useSonosSession(): SonosSession {
   const session = useContext(Context);
   if (!session) throw new Error("useSonosSession must be used within SonosSessionProvider.");
   return session;
+}
+
+export function useOptionalSonosSession(): SonosSession | null {
+  return useContext(Context);
 }

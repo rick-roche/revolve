@@ -10,6 +10,7 @@ import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
 import { discoverSonosHousehold } from "../../src/application/sonos-discovery";
 import { saveSonosConnection } from "../../src/application/sonos-connection-store";
+import { useOptionalSonosSession } from "../../src/application/sonos-session-context";
 import type { SonosMember } from "../../src/providers/sonos/upnp-topology";
 import { AlbumArtwork, CachedAlbumArtwork } from "../../src/components/AlbumArtwork";
 import { LibraryExplorer } from "../../src/components/library-explorer";
@@ -43,6 +44,7 @@ function LibraryButton({ title, onPress, disabled = false, palette }: {
 function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreId, onManageMixes }: {
   mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined; onManageMixes: () => void;
 }) {
+  const sonosSession = useOptionalSonosSession();
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   const [library, setLibrary] = useState<MobileLibrary>();
   const [sonosHost, setSonosHost] = useState<string | null>(null);
@@ -76,7 +78,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       if (!controller.signal.aborted) {
         setRevision(nextRevision);
         setSonosHost(current.getActiveSonosHost());
-        if (mode === "sonos") setRoomName(current.getSelectedSonosConnection().selectedRoomName);
+        if (mode === "sonos") setRoomName(sonosSession?.activeRoom?.name ?? current.getSelectedSonosConnection().selectedRoomName);
       }
     } catch (caught) {
       if (!controller.signal.aborted) {
@@ -91,7 +93,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
         setSyncing(false);
       }
     }
-  }, [mode]);
+  }, [mode, sonosSession?.activeRoom?.name]);
 
   useEffect(() => {
     alive.current = true;
@@ -101,7 +103,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       const cachedRevision = opened.getRevision();
       setRevision(cachedRevision);
       setSonosHost(opened.getActiveSonosHost());
-      if (mode === "sonos") setRoomName(opened.getSelectedSonosConnection().selectedRoomName);
+      if (mode === "sonos") setRoomName(sonosSession?.activeRoom?.name ?? opened.getSelectedSonosConnection().selectedRoomName);
       setLibrary(opened);
       if (mode === "demo" && cachedRevision === null) void refresh(opened);
     } catch {
@@ -115,16 +117,16 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       request.current = null;
       opened?.close();
     };
-  }, [mode, refresh]);
+  }, [mode, refresh, sonosSession?.activeRoom?.name]);
 
   useFocusEffect(useCallback(() => {
     if (mode !== "sonos" || !library) return;
     try {
-      setRoomName(library.getSelectedSonosConnection().selectedRoomName);
+      setRoomName(sonosSession?.activeRoom?.name ?? library.getSelectedSonosConnection().selectedRoomName);
     } catch {
       setMessage("Couldn’t read the selected Sonos room.");
     }
-  }, [library, mode]));
+  }, [library, mode, sonosSession?.activeRoom?.name]));
 
   const cancel = () => {
     request.current?.abort();
@@ -151,6 +153,9 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const selectRoom = (room: SonosMember) => {
     try {
       saveSonosConnection({ selectedHost: room.host, selectedRoomName: room.name, knownHosts: rooms.map(member => member.host) });
+      if (sonosSession?.status === "connected") {
+        void sonosSession.selectRoom(room.uuid).catch(() => setMessage("Couldn’t select the Sonos room."));
+      }
       setRoomName(room.name);
       setRoomPickerOpen(false);
     } catch {
@@ -165,10 +170,11 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     try {
       const source = library.getPlaybackSource(albumId, trackId);
       const connection = demo ? null : library.getSelectedSonosConnection();
-      if (!demo && !connection?.selectedHost) throw new Error("Connect to a Sonos room on Home first.");
+      const playbackHost = sonosSession?.activeRoom?.host ?? connection?.selectedHost;
+      if (!demo && !playbackHost) throw new Error("Connect to a Sonos room on Home first.");
       const session = demo
         ? (demoSession.current ??= createDemoAlbumSession())
-        : createAlbumSession(connection!.selectedHost!, expoFetch);
+        : createAlbumSession(playbackHost!, expoFetch);
       const prepared = await prepareLibraryPlayback(mode, source, session);
       if (!alive.current) return;
       Alert.alert(trackId ? "Play from this track?" : "Play this album?",
