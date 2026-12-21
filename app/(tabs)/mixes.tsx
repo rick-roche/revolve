@@ -95,14 +95,14 @@ function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (ty
     }
   };
   return <SafeAreaView style={{ flex: 1, backgroundColor: palette.canvas }}>
-    <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.sm }}>
+    <View style={{ paddingHorizontal: spacing.xl, paddingTop: spacing.sm }}>
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: false }} onPress={() => router.canGoBack() ? router.back() : router.replace("/")}>
         <Text style={{ minHeight: 44, paddingVertical: 12, color: palette.textSecondary }}>Home</Text>
       </Pressable>
     </View>
-    {playbackMessage && <Text accessibilityLiveRegion="polite" style={{ paddingHorizontal: spacing.lg, color: palette.textSecondary }}>{playbackMessage}</Text>}
+    {playbackMessage && <Text accessibilityLiveRegion="polite" style={{ paddingHorizontal: spacing.xl, color: palette.textSecondary }}>{playbackMessage}</Text>}
     {library && published ? <MixBuilder library={library} {...(simulator ? { simulator } : {})} {...(mode === "cached" ? { onPlayMix: (plan: ShufflePlan) => { void playMix(plan); } } : {})} /> : <View style={{ padding: 20, paddingBottom: 32, gap: 8 }}>
-      <Text accessibilityRole="header" style={{ fontSize: 22, fontWeight: "700", color: palette.textPrimary }}>Mixes & playlists</Text>
+      <Text accessibilityRole="header" accessibilityLabel="Mixes & playlists" style={{ fontSize: 30, lineHeight: 36, fontWeight: "700", letterSpacing: -0.6, color: palette.textPrimary }}>Mixes</Text>
       <Text style={{ color: palette.textSecondary }}>No catalogue has been published on this device yet. Import a local library before building mixes.</Text>
     </View>}
     <NowPlayingBar />

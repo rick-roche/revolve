@@ -70,14 +70,14 @@ export default function Player() {
   const activeTargetName = activeTarget?.name ?? session.activeRoom?.name ?? "No room selected";
   const selectedGroupRooms = groupRooms.length ? groupRooms : [...new Set([...(activeTarget?.roomIds ?? []), ...targets.filter(target => target.id !== activeTarget?.id && activeGroup?.members.some(member => target.roomIds.includes(member.uuid))).flatMap(target => target.roomIds)])];
   return <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: 48 }}>
-    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, gap: 8 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 20, gap: 8 }}>
       {action("Close", () => router.back())}
       <Text accessibilityRole="header" numberOfLines={1} style={{ color: colors.textPrimary, fontSize: typeScale.section.size, fontWeight: "700", flex: 1, textAlign: "center" }}>
         {activeTargetName}{(activeTarget?.roomIds.length ?? 0) > 1 ? ` · ${activeTarget?.roomIds.length} rooms` : ""}
       </Text>
       {action("Refresh", () => { void session.refresh().catch(cause => setError(cause instanceof Error ? cause.message : "Refresh failed.")); })}
     </View>
-    <View style={{ flexDirection: "row", alignSelf: "center", margin: 12, padding: 3, borderRadius: radius.pill, backgroundColor: colors.surface }}>
+    <View style={{ flexDirection: "row", alignSelf: "center", marginTop: 16, marginBottom: 20, padding: 3, borderRadius: radius.pill, backgroundColor: colors.surface }}>
       {(["Now Playing", "Queue", "Rooms"] as const).map(value => action(value, () => setTab(value), "tab", tab === value))}
     </View>
     {!!(error || session.error) && <Text accessibilityRole="alert" style={{ color: colors.error, paddingHorizontal: 16, paddingVertical: 8 }}>{error || session.error}</Text>}
@@ -85,14 +85,14 @@ export default function Player() {
       <Text style={{ color: colors.textSecondary }}>Connect to control your Sonos rooms.</Text>
       {action("Connect to Sonos", () => { void session.connect().catch(cause => setError(cause instanceof Error ? cause.message : "Connection failed.")); }, "button", false, true)}
       {action("Close", () => router.back())}
-    </View> : <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 12 }}>
+    </View> : <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 32, gap: 16 }}>
       {tab === "Now Playing" && <>
-        <View style={{ alignItems: "center", paddingVertical: 2 }}>
+        <View style={{ alignItems: "center", paddingVertical: 4 }}>
           <SonosArtwork path={state?.artworkUri ?? null} label={state?.title ?? "Nothing playing"} seed={state?.title ?? session.activeRoom?.name ?? "revolve"} size={artworkSize} />
         </View>
         <Text accessibilityRole="header" numberOfLines={2} style={{ color: colors.textPrimary, fontSize: typeScale.albumTitle.size, lineHeight: typeScale.albumTitle.line, fontWeight: "700", textAlign: "center" }}>{state?.title ?? "Nothing playing"}</Text>
-        {(state?.artist || state?.album) && <Text style={{ color: colors.textSecondary, textAlign: "center" }}>{[state.artist, state.album].filter(Boolean).join(" · ")}</Text>}
-        <Text style={{ color: colors.textSecondary, textAlign: "center" }}>{activeTargetName}{state?.source === "external" ? " · External source" : state ? " · Local library" : ""}</Text>
+        {(state?.artist || state?.album) && <Text style={{ color: colors.textSecondary, fontSize: typeScale.body.size, textAlign: "center" }}>{[state.artist, state.album].filter(Boolean).join(" · ")}</Text>}
+        <Text style={{ color: colors.textTertiary, fontSize: typeScale.caption.size, textAlign: "center" }}>{activeTargetName}{state?.source === "external" ? " · External source" : state ? " · Local library" : ""}</Text>
         {state?.source === "external" && <Text accessibilityRole="alert" style={{ color: colors.textSecondary, textAlign: "center" }}>External source active. Queue controls may not control this playback.</Text>}
         <View style={{ gap: 6 }}>
           <View accessibilityRole="adjustable" accessibilityLabel="Playback position" accessibilityValue={{ min: 0, max: state?.durationSeconds ?? 0, now: state?.positionSeconds ?? 0 }} accessibilityState={{ disabled: !canSeek }} accessibilityActions={canSeek ? [{ name: "increment", label: "Seek forward 15 seconds" }, { name: "decrement", label: "Seek backward 15 seconds" }] : []} onAccessibilityAction={event => {
@@ -152,7 +152,7 @@ export default function Player() {
         {(session.queue?.items ?? []).length === 0 ? <Text style={{ color: colors.textSecondary }}>Queue is empty.</Text> : session.queue?.items.map((item, index) => {
           const isCurrent = !!session.queue?.currentOccurrenceId && session.queue.currentOccurrenceId === item.occurrenceId;
           const queueAction = (label: string, glyph: string, onPress: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Text style={{ color: colors.textPrimary }}>{glyph}</Text></Pressable>;
-          return <View key={item.occurrenceId} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.hairline }}>
+           return <View key={item.occurrenceId} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.hairline }}>
             <Text style={{ color: colors.textTertiary, minWidth: 22, fontVariant: ["tabular-nums"] }}>{String(index + 1).padStart(2, "0")}</Text>
             <SonosArtwork path={item.artworkUri ?? null} label={item.title} seed={item.occurrenceId} size={40} />
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -177,7 +177,7 @@ export default function Player() {
             {selected && <Text style={{ color: colors.accent, fontWeight: "600" }}>✓ Selected</Text>}
           </Pressable>;
         })}
-        <View style={{ marginTop: 12, padding: 16, gap: 8, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: radius.sheet }}>
+         <View style={{ marginTop: 20, padding: 16, gap: 8, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.hairline, borderRadius: radius.sheet }}>
           <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typeScale.section.size }}>Group rooms</Text>
           <Text style={{ color: colors.textSecondary }}>Choose rooms to play together. This does not change the selected view until applied.</Text>
           {targets.map(target => {
