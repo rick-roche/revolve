@@ -2,6 +2,7 @@ import { XMLSerializer, type Element } from "@xmldom/xmldom";
 import { children, field, postSonosSoap, readSoapResponse, type SonosFetch, xmlRoot } from "./upnp-soap";
 import { fetchSonosTopology, resolveCoordinatorForHost, type SonosGroup } from "./upnp-topology";
 import { isValidSpeakerIPv4 } from "./upnp-read-probe";
+import { extractReleaseYearFromMediaPath, parseReleaseYearFromDate } from "../../domain/release-year";
 
 export const personalSonosHost = "192.168.1.193";
 
@@ -180,10 +181,15 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       if (tracks.length === 0 || new Set(tracks.map(track => track.id)).size !== tracks.length) {
         throw new Error("Sonos returned an empty or ambiguous album track list.");
       }
+      const releaseYear = parseReleaseYearFromDate(field(albumElement, "date")) ??
+        parseReleaseYearFromDate(field(tracksPage.entries[0]!, "date")) ??
+        extractReleaseYearFromMediaPath(artwork) ??
+        extractReleaseYearFromMediaPath(tracks[0]?.uri);
       snapshot.push({
         id, title,
         ...(artist ? { artist } : {}),
         ...(artwork ? { artwork } : {}),
+        ...(releaseYear !== undefined ? { releaseYear } : {}),
         tracks,
       });
     }

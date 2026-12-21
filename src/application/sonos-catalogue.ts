@@ -35,6 +35,7 @@ export function createSonosCatalogueSource(
           sourceKey: albumKey(album.id),
           title: album.title,
           ...(key ? { albumArtistKey: key } : {}),
+          ...(album.releaseYear !== undefined ? { releaseYear: album.releaseYear } : {}),
           ...(album.artwork ? { artworkUri: album.artwork } : {}),
         };
       });

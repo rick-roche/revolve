@@ -13,7 +13,7 @@ describe("Sonos catalogue source mapping", () => {
     const data: Record<string, string> = {
       "A:ALBUM:0": response(didl(
         container("A:ALBUM/a", "Record A", "<r:albumArtist>  Same Artist </r:albumArtist><upnp:albumArtURI>/getaa?id=7</upnp:albumArtURI>") +
-        container("A:ALBUM/b", "Record B", "<r:albumArtist>same artist</r:albumArtist>"),
+        container("A:ALBUM/b", "Record B", '<r:albumArtist>same artist</r:albumArtist><dc:date>2003</dc:date>'),
       ), 2),
       "A:ALBUM/a:0": response(didl(
         '<item id="track/a"><dc:title>First</dc:title><upnp:artist>Same Artist</upnp:artist><res>x-file-cifs://nas/music/first.flac</res></item>' +
@@ -47,7 +47,7 @@ describe("Sonos catalogue source mapping", () => {
     expect(objects).not.toContain("A:GENRE/g");
     expect(page.snapshot.albums).toEqual([
        { sourceKey: "sonos:album:A%3AALBUM%2Fa", title: "Record A", albumArtistKey: "sonos:artist:same%20artist", artworkUri: "/getaa?id=7" },
-      { sourceKey: "sonos:album:A%3AALBUM%2Fb", title: "Record B", albumArtistKey: "sonos:artist:same%20artist" },
+      { sourceKey: "sonos:album:A%3AALBUM%2Fb", title: "Record B", albumArtistKey: "sonos:artist:same%20artist", releaseYear: 2003 },
     ]);
     expect(page.snapshot.tracks).toEqual([
        { sourceKey: "sonos:track:A%3AALBUM%2Fa%2Ftrack%2Fa", albumKey: "sonos:album:A%3AALBUM%2Fa", title: "First", sourceOrder: 0, artistKeys: ["sonos:artist:same%20artist"], playableRef: "x-file-cifs://nas/music/first.flac" },

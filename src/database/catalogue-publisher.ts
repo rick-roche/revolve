@@ -1,6 +1,7 @@
 import type { Clock } from "../contracts/common";
 import { normalizeQueryText } from "../domain/query/normalize-text";
 import { hashQueryIdentity } from "../domain/query/ranking";
+import { extractReleaseYearFromMediaPath } from "../domain/release-year";
 import type { SqlDatabase } from "./driver";
 
 export interface CatalogueSnapshot {
@@ -184,4 +185,25 @@ export function backfillCatalogueAddedAt(db: SqlDatabase): void {
   db.prepare(`UPDATE tracks SET added_at = (
     SELECT i.added_at FROM identities i WHERE i.identity_id = tracks.identity_id
   ) WHERE added_at IS NULL`).run();
+}
+
+export function backfillMissingReleaseYears(db: SqlDatabase, maxYear?: number): void {
+  const rows = db.prepare(`SELECT a.identity_id, a.artwork_uri,
+      (SELECT t.playable_ref FROM tracks t WHERE t.album_id=a.identity_id ORDER BY t.source_order, t.identity_id LIMIT 1) AS playable_ref
+    FROM albums a
+    WHERE a.release_year IS NULL AND a.release_date_start IS NULL
+      AND NOT EXISTS (SELECT 1 FROM metadata_overrides o
+        WHERE o.entity_id=a.identity_id AND o.field='original_release_date')`).all();
+  const updates = rows.flatMap(row => {
+    const year = extractReleaseYearFromMediaPath(typeof row.artwork_uri === "string" ? row.artwork_uri : undefined, maxYear) ??
+      extractReleaseYearFromMediaPath(typeof row.playable_ref === "string" ? row.playable_ref : undefined, maxYear);
+    return typeof row.identity_id === "string" && year !== undefined ? [{ id: row.identity_id, year }] : [];
+  });
+  if (updates.length === 0) return;
+  db.transaction(() => {
+    const update = db.prepare(`UPDATE albums SET release_year=?, release_date_start=?,
+      release_date_end=?, release_date_precision='year' WHERE identity_id=?
+      AND release_year IS NULL AND release_date_start IS NULL`);
+    for (const { id, year } of updates) update.run(year, String(year), `${year}-12-31`, id);
+  });
 }

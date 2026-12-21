@@ -8,7 +8,7 @@ import { createSonosCatalogueSource } from "./sonos-catalogue";
 import { sha256 } from "./portable-backup-crypto";
 import { readSonosConnection, writeSonosConnection } from "./sonos-connection-store";
 import { discoverSonosHousehold } from "./sonos-discovery";
-import { backfillCatalogueAddedAt } from "../database/catalogue-publisher";
+import { backfillCatalogueAddedAt, backfillMissingReleaseYears } from "../database/catalogue-publisher";
 
 export type LibraryMode = "demo" | "sonos";
 
@@ -20,6 +20,7 @@ export function openMobileLibrary(mode: LibraryMode) {
   const db = demo ? openDemoDatabase() : openAppDatabase();
   try {
     backfillCatalogueAddedAt(db);
+    backfillMissingReleaseYears(db);
     const library = createCachedLibrary(db, demo ? "demo" : "sonos:local", {
       clock: { now: () => new Date() },
       idGenerator: randomUUID,

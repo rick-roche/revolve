@@ -48,6 +48,19 @@ describe("complete Sonos catalogue acquisition", () => {
     expect(result.albums[1]).not.toHaveProperty("artwork");
   });
 
+  it("extracts a release year from album dates and media folders", async () => {
+    const data = {
+      "A:ALBUM:0": browseResponse(didl(
+        container("A:ALBUM/date", "Dated", "<dc:date>2003-02-01</dc:date>") +
+        container("A:ALBUM/path", "Folder"),
+      ), 2),
+      "A:ALBUM/date:0": browseResponse(didl('<item id="d"><dc:title>Track</dc:title><res>x-file-cifs://host/none/track.flac</res></item>'), 1),
+      "A:ALBUM/path:0": browseResponse(didl('<item id="p"><dc:title>Track</dc:title><res>x-file-cifs://host/Album (1998)/1984.flac</res></item>'), 1),
+    };
+    const result = await createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue();
+    expect(result.albums.map(album => album.releaseYear)).toEqual([2003, 1998]);
+  });
+
   it("does not browse unverified genre hierarchies", async () => {
     const data = {
       "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1),

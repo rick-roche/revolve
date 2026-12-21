@@ -1,8 +1,9 @@
 import { expect, it } from "vitest";
-import { backfillCatalogueAddedAt, publishCatalogue, type CatalogueSnapshot } from "../catalogue-publisher";
+import { backfillCatalogueAddedAt, backfillMissingReleaseYears, publishCatalogue, type CatalogueSnapshot } from "../catalogue-publisher";
 import { migrate } from "../migrations";
 import { NodeSqliteDatabase } from "../node-driver";
 import { readHomeRails } from "../home-rails";
+import { ensureDefaultHomeSections } from "../home-sections";
 
 it("keeps first-seen dates across removal and lets imported dates replace inferred additions", () => {
   const db = new NodeSqliteDatabase(":memory:");
@@ -64,6 +65,32 @@ it("backfills legacy album and track first-seen dates idempotently", () => {
       .toEqual({ added_at: "2025-01-02T00:00:00.000Z" });
     expect(db.prepare("SELECT added_at FROM tracks WHERE identity_id='legacy-track'").get())
       .toEqual({ added_at: "2025-01-03T00:00:00.000Z" });
+  } finally {
+    db.close();
+  }
+});
+
+it("backfills missing release years from album artwork paths and makes them available to New albums", () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    migrate(db);
+    const snapshot: CatalogueSnapshot = {
+      artists: [], genres: [],
+      albums: [{ sourceKey: "legacy", title: "Legacy record", artworkUri: "/getaa?u=x-file-cifs%3a%2f%2fhost%2fMusic%2fAlbum%2520(2026)%2f01.flac" }],
+      tracks: [{ sourceKey: "track", albumKey: "legacy", title: "Song", playableRef: "x-file-cifs://host/music/track.flac" }],
+    };
+    publishCatalogue(db, { providerId: "sonos", revision: "one", snapshot }, {
+      clock: { now: () => new Date("2026-03-01T00:00:00.000Z") }, idGenerator: () => crypto.randomUUID(),
+    });
+    db.prepare("UPDATE albums SET release_year=NULL, release_date_start=NULL, release_date_end=NULL, release_date_precision=NULL").run();
+    backfillMissingReleaseYears(db, 2026);
+    backfillMissingReleaseYears(db, 2026);
+    expect(db.prepare("SELECT release_year, release_date_start, release_date_end, release_date_precision FROM albums").get())
+      .toEqual({ release_year: 2026, release_date_start: "2026", release_date_end: "2026-12-31", release_date_precision: "year" });
+    const now = new Date("2026-03-01T00:00:00.000Z");
+    ensureDefaultHomeSections(db, "2026-03-01");
+    expect(readHomeRails(db, "one", now)
+      .find(rail => rail.id === "new")?.items).toMatchObject([{ title: "Legacy record" }]);
   } finally {
     db.close();
   }
