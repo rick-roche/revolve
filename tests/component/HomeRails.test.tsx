@@ -69,7 +69,7 @@ describe("Home rails appearance", () => {
     render(<HomeRails allowDemo={false} />);
 
     await waitFor(() => expect(screen.getByText("Rediscover albums")).toBeTruthy());
-    expect(screen.getAllByRole("button", { name: "Refresh" })).toHaveLength(1);
+    expect(screen.getAllByLabelText(/^Refresh /)).toHaveLength(1);
   });
 
   it.each([

@@ -1,11 +1,11 @@
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Modal, Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSonosSession } from "../../src/application/sonos-session-context";
 import { HomeRails } from "../../src/components/home-rails";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
-import { ActionButton, ChevronIcon, SettingsIcon, SpeakerDot } from "../../src/components/ui";
+import { ActionButton, BottomSheet, ChevronIcon, DiceIcon, HistoryIcon, IconButton, ListIcon, SettingsIcon, SheetMenuRow, ShuffleIcon, SlidersIcon, SpeakerDot } from "../../src/components/ui";
 import { contentMargin, radius, resolveColorScheme, TAB_BAR_CLEARANCE, theme, typeScale } from "../../src/components/theme";
 
 export default function HomeScreen() {
@@ -52,25 +52,24 @@ export default function HomeScreen() {
           <ActionButton onPress={() => connect(manualIp)} variant="primary">Connect</ActionButton>
         </View>}
       </View>}
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-        <ActionButton shape="pill" variant="primary" onPress={showSurpriseChoices}>Surprise me</ActionButton>
-        <ActionButton variant="inline" accessibilityLabel="Edit Home" onPress={() => router.push("/home-editor")}>Edit</ActionButton>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Surprise me" accessibilityHint="Choose what to shuffle or browse" onPress={showSurpriseChoices}
+          style={({ pressed }) => ({ flex: 1, minHeight: 48, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 16, borderRadius: radius.control, backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 })}>
+          <DiceIcon color={palette.onAccent} size={18} />
+          <Text style={{ color: palette.onAccent, fontSize: 16, fontWeight: "600", letterSpacing: -0.1 }}>Surprise me</Text>
+        </Pressable>
+        <IconButton variant="outlined" accessibilityLabel="Edit Home" onPress={() => router.push("/home-editor")}>
+          <SlidersIcon color={palette.textPrimary} size={18} />
+        </IconButton>
       </View>
       <HomeRails allowDemo={__DEV__} />
     </ScrollView>
     <NowPlayingBar />
-    <Modal transparent visible={surpriseOpen} animationType="slide" onRequestClose={() => setSurpriseOpen(false)}>
-      <Pressable onPress={() => setSurpriseOpen(false)} style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#0008" }}>
-        <Pressable onPress={() => undefined} style={{ backgroundColor: palette.surface, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, padding: 24, gap: 8 }}>
-          <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: 20, fontWeight: "600", marginBottom: 4 }}>Surprise me</Text>
-          {([
-            ["Shuffle random album", "/section"],
-            ["Open Mixes", "/(tabs)/mixes"],
-            ["Browse Library", "/(tabs)/library"],
-          ] as const).map(([label, path]) => <Pressable key={label} accessibilityRole="button" onPress={() => chooseSurprise(path)} style={{ minHeight: 48, justifyContent: "center" }}><Text style={{ color: palette.textPrimary, fontSize: 16 }}>{label}</Text></Pressable>)}
-          <Pressable accessibilityRole="button" onPress={() => setSurpriseOpen(false)} style={{ minHeight: 48, justifyContent: "center" }}><Text style={{ color: palette.textSecondary, fontSize: 16 }}>Cancel</Text></Pressable>
-        </Pressable>
-      </Pressable>
-    </Modal>
+    <BottomSheet visible={surpriseOpen} title="Surprise me" onRequestClose={() => setSurpriseOpen(false)}>
+      <SheetMenuRow label="Shuffle random album" subtitle="Browse a fresh roll of albums" leading={<DiceIcon color={palette.textPrimary} size={18} />} onPress={() => chooseSurprise("/section")} />
+      <SheetMenuRow label="Rediscover albums" subtitle="Return to music you haven’t played lately" leading={<HistoryIcon color={palette.textPrimary} size={18} />} onPress={() => { setSurpriseOpen(false); router.push({ pathname: "/section", params: { railId: "rediscover" } }); }} />
+      <SheetMenuRow label="Open Mixes" subtitle="Built-in shuffles and smart playlists" leading={<ShuffleIcon color={palette.textPrimary} size={18} />} onPress={() => chooseSurprise("/(tabs)/mixes")} />
+      <SheetMenuRow label="Browse Library" subtitle="Albums, artists, genres, and tracks" leading={<ListIcon color={palette.textPrimary} size={18} />} onPress={() => chooseSurprise("/(tabs)/library")} />
+    </BottomSheet>
     </SafeAreaView>;
 }

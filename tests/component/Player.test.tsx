@@ -103,16 +103,14 @@ describe("Player", () => {
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setMute", muted: true }));
   });
 
-  it("exposes adjustable seek actions and retains the seek buttons", async () => {
+  it("exposes an adjustable playback position with accessible seek actions", async () => {
     render(<Player />);
     const position = screen.getByLabelText("Playback position");
     expect(position.props.accessibilityValue).toEqual({ min: 0, max: 180, now: 15 });
     await act(async () => fireEvent(position, "accessibilityAction", { nativeEvent: { actionName: "increment" } }));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "seek", seconds: 30 }));
-    await act(async () => fireEvent.press(screen.getByLabelText("Seek -15s")));
-    expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "seek", seconds: 0 }));
-    await act(async () => fireEvent.press(screen.getByLabelText("Seek +15s")));
-    expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "seek", seconds: 30 }));
+    expect(screen.queryByLabelText("Seek -15s")).toBeNull();
+    expect(screen.queryByLabelText("Seek +15s")).toBeNull();
   });
 
   it("toggles favourite for a uniquely matched local track", async () => {
@@ -126,6 +124,9 @@ describe("Player", () => {
 
   it("shows artwork and truthful playback metadata with compact mode controls", async () => {
     render(<Player />);
+    expect(screen.queryByRole("tab", { name: "Now Playing" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Rooms" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Queue" })).toBeTruthy();
     expect(screen.getByLabelText("Track One artwork unavailable")).toBeTruthy();
     expect(screen.getByText("Artist One · Album One")).toBeTruthy();
     expect((SonosArtwork as jest.Mock).mock.calls.some(([props]) => props.path === "/artwork.jpg")).toBe(true);

@@ -111,7 +111,7 @@ export function HomeRails({ allowDemo }: { allowDemo: boolean }) {
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const styles = createStyles(colors);
   return (
-    <View style={styles.section}>
+    <View style={styles.container}>
       {allowDemo && (
         <Pressable accessibilityRole="button" onPress={() => setMode(mode === "demo" ? "sonos" : "demo")} style={styles.button}>
           <Text style={styles.buttonText}>{mode === "demo" ? "Show saved Sonos previews" : "Show demo previews"}</Text>
@@ -125,6 +125,7 @@ export function HomeRails({ allowDemo }: { allowDemo: boolean }) {
 
 function createStyles(colors: typeof theme.light | typeof theme.dark) {
   return StyleSheet.create({
+    container: { gap: 24 },
     section: { gap: 12 },
     heading: { color: colors.textPrimary, fontSize: typeScale.section.size, lineHeight: typeScale.section.line, fontWeight: "600" },
     copy: { color: colors.textSecondary, fontSize: typeScale.artist.size, lineHeight: typeScale.artist.line },
