@@ -22,11 +22,16 @@ export interface ArtworkCacheOptions {
 }
 
 export function normalizeArtworkPath(path: string | undefined): string | null {
-  if (!path || path.length > 1024 || !path.startsWith("/") || path.startsWith("//") || path.includes("\\") ||
-    /[\u0000-\u001f]/.test(path) || /(^|\/)\.\.?($|\/)/.test(path)) return null;
+  if (!path || path.length > 1024 || path.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(path)) return null;
   try {
+    const speakerUrl = /^http:\/\/(?:\d{1,3}\.){3}\d{1,3}:1400(?:\/|$)/.test(path);
+    if (!path.startsWith("/") && !speakerUrl) return null;
+    const rawPath = speakerUrl ? path.slice(path.indexOf("/", "http://".length) < 0 ? path.length : path.indexOf("/", "http://".length)) : path;
+    if (/(^|\/)\.\.?($|\/|\?)/.test(rawPath) || /%2e/i.test(rawPath)) return null;
     const parsed = new URL(path, NORMALIZE_ORIGIN);
-    return parsed.origin === NORMALIZE_ORIGIN ? `${parsed.pathname}${parsed.search}` : null;
+    if (speakerUrl && (parsed.protocol !== "http:" || parsed.port !== "1400" || !isValidSpeakerIPv4(parsed.hostname))) return null;
+    return speakerUrl || parsed.origin === NORMALIZE_ORIGIN ? `${parsed.pathname}${parsed.search}` : null;
   } catch { return null; }
 }
 

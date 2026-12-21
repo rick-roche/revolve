@@ -7,7 +7,7 @@ export const AvailabilitySchema = z.discriminatedUnion("available", [
   z.object({ available: z.literal(false), trackId: IDSchema, reason: z.string() }),
 ]);
 export type Availability = z.infer<typeof AvailabilitySchema>;
-export const PlaybackStateSchema = z.object({ targetId: IDSchema, status: z.enum(["playing", "paused", "stopped", "transitioning", "unavailable", "reconnecting", "unknown"]), observedAt: z.string().datetime(), positionSeconds: z.number().nonnegative().optional(), durationSeconds: z.number().nonnegative().optional(), volume: z.number().min(0).max(100).optional(), source: z.enum(["local", "external", "tv", "unknown"]), trackId: IDSchema.optional(), title: z.string().optional() });
+export const PlaybackStateSchema = z.object({ targetId: IDSchema, status: z.enum(["playing", "paused", "stopped", "transitioning", "unavailable", "reconnecting", "unknown"]), observedAt: z.string().datetime(), positionSeconds: z.number().nonnegative().optional(), durationSeconds: z.number().nonnegative().optional(), volume: z.number().min(0).max(100).optional(), source: z.enum(["local", "external", "tv", "unknown"]), trackId: IDSchema.optional(), title: z.string().optional(), artist: z.string().optional(), album: z.string().optional(), artworkUri: z.string().optional() });
 export const PlaybackCommandSchema = z.union([
   ...(["play", "pause", "stop", "next", "previous"] as const).map(type => z.object({ type: z.literal(type), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, expectedRoomIds: z.array(IDSchema).optional(), expectedQueueRevision: z.string().optional(), expectedOccurrenceId: IDSchema.optional(), expectedPlayback: PlaybackStateSchema.pick({ status: true, source: true, trackId: true }).optional() })),
   z.object({ type: z.literal("seek"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, seconds: z.number().finite().nonnegative(), expectedRoomIds: z.array(IDSchema).optional(), expectedQueueRevision: z.string().optional(), expectedOccurrenceId: IDSchema.optional(), expectedPlayback: PlaybackStateSchema.pick({ status: true, source: true, trackId: true }).optional(), expectedPositionSeconds: z.number().nonnegative().optional() }),
@@ -28,7 +28,7 @@ export const PlaybackCommandSchema = z.union([
   z.object({ type: z.literal("setGroup"), commandId: IDSchema, targetId: IDSchema, expectedCoordinatorId: IDSchema, roomIds: z.array(IDSchema) }),
 ]);
 export type PlaybackCommand = z.infer<typeof PlaybackCommandSchema>;
-export const QueueItemSchema = z.object({ occurrenceId: IDSchema, trackId: IDSchema.optional(), title: z.string() });
+export const QueueItemSchema = z.object({ occurrenceId: IDSchema, trackId: IDSchema.optional(), title: z.string(), artist: z.string().optional(), album: z.string().optional(), artworkUri: z.string().optional() });
 export const QueueSnapshotSchema = z.object({ targetId: IDSchema, revision: z.string(), items: z.array(QueueItemSchema), currentOccurrenceId: IDSchema.optional(), observedAt: z.string().datetime() });
 export const TargetSchema = z.object({ id: IDSchema, name: z.string(), coordinatorId: IDSchema, roomIds: z.array(IDSchema), capabilities: CapabilitiesSchema });
 export const PlaybackEventSchema = z.object({ type: z.enum(["playback", "queue", "topology"]), targetId: IDSchema.optional(), revision: z.string().optional() });

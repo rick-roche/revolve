@@ -9,6 +9,13 @@ describe("artwork cache", () => {
     }
   });
 
+  it("normalizes safe speaker-origin artwork URLs and rejects unsafe origins", () => {
+    expect(normalizeArtworkPath("http://192.168.1.50:1400/getaa?u=1")).toBe("/getaa?u=1");
+    for (const value of ["http://unsafe.invalid/a", "http://192.168.1.50:1401/a", "https://192.168.1.50:1400/a", "http://192.168.1.50:1400/../secret"]) {
+      expect(normalizeArtworkPath(value)).toBeNull();
+    }
+  });
+
   it("returns cached artwork offline and rejects invalid or oversized bytes", async () => {
     const records = new Map<string, { uri: string; mime: string }>();
     const transport = async () => ({ status: 200, headers: { get: () => "image/jpeg" },

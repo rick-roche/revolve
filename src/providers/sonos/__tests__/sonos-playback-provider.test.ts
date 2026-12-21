@@ -22,6 +22,28 @@ const fetchMock = (...responses: string[]) => {
 };
 
 describe("Sonos PlaybackProvider", () => {
+  it("preserves Sonos artist, album, and artwork metadata in state and queue", async () => {
+    const queue = `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="Q:0/1"><dc:title>Track</dc:title><upnp:artist>Artist</upnp:artist><upnp:album>Album</upnp:album><upnp:albumArtURI>/getaa?u=1</upnp:albumArtURI><res>file:///track</res></item></DIDL-Lite>`;
+    const fetchFn = vi.fn<SonosFetch>(async (_url, init) => {
+      const action = String((init?.headers as Record<string, string>).SOAPAction).split("#")[1]?.replaceAll('"', "");
+      if (action === "GetZoneGroupState") return { ok: true, status: 200, text: async () => `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetZoneGroupStateResponse xmlns:u="urn:schemas-upnp-org:service:ZoneGroupTopology:1"><ZoneGroupState>${topology.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</ZoneGroupState></u:GetZoneGroupStateResponse></s:Body></s:Envelope>` };
+      const fields = action === "GetTransportInfo" ? "<CurrentTransportState>PLAYING</CurrentTransportState>"
+        : action === "GetPositionInfo" ? "<Track>1</Track><TrackDuration>0:03:00</TrackDuration><RelTime>0:00:10</RelTime><TrackURI>file:///track</TrackURI><TrackMetaData>&lt;DIDL-Lite xmlns:dc=&quot;http://purl.org/dc/elements/1.1/&quot; xmlns:upnp=&quot;urn:schemas-upnp-org:metadata-1-0/upnp/&quot;&gt;&lt;item&gt;&lt;dc:title&gt;Track&lt;/dc:title&gt;&lt;upnp:artist&gt;Artist&lt;/upnp:artist&gt;&lt;upnp:album&gt;Album&lt;/upnp:album&gt;&lt;upnp:albumArtURI&gt;/getaa?u=1&lt;/upnp:albumArtURI&gt;&lt;/item&gt;&lt;/DIDL-Lite&gt;</TrackMetaData>"
+        : action === "GetGroupVolume" ? "<CurrentVolume>20</CurrentVolume>" : action === "GetGroupMute" ? "<CurrentMute>0</CurrentMute>"
+        : `<Result>${queue.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</Result><NumberReturned>1</NumberReturned><TotalMatches>1</TotalMatches><UpdateID>1</UpdateID>`;
+      const service = action === "GetGroupVolume" || action === "GetGroupMute" ? "urn:schemas-upnp-org:service:GroupRenderingControl:1"
+        : action === "GetZoneGroupState" ? "urn:schemas-upnp-org:service:ZoneGroupTopology:1"
+        : action === "Browse" ? "urn:schemas-upnp-org:service:ContentDirectory:1"
+        : "urn:schemas-upnp-org:service:AVTransport:1";
+      const response = `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:${action}Response xmlns:u="${service}">${fields}</u:${action}Response></s:Body></s:Envelope>`;
+      return { ok: true, status: 200, text: async () => response };
+    });
+    const provider = createSonosPlaybackProvider({ seedHost: "192.168.1.10", fetchFn });
+    const state = await provider.getState("RINCON-ONE");
+    expect(state).toMatchObject({ ok: true, value: { artist: "Artist", album: "Album", artworkUri: "/getaa?u=1" } });
+    await expect(provider.getQueue("RINCON-ONE")).resolves.toMatchObject({ ok: true, value: { items: [{ artist: "Artist", album: "Album", artworkUri: "/getaa?u=1" }] } });
+  });
+
   it("lists groups as targets and resolves rooms to coordinator", async () => {
     const fetchFn = fetchMock();
     const provider = createSonosPlaybackProvider({ seedHost: "192.168.1.10", fetchFn });

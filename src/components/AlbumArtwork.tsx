@@ -8,7 +8,6 @@ function fallbackTone(seed: string, colors: typeof theme.light | typeof theme.da
   const tones = [colors.raised, colors.surface, colors.hairline];
   return tones[Math.abs(hash) % tones.length]!;
 }
-
 export function AlbumArtwork({ uri, label, seed, size = 56, circular = false, onError }: {
   uri: string | null;
   label: string;
@@ -39,11 +38,13 @@ export function AlbumArtwork({ uri, label, seed, size = 56, circular = false, on
   return placeholder();
 }
 
-export function CachedAlbumArtwork({ path, label, resolve, size = 56 }: {
+export function CachedAlbumArtwork({ path, label, resolve, size = 56, seed, circular = false }: {
   path: string | null;
   label: string;
   resolve: (path: string, signal: AbortSignal) => Promise<string | null>;
   size?: number;
+  seed?: string;
+  circular?: boolean;
 }) {
   const [result, setResult] = useState<{ path: string; uri: string }>();
   const [failedUri, setFailedUri] = useState<string>();
@@ -58,7 +59,7 @@ export function CachedAlbumArtwork({ path, label, resolve, size = 56 }: {
   }, [path, resolve]);
 
   const uri = result?.path === path && result.uri !== failedUri ? result.uri : null;
-  return <AlbumArtwork uri={uri} label={label} size={size} onError={() => {
+  return <AlbumArtwork uri={uri} label={label} size={size} {...(seed !== undefined ? { seed } : {})} circular={circular} onError={() => {
     if (uri) setFailedUri(uri);
   }} />;
 }

@@ -42,11 +42,11 @@ export function createSonosPlaybackProvider(options: Options & { seedHost: strin
         if (errors.length) throw new Error(`Unable to read Sonos playback state (${errors.join("; ")}).`);
         if (!state.success || !pos.success || !volume.success || !mute.success) throw new Error(`Unable to read Sonos playback state (${errors.join("; ")}).`);
         const status: PlaybackState["status"] = state.data === "no-media" ? "stopped" : state.data;
-        return { ok: true, value: { targetId, status, observedAt: new Date().toISOString(), positionSeconds: pos.data.relTime, durationSeconds: pos.data.trackDuration, volume: volume.data, source: pos.data.isExternalSource ? "external" : "local", ...(pos.data.title ? { title: pos.data.title } : {}) } };
+        return { ok: true, value: { targetId, status, observedAt: new Date().toISOString(), positionSeconds: pos.data.relTime, durationSeconds: pos.data.trackDuration, volume: volume.data, source: pos.data.isExternalSource ? "external" : "local", ...(pos.data.title ? { title: pos.data.title } : {}), ...(pos.data.artist ? { artist: pos.data.artist } : {}), ...(pos.data.album ? { album: pos.data.album } : {}), ...(pos.data.artworkUri ? { artworkUri: pos.data.artworkUri } : {}) } };
       } catch (e) { return failure(e); }
     },
     async getQueue(targetId) {
-      try { const g = await groupFor(targetId), r = await browseSonosQueue(g.coordinatorHost, request); if (!r.success) throw new Error(r.error); return { ok: true, value: { targetId, revision: r.data.updateId, items: r.data.items.map(x => ({ occurrenceId: x.id, title: x.title, ...(x.id ? { trackId: x.id } : {}) })), observedAt: new Date().toISOString() } }; }
+      try { const g = await groupFor(targetId), r = await browseSonosQueue(g.coordinatorHost, request); if (!r.success) throw new Error(r.error); return { ok: true, value: { targetId, revision: r.data.updateId, items: r.data.items.map(x => ({ occurrenceId: x.id, title: x.title, ...(x.id ? { trackId: x.id } : {}), ...(x.artist ? { artist: x.artist } : {}), ...(x.album ? { album: x.album } : {}), ...(x.artworkUri ? { artworkUri: x.artworkUri } : {}) })), observedAt: new Date().toISOString() } }; }
       catch (e) { return failure(e); }
     },
     async execute(command: PlaybackCommand) {
