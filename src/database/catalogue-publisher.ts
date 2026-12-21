@@ -110,12 +110,11 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
     const tables = ["staging_artists", "staging_genres", "staging_albums", "staging_tracks", "staging_album_genres"] as const;
     for (const table of tables) db.prepare(`DELETE FROM ${table} WHERE provider_id = ? AND revision = ?`).run(providerId, revision);
     const now = deps.clock.now().toISOString();
-    const baselineExists = db.prepare("SELECT 1 FROM catalogue_revisions WHERE provider_id = ? AND status = 'published'").get(providerId) !== undefined;
     db.prepare("INSERT INTO catalogue_revisions VALUES (?, ?, ?, ?, ?, ?, ?)").run(revision, providerId, now, snapshot.tracks.length, snapshot.albums.length, snapshot.artists.length, "staging");
     const identity = (type: string, key: string, name: string, forcedId?: string): string => {
       const prior = db.prepare("SELECT identity_id FROM source_references WHERE provider_id = ? AND source_key = ?").get(providerId, key);
       const id = forcedId ?? (typeof prior?.identity_id === "string" ? prior.identity_id : deps.idGenerator());
-      const inferred = baselineExists && (type === "album" || type === "track");
+      const inferred = type === "album" || type === "track";
       db.prepare(`INSERT INTO identities (identity_id, entity_type, created_at, canonical_name, added_at, added_at_source, query_rank)
         VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(identity_id) DO NOTHING`
       ).run(id, type, now, name, inferred ? now : null, inferred ? "inferred" : null, hashQueryIdentity(id));
@@ -174,4 +173,15 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
     db.prepare("UPDATE catalogue_revisions SET status='published' WHERE revision = ?").run(revision);
     db.prepare("DELETE FROM catalogue_revisions WHERE status='published' AND revision <> ?").run(revision);
   });
+}
+
+export function backfillCatalogueAddedAt(db: SqlDatabase): void {
+  db.prepare(`UPDATE identities SET added_at = created_at, added_at_source = 'inferred'
+    WHERE entity_type IN ('album', 'track') AND added_at IS NULL AND created_at IS NOT NULL`).run();
+  db.prepare(`UPDATE albums SET added_at = (
+    SELECT i.added_at FROM identities i WHERE i.identity_id = albums.identity_id
+  ) WHERE added_at IS NULL`).run();
+  db.prepare(`UPDATE tracks SET added_at = (
+    SELECT i.added_at FROM identities i WHERE i.identity_id = tracks.identity_id
+  ) WHERE added_at IS NULL`).run();
 }

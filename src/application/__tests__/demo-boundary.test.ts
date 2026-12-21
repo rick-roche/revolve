@@ -106,7 +106,7 @@ describe("standalone demo boundaries", () => {
 
   it("preserves standalone Sonos library opening without refreshing or network access", async () => {
     vi.stubGlobal("__DEV__", false);
-    const db = { close: vi.fn() };
+    const db = { close: vi.fn(), prepare: vi.fn(() => ({ run: vi.fn() })) };
     const openDemoDatabase = vi.fn();
     const openAppDatabase = vi.fn(() => db);
     const sentinel = vi.fn();

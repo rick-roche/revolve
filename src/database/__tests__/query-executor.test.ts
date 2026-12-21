@@ -130,7 +130,7 @@ describe("SQLite music query executor", () => {
         return [rail.id, result.value.items.map(row => row.identity_id)];
       });
       expect(rails).toEqual([
-        ["recently-added", ["album-today", "album-1"]],
+        ["recently-added", ["album-future", "album-today", "album-undated", "album-1"]],
         ["new", ["album-today", "album-1"]],
         ["rediscover", []],
         ["random-albums", expect.arrayContaining(["album-today", "album-1", "album-future", "album-undated"])],

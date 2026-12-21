@@ -69,7 +69,7 @@ it("reopens the published library without contacting the source and retains it a
     expect(reopened.queries.search("window").tracks).toEqual(published);
     const rails = reopened.getHomeRails();
     expect(rails?.map(({ id, items }) => [id, items.map(item => item.title)])).toEqual([
-      ["recently-added", []],
+      ["recently-added", ["First Light"]],
       ["new", []],
       ["rediscover", []],
       ["random-albums", ["First Light"]],
@@ -113,10 +113,12 @@ it("keeps addition provenance, original release precision, and recorded history 
     db.prepare("INSERT INTO listening_stats VALUES (?, ?, ?)").run(known.id, 2, "2025-01-01T00:00:00.000Z");
     db.prepare("INSERT INTO favourites VALUES (?, ?)").run(known.id, "2025-01-01T00:00:00.000Z");
     const rails = library.getHomeRails();
-    expect(rails?.find(rail => rail.id === "recently-added")?.items).toMatchObject([
-      { title: "Inferred", detail: "First seen 2026-06-15" },
-      { title: "Known", subtitle: "Fixture Artist", detail: "Added 2025-11-02" },
-    ]);
+    expect(rails?.find(rail => rail.id === "recently-added")?.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ title: "Inferred", detail: "First seen 2026-06-15" }),
+      expect.objectContaining({ title: "Unknown", detail: "First seen 2026-06-15" }),
+      expect.objectContaining({ title: "Future", detail: "First seen 2026-06-15" }),
+      expect.objectContaining({ title: "Known", subtitle: "Fixture Artist", detail: "Added 2025-11-02" }),
+    ]));
     expect(rails?.find(rail => rail.id === "new")?.items).toMatchObject([
       { title: "Inferred", detail: "Released 2026" },
       { title: "Known", detail: "Released 2025" },
