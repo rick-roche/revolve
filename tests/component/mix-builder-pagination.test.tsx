@@ -2,6 +2,24 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import React from "react";
 import { MixBuilder } from "../../src/components/mix-builder";
 
+it("shows built-in mixes as ready-to-play editorial rows and opens the builder on demand", () => {
+  const library = {
+    previewQuery: () => null, listPlaylists: () => [], saveSmartPlaylist: () => undefined,
+    saveStaticPlaylist: () => undefined, deletePlaylist: () => undefined, getHomeRails: () => null,
+    pinPlaylistToHome: () => undefined, unpinPlaylistFromHome: () => undefined,
+    queries: {
+      listAlbums: () => ({ items: [] }), listTracks: () => ({ items: [] }),
+      listArtists: () => ({ items: [] }), listGenres: () => ({ items: [] }),
+    },
+  };
+  render(<MixBuilder library={library} />);
+  expect(screen.getByText("Ready to play")).toBeTruthy();
+  expect(screen.getByText("Surprise me")).toBeTruthy();
+  expect(screen.queryByLabelText("Mix name")).toBeNull();
+  fireEvent.press(screen.getByText("New mix"));
+  expect(screen.getByLabelText("Mix name")).toBeTruthy();
+});
+
 it("keeps Sonos tracks with missing disc and track numbers playable in every mix mode", () => {
   const albums = [{ id: "album", title: "Album", trackCount: 2, artistId: "artist" }];
   const tracks = [
