@@ -68,6 +68,16 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByText("1. Blue Song")).toBeTruthy();
   });
 
+  it("uses a compact editorial album header and a primary play pill", () => {
+    jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("dark");
+    render(<LibraryExplorer queries={queries} initialAlbumId="album-1" onPlayAlbum={jest.fn()}
+      renderArtwork={() => <View testID="detail-artwork" />} />);
+
+    expect(screen.getByRole("header", { name: "Blue" })).toHaveStyle({ color: theme.dark.textPrimary });
+    expect(screen.getAllByText("Artist")[0]).toHaveStyle({ color: theme.dark.textSecondary });
+    expect(screen.getByRole("button", { name: "Play album Blue" })).toHaveStyle({ backgroundColor: theme.dark.accent });
+  });
+
   it("places album artwork and controls in the scrollable album list header", () => {
     const view = render(<LibraryExplorer queries={queries} initialAlbumId="album-1"
       onPlayAlbum={jest.fn()} renderArtwork={() => <View testID="detail-artwork" />} />);

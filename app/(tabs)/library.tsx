@@ -206,8 +206,6 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   return (
     <>
       <View style={[styles.controls, { backgroundColor: palette.canvas }]}>
-        {demo ? <Text style={[styles.copy, { color: palette.textSecondary }]}>Demo library · No speaker connected</Text>
-          : library && <LibraryButton title={`Speaker: ${roomName ?? "Choose room"}`} onPress={() => void discoverRooms()} disabled={playing} palette={palette} />}
         <Modal visible={roomPickerOpen} transparent animationType="slide" onRequestClose={() => setRoomPickerOpen(false)}>
           <View style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "#0008" }}>
             <View style={{ maxHeight: "75%", padding: 20, gap: 12, backgroundColor: palette.canvas }}>
@@ -221,15 +219,19 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
             </View>
           </View>
         </Modal>
-        {!demo && !revision && !opening && library && (
-          <Text style={[styles.copy, { color: palette.textSecondary }]}>Import over Wi-Fi. Allow Local Network access if prompted. Your imported library is available offline.</Text>
-        )}
-        {!demo && revision && <Text style={[styles.copy, { color: palette.textSecondary }]}>Saved on this device. You can browse without Wi-Fi.</Text>}
         {library && (
-          <LibraryButton title={optionsOpen ? "Hide Library options" : "Library options"} onPress={() => setOptionsOpen(value => !value)} />
-        )}
-        {library && !revision && !syncing && (
-          <LibraryButton title={demo ? "Reload demo library" : "Import from Sonos"} onPress={() => void refresh(library)} />
+          <View style={{ borderColor: palette.border, borderWidth: 1, borderRadius: 16, padding: 12, gap: 8, backgroundColor: palette.surface }}>
+            <LibraryButton title={optionsOpen ? "Hide Library options" : "Library options"} onPress={() => setOptionsOpen(value => !value)} palette={palette} />
+            {optionsOpen && <>
+              {demo ? <Text style={[styles.copy, { color: palette.textSecondary }]}>Demo library · No speaker connected</Text>
+                : <LibraryButton title={`Speaker: ${roomName ?? "Choose room"}`} onPress={() => void discoverRooms()} disabled={playing} palette={palette} />}
+              {!demo && !revision && !opening && <Text style={[styles.copy, { color: palette.textSecondary }]}>Import over Wi-Fi. Allow Local Network access if prompted. Your imported library is available offline.</Text>}
+              {!demo && revision && <Text style={[styles.copy, { color: palette.textSecondary }]}>Saved on this device. You can browse without Wi-Fi.</Text>}
+              {!syncing && <LibraryButton title={demo ? "Reload demo library" : revision ? "Refresh from Sonos" : "Import from Sonos"} onPress={() => void refresh(library)} palette={palette} />}
+              {!demo && revision && <LibraryButton title={downloadArtwork ? "Stop artwork downloads" : "Load Sonos artwork over Wi-Fi"} onPress={() => setDownloadArtwork(enabled => !enabled)} palette={palette} />}
+              {allowDemo && <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} palette={palette} />}
+            </>}
+          </View>
         )}
         {message && <Text accessibilityRole="alert" style={[styles.copy, { color: palette.textPrimary }]}>{message}</Text>}
         {(opening || syncing || playing) && (
@@ -239,16 +241,6 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           </View>
         )}
         {!demo && syncing && <LibraryButton title="Cancel import" onPress={cancel} />}
-        {optionsOpen && (
-          <>
-            {library && revision && !syncing && <LibraryButton title={demo ? "Reload demo library" : "Refresh from Sonos"} onPress={() => void refresh(library)} />}
-            {!demo && revision && (
-              <LibraryButton title={downloadArtwork ? "Stop artwork downloads" : "Load Sonos artwork over Wi-Fi"}
-                onPress={() => setDownloadArtwork((enabled) => !enabled)} />
-            )}
-            {allowDemo && <LibraryButton title={demo ? "Back to Sonos library" : "Open demo library"} onPress={toggleMode} />}
-          </>
-        )}
       </View>
       {library && revision && (
         playlistsMode
@@ -319,12 +311,6 @@ function LibraryScreenContent({ params }: { params: LibraryRouteParams }) {
   const { mode } = currentSelection;
   return (
     <SafeAreaView style={styles.screen}>
-      <View style={styles.navigation}>
-        <LibraryButton title="Home" onPress={() => {
-          if (router.canGoBack()) router.back();
-          else router.replace("/");
-        }} />
-      </View>
       <LibraryContent key={`${mode}:${routeKey}`} mode={mode} allowDemo={__DEV__} onManageMixes={() => router.push("/(tabs)/mixes?mode=cached")}
         albumId={currentSelection.showSelection && typeof params.albumId === "string" ? params.albumId : undefined}
         artistId={currentSelection.showSelection && typeof params.artistId === "string" ? params.artistId : undefined}

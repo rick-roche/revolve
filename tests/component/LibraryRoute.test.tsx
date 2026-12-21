@@ -135,6 +135,7 @@ describe("library route demo-mode boundary", () => {
     params.mockReturnValue({ mode: "cached" });
 
     render(<LibraryScreen />);
+    fireEvent.press(screen.getByRole("button", { name: "Library options" }));
     expect(screen.getByRole("button", { name: "Speaker: Kitchen" })).toBeTruthy();
     fireEvent.press(screen.getByRole("button", { name: "Speaker: Kitchen" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Lounge" })).toBeTruthy());
@@ -154,6 +155,7 @@ describe("library route demo-mode boundary", () => {
     });
     params.mockReturnValue({ mode: "cached" });
     render(<LibraryScreen />);
+    fireEvent.press(screen.getByRole("button", { name: "Library options" }));
     fireEvent.press(screen.getByRole("button", { name: "Speaker: Kitchen" }));
     await waitFor(() => expect(screen.getByText("Wi-Fi unavailable")).toBeTruthy());
     expect(screen.getByRole("button", { name: "Find rooms again" })).toBeTruthy();
