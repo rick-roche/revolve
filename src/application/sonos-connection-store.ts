@@ -1,6 +1,6 @@
 import type { SqlDatabase } from "../database/driver";
 import { openAppDatabase } from "../database/expo-driver";
-import { isValidSpeakerIPv4 } from "../providers/sonos/upnp-read-probe";
+import { isValidSpeakerIPv4 } from "../domain/local-host";
 
 const SETTING_KEY = "sonos.connection";
 
@@ -18,7 +18,11 @@ export function readSonosConnection(db: SqlDatabase): SavedSonosConnection {
     return { selectedHost: null, selectedRoomName: null, knownHosts: [] };
   }
   try {
-    const parsed = JSON.parse(row.value_json) as Partial<SavedSonosConnection>;
+    const value: unknown = JSON.parse(row.value_json);
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+      throw new Error("Saved Sonos connection settings are corrupted.");
+    }
+    const parsed = value as Partial<SavedSonosConnection>;
     const knownHosts = Array.isArray(parsed.knownHosts)
       ? parsed.knownHosts.filter((h): h is string => typeof h === "string" && isValidSpeakerIPv4(h))
       : [];
@@ -31,8 +35,11 @@ export function readSonosConnection(db: SqlDatabase): SavedSonosConnection {
         ? parsed.selectedRoomName.trim()
         : null;
     return { selectedHost, selectedRoomName, knownHosts };
-  } catch {
-    return { selectedHost: null, selectedRoomName: null, knownHosts: [] };
+  } catch (error) {
+    if (error instanceof Error && error.message === "Saved Sonos connection settings are corrupted.") {
+      throw error;
+    }
+    throw new Error("Saved Sonos connection settings are corrupted.");
   }
 }
 

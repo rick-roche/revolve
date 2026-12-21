@@ -3,7 +3,7 @@ import { useOptionalSonosSession } from "../application/sonos-session-context";
 import { createMobileArtwork } from "../application/mobile-artwork";
 import { AlbumArtwork, CachedAlbumArtwork } from "./AlbumArtwork";
 
-export function useSonosArtworkResolver(hostOverride?: string | null, downloadsEnabled = true) {
+function useSonosArtworkResolver(hostOverride?: string | null, downloadsEnabled = true) {
   const session = useOptionalSonosSession();
   const host = session?.status === "connected" ? session.activeRoom?.host : null;
   const effectiveHost = hostOverride ?? host;

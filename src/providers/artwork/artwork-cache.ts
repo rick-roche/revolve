@@ -1,4 +1,4 @@
-import { isValidSpeakerIPv4 } from "../sonos/upnp-read-probe";
+import { isValidSpeakerIPv4 } from "../../domain/local-host";
 
 const NORMALIZE_ORIGIN = "http://sonos.local:1400";
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;

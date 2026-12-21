@@ -1,3 +1,6 @@
+import { isValidSpeakerIPv4 } from "../../domain/local-host";
+export { isValidSpeakerIPv4 } from "../../domain/local-host";
+
 export type Result<T> =
   | { success: true; data: T }
   | { success: false; error: string };
@@ -8,14 +11,6 @@ export interface SonosProbeData {
   queueTotal: number;
   queueUpdateId: string | null;
   latencyMs: number;
-}
-
-export function isValidSpeakerIPv4(host: string): boolean {
-  const octets = host.split(".");
-  return (
-    octets.length === 4 &&
-    octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) <= 255)
-  );
 }
 
 export function parseBrowseResponse(xml: string): {
