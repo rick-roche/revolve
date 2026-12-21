@@ -17,11 +17,23 @@ type Library = {
   getHomeRails: () => { id: string; items: { id: string }[] }[] | null;
   pinPlaylistToHome: (id: string) => void;
   unpinPlaylistFromHome: (id: string) => void;
-  queries: { listAlbums: (offset?: number, limit?: number) => { items: { id: string; title: string; trackCount: number; artistId: string | null }[] }; listArtists: (offset?: number, limit?: number) => { items: { id: string; name: string }[] }; listGenres: (offset?: number, limit?: number) => { items: { id: string; name: string }[] }; listTracks: (offset?: number, limit?: number, filters?: { albumId?: string }) => { items: { id: string; title: string; albumId: string; discNumber: number | null; trackNumber: number | null; albumTitle: string }[] } };
+  queries: { listAlbums: (offset?: number, limit?: number) => { items: { id: string; title: string; trackCount: number; artistId: string | null }[] }; listArtists: (offset?: number, limit?: number) => { items: { id: string; name: string }[] }; listGenres: (offset?: number, limit?: number) => { items: { id: string; name: string }[] }; listTracks: (offset?: number, limit?: number, filters?: { albumId?: string }) => { items: { id: string; title: string; albumId: string; discNumber: number | null; trackNumber: number | null; sourceOrder?: number | null; albumTitle: string }[] } };
 };
 type Group = { all?: Filter[]; any?: Filter[] };
 type Leaf = { field: string; operator: string; value: string | number | boolean | string[] };
 type Filter = Group | Leaf;
+const fieldOperators: Record<string, string[]> = {
+  genre: ["in", "notIn"], artist: ["in", "notIn"], albumArtist: ["in", "notIn"],
+  title: ["equals", "contains", "notEquals"], albumTitle: ["equals", "contains"],
+  releaseYear: ["equals", "between", "before", "after", "isUnknown"],
+  releaseDate: ["before", "after", "between", "startedBy", "isUnknown"],
+  editionReleaseDate: ["before", "after", "between", "isUnknown"],
+  addedAt: ["withinDays", "olderThanDays", "isKnown", "isUnknown"],
+  lastPlayedAt: ["withinDays", "olderThanDays", "isUnknown"],
+  playCount: ["lt", "gt", "eq", "between"], favourite: ["eq"],
+  durationSeconds: ["lt", "gt", "eq", "between", "isUnknown"],
+};
+const fields = Object.keys(fieldOperators);
 function Text(props: ComponentProps<typeof NativeText>) {
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   return <NativeText {...props} style={[{ color: colors.textPrimary, fontSize: typography.body }, props.style]} />;
@@ -68,8 +80,9 @@ function GroupEditor({ group, change, depth, options }: { group: Group; change: 
     <Text style={{ fontSize: typography.section, fontWeight: "600" }}>Match</Text><Button title={key === "all" ? "ALL (switch to ANY)" : "ANY (switch to ALL)"} onPress={() => change({ [key === "all" ? "any" : "all"]: children })} />
     {children.map((child, i) => <View key={i} style={{ gap: 5 }}>
       {"field" in child ? <View style={{ gap: spacing.xs }}>
-        <Text style={{ color: colors.textSecondary, fontSize: typography.secondary }}>{child.field} · {child.operator}</Text>
-        <TextInput accessibilityLabel={`${child.field} value`} value={String(child.value)} onChangeText={value => replace(i, { ...child, value })} style={{ borderWidth: 1, padding: 8 }} />
+        <Button title={`Field: ${child.field}`} onPress={() => { const field = fields[(fields.indexOf(child.field) + 1) % fields.length]!; replace(i, { field, operator: fieldOperators[field]![0]!, value: field === "artist" || field === "genre" ? [""] : "" }); }} />
+        <Button title={`Operator: ${child.operator}`} onPress={() => { const operators = fieldOperators[child.field] ?? ["equals"]; const operator = operators[(operators.indexOf(child.operator) + 1) % operators.length]!; const value = ["isKnown", "isUnknown"].includes(operator) ? undefined : operator === "in" || operator === "notIn" ? [""] : operator === "between" ? [0, 1] : ""; replace(i, { ...child, operator, value: value as Leaf["value"] }); }} />
+        {!["isKnown", "isUnknown"].includes(child.operator) && <TextInput accessibilityLabel={`${child.field} value`} value={Array.isArray(child.value) ? child.value.join(", ") : String(child.value ?? "")} onChangeText={value => replace(i, { ...child, value: child.operator === "in" || child.operator === "notIn" ? value.split(",").map(item => item.trim()).filter(Boolean) : value })} style={{ borderWidth: 1, padding: 8 }} />}
         {(child.field === "artist" || child.field === "genre") && (child.field === "artist" ? options.artists : options.genres).map(option => <Button key={option.id} title={`Use ${option.name}`} onPress={() => replace(i, { ...child, value: [option.id] })} />)}
       </View> : <GroupEditor group={child} depth={depth + 1} options={options} change={next => replace(i, next)} />}
       <Button title="Remove condition" onPress={() => replace(i, null)} />
@@ -88,13 +101,14 @@ export function MixBuilder({ library, simulator, onPlayMix }: { library: Library
   const [direction, setDirection] = useState<"asc" | "desc">("asc");
   const [limit, setLimit] = useState("");
   const [preview, setPreview] = useState<ReturnType<Library["previewQuery"]>>();
+  const [previewError, setPreviewError] = useState<string>();
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
   const [mixSeed, setMixSeed] = useState(1);
   const [mixPlan, setMixPlan] = useState<ShufflePlan>();
   const [playOutcome, setPlayOutcome] = useState<string>();
   const artists = library.queries.listArtists(0, 100).items, genres = library.queries.listGenres(0, 100).items;
   const query: MusicQuery = useMemo(() => ({ version: 1, entity, filter: filter as MusicQuery["filter"], orderBy: [{ field: sort as "title", direction }], ...(limit ? { limit: Number(limit) } : {}) }), [entity, filter, sort, direction, limit]);
-  useEffect(() => { try { setPreview(library.previewQuery(query, { pageSize: 12 })); } catch (error) { setPreview(null); Alert.alert("Invalid query", error instanceof Error ? error.message : "Could not preview query."); } }, [query, library]);
+  useEffect(() => { try { setPreviewError(undefined); setPreview(library.previewQuery(query, { pageSize: 12 })); } catch (error) { setPreview(undefined); setPreviewError(error instanceof Error ? error.message : "Could not preview query."); } }, [query, library]);
   const refresh = () => setPlaylists(library.listPlaylists());
   useEffect(refresh, [library]);
   const save = () => { try { library.saveSmartPlaylist({ ...(id ? { id } : {}), name, query }); setId(undefined); setName(""); refresh(); } catch (error) { Alert.alert("Could not save mix", error instanceof Error ? error.message : "Invalid mix."); } };
@@ -105,8 +119,9 @@ export function MixBuilder({ library, simulator, onPlayMix }: { library: Library
       const albumsById = new Map(albums.map(album => [album.id, album]));
       const tracks: ShuffleTrack[] = sourceTracks.flatMap(track => {
         const album = albumsById.get(track.albumId);
-        if (!album || track.discNumber === null || track.trackNumber === null) return [];
-        return [{ id: track.id, albumId: track.albumId, primaryArtistId: album.artistId ?? "unknown", discNumber: track.discNumber, trackNumber: track.trackNumber, playableRef: track.id, title: track.title }];
+        if (!album) return [];
+        const order = track.sourceOrder ?? 0;
+        return [{ id: track.id, albumId: track.albumId, primaryArtistId: album.artistId ?? "unknown", discNumber: track.discNumber ?? 1, trackNumber: track.trackNumber ?? order + 1, playableRef: track.id, title: track.title }];
       });
       const albumInputs = albums.map(album => {
         const albumTracks = tracks.filter(track => track.albumId === album.id);
@@ -155,10 +170,27 @@ export function MixBuilder({ library, simulator, onPlayMix }: { library: Library
     <TextInput accessibilityLabel="Mix name" placeholder="Mix name" value={name} onChangeText={setName} style={{ borderWidth: 1, padding: 8 }} />
     <Button title={id ? "Save changes" : "Save smart mix"} onPress={save} />
     <Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Live preview</Text>
-    {preview === null ? <Text>No catalogue published yet.</Text> : preview && !preview.ok ? <Text accessibilityRole="alert">{preview.message}</Text> : preview?.ok ? <><Text>{preview.totalMatches} matches before limit</Text>{preview.items.map((item, index) => <Text key={String(item.id ?? index)}>{String(item.title ?? item.name ?? item.id ?? "")}</Text>)}</> : null}
+    {previewError ? <Text accessibilityRole="alert">{previewError}</Text> : preview === null ? <Text>No catalogue published yet.</Text> : preview && !preview.ok ? <Text accessibilityRole="alert">{preview.message}</Text> : preview?.ok ? <><Text>{preview.totalMatches} matches before limit</Text>{preview.items.map((item, index) => <Text key={String(item.id ?? index)}>{String(item.title ?? item.name ?? item.id ?? "")}</Text>)}</> : null}
     <Text accessibilityRole="header" style={{ fontSize: typography.section, fontWeight: "600" }}>Saved mixes &amp; playlists</Text>
     {playlists.map(playlist => <View key={playlist.id} style={{ gap: spacing.xs, padding: spacing.md, backgroundColor: colors.surface, borderRadius: 8 }}>
       <Text>{playlist.name}{playlist.kind === "static" ? ` · ${playlist.trackIds.length} tracks` : ""}</Text>
+      <Button title={`Play ${playlist.name}`} onPress={() => {
+        const allTracks = allPages(library.queries.listTracks);
+        const ids = playlist.kind === "static" ? playlist.trackIds : library.previewQuery(playlist.query, { pageSize: 500 })?.ok
+          ? (library.previewQuery(playlist.query, { pageSize: 500 }) as { ok: true; items: Record<string, unknown>[] }).items.flatMap(item => typeof item.id === "string" ? [item.id] : [])
+          : [];
+        const selected = playlist.kind === "static"
+          ? ids.flatMap(trackId => allTracks.filter(track => track.id === trackId))
+          : playlist.query.entity === "track" ? allTracks.filter(track => ids.includes(track.id))
+            : playlist.query.entity === "album" ? allTracks.filter(track => ids.includes(track.albumId))
+              : [];
+        const albumsById = new Map(allPages(library.queries.listAlbums).map(album => [album.id, album]));
+        const tracks: ShuffleTrack[] = selected.flatMap((track, index) => {
+          const album = albumsById.get(track.albumId);
+          return album ? [{ id: track.id, albumId: track.albumId, primaryArtistId: album.artistId ?? "unknown", discNumber: track.discNumber ?? 1, trackNumber: track.trackNumber ?? (track.sourceOrder ?? index) + 1, playableRef: track.id, title: track.title }] : [];
+        });
+        if (tracks.length) onPlayMix?.({ tracks, totalEligibleCount: tracks.length, queuedCount: tracks.length, remainingEligibleCount: 0, skippedAlbums: [], disableNativeShuffle: true });
+      }} />
       <Button title="Edit smart mix" onPress={() => { if (playlist.kind === "smart") { setId(playlist.id); setName(playlist.name); setEntity(playlist.query.entity); setFilter((playlist.query.filter as Group) ?? { all: [] }); } }} />
       {playlist.kind === "smart" && <Button title={playlist.pinned ? "Unpin from Home" : "Pin to Home"} onPress={() => { (playlist.pinned ? library.unpinPlaylistFromHome : library.pinPlaylistToHome)(playlist.id); refresh(); }} />}
       {playlist.kind === "static" && <Text>{playlist.trackIds.join(", ")}</Text>}

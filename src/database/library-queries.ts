@@ -6,14 +6,14 @@ export interface Page<T> { items: T[]; offset: number; limit: number }
 export interface AlbumDto { id: string; title: string; artworkUri: string | null; releaseYear: number | null; trackCount: number; artistId: string | null; artistName: string | null }
 export interface ArtistDto { id: string; name: string; sortName: string; artworkUri: string | null; artworkUris: string[] }
 export interface GenreDto { id: string; name: string }
-export interface TrackDto { id: string; albumId: string; title: string; discNumber: number | null; trackNumber: number | null; durationSeconds: number | null; albumTitle: string; albumArtistName: string | null }
+export interface TrackDto { id: string; albumId: string; title: string; discNumber: number | null; trackNumber: number | null; sourceOrder: number | null; durationSeconds: number | null; albumTitle: string; albumArtistName: string | null }
 export interface AlbumDetailDto extends AlbumDto { genres: GenreDto[] }
 export interface GenreDetailDto extends GenreDto { albums: AlbumDto[]; tracks: TrackDto[] }
 export interface LibrarySearchResult { albums: AlbumDto[]; artists: ArtistDto[]; genres: GenreDto[]; tracks: TrackDto[] }
 export interface FavouriteDto { id: string; kind: "album" | "artist" | "track"; label: string; available: boolean; albumId?: string }
 const albumSchema = z.object({ id: z.string(), title: z.string(), artworkUri: z.string().nullable(), releaseYear: z.number().nullable(), trackCount: z.number(), artistId: z.string().nullable(), artistName: z.string().nullable() });
 const genreSchema = z.object({ id: z.string(), name: z.string() });
-const trackSchema = z.object({ id: z.string(), albumId: z.string(), title: z.string(), discNumber: z.number().nullable(), trackNumber: z.number().nullable(), durationSeconds: z.number().nullable(), albumTitle: z.string(), albumArtistName: z.string().nullable() });
+const trackSchema = z.object({ id: z.string(), albumId: z.string(), title: z.string(), discNumber: z.number().nullable(), trackNumber: z.number().nullable(), sourceOrder: z.number().nullable(), durationSeconds: z.number().nullable(), albumTitle: z.string(), albumArtistName: z.string().nullable() });
 const favouriteSchema = z.object({
   id: z.string(), kind: z.enum(["album", "artist", "track"]), label: z.string(),
   available: z.number().int(), albumId: z.string().nullable(),
@@ -95,7 +95,7 @@ export function createLibraryQueries(db: SqlDatabase) {
     if (filters.artistId) { where.push("EXISTS (SELECT 1 FROM track_artists ta WHERE ta.track_id=t.identity_id AND ta.artist_id=?)"); args.push(filters.artistId); }
     if (filters.genreId) { where.push("(EXISTS (SELECT 1 FROM track_genres tg WHERE tg.track_id=t.identity_id AND tg.genre_id=?) OR EXISTS (SELECT 1 FROM album_genres ag WHERE ag.album_id=t.album_id AND ag.genre_id=?))"); args.push(filters.genreId, filters.genreId); }
     const paging = pageArgs(offset, limit);
-     const items = db.prepare(`SELECT t.identity_id AS id, t.album_id AS albumId, t.title, t.disc_number AS discNumber, t.track_number AS trackNumber, t.duration_seconds AS durationSeconds, al.title AS albumTitle, ar.name AS albumArtistName FROM tracks t JOIN albums al ON al.identity_id=t.album_id LEFT JOIN artists ar ON ar.identity_id=al.album_artist_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY al.sort_title COLLATE NOCASE, CASE WHEN t.source_order IS NOT NULL THEN 0 ELSE 1 END, t.source_order, t.disc_number, t.track_number, t.title COLLATE NOCASE, t.identity_id LIMIT ? OFFSET ?`).all(...args, ...paging);
+     const items = db.prepare(`SELECT t.identity_id AS id, t.album_id AS albumId, t.title, t.disc_number AS discNumber, t.track_number AS trackNumber, t.source_order AS sourceOrder, t.duration_seconds AS durationSeconds, al.title AS albumTitle, ar.name AS albumArtistName FROM tracks t JOIN albums al ON al.identity_id=t.album_id LEFT JOIN artists ar ON ar.identity_id=al.album_artist_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY al.sort_title COLLATE NOCASE, CASE WHEN t.source_order IS NOT NULL THEN 0 ELSE 1 END, t.source_order, t.disc_number, t.track_number, t.title COLLATE NOCASE, t.identity_id LIMIT ? OFFSET ?`).all(...args, ...paging);
     return { items: z.array(trackSchema).parse(items), offset, limit };
   }
   function getAlbum(id: string): AlbumDetailDto | undefined {
@@ -103,7 +103,7 @@ export function createLibraryQueries(db: SqlDatabase) {
     return row ? { ...albumSchema.parse(row), genres: z.array(genreSchema).parse(db.prepare("SELECT g.identity_id AS id, g.name FROM album_genres ag JOIN genres g ON g.identity_id=ag.genre_id WHERE ag.album_id=? ORDER BY g.name COLLATE NOCASE, g.identity_id").all(id)) } : undefined;
   }
   function getTrack(id: string): TrackDto | undefined {
-    const row = db.prepare("SELECT t.identity_id AS id, t.album_id AS albumId, t.title, t.disc_number AS discNumber, t.track_number AS trackNumber, t.duration_seconds AS durationSeconds, a.title AS albumTitle, ar.name AS albumArtistName FROM tracks t JOIN albums a ON a.identity_id=t.album_id LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id WHERE t.identity_id=?").get(id);
+    const row = db.prepare("SELECT t.identity_id AS id, t.album_id AS albumId, t.title, t.disc_number AS discNumber, t.track_number AS trackNumber, t.source_order AS sourceOrder, t.duration_seconds AS durationSeconds, a.title AS albumTitle, ar.name AS albumArtistName FROM tracks t JOIN albums a ON a.identity_id=t.album_id LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id WHERE t.identity_id=?").get(id);
     return row ? trackSchema.parse(row) : undefined;
   }
   function getArtist(id: string): ArtistDto | undefined {
@@ -139,7 +139,7 @@ export function createLibraryQueries(db: SqlDatabase) {
     const withIds = (found: string[]): string => found.map(() => "?").join(",");
     const albums = albumIds.length ? z.array(albumSchema).parse(db.prepare(`SELECT a.identity_id AS id, a.title, a.artwork_uri AS artworkUri, a.release_year AS releaseYear, a.track_count AS trackCount, a.album_artist_id AS artistId, ar.name AS artistName FROM albums a LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id WHERE a.identity_id IN (${withIds(albumIds)}) ORDER BY a.sort_title COLLATE NOCASE, a.identity_id`).all(...albumIds)) : [];
     const artists = artistIds.length ? withArtistArtwork(db.prepare(`SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists WHERE identity_id IN (${withIds(artistIds)}) ORDER BY sort_name COLLATE NOCASE, identity_id`).all(...artistIds)) : [];
-    const tracks = trackIds.length ? z.array(trackSchema).parse(db.prepare(`SELECT t.identity_id AS id, t.album_id AS albumId, t.title, t.disc_number AS discNumber, t.track_number AS trackNumber, t.duration_seconds AS durationSeconds, al.title AS albumTitle, ar.name AS albumArtistName FROM tracks t JOIN albums al ON al.identity_id=t.album_id LEFT JOIN artists ar ON ar.identity_id=al.album_artist_id WHERE t.identity_id IN (${withIds(trackIds)}) ORDER BY al.sort_title COLLATE NOCASE, t.disc_number, t.track_number, t.title COLLATE NOCASE, t.identity_id`).all(...trackIds)) : [];
+    const tracks = trackIds.length ? z.array(trackSchema).parse(db.prepare(`SELECT t.identity_id AS id, t.album_id AS albumId, t.title, t.disc_number AS discNumber, t.track_number AS trackNumber, t.source_order AS sourceOrder, t.duration_seconds AS durationSeconds, al.title AS albumTitle, ar.name AS albumArtistName FROM tracks t JOIN albums al ON al.identity_id=t.album_id LEFT JOIN artists ar ON ar.identity_id=al.album_artist_id WHERE t.identity_id IN (${withIds(trackIds)}) ORDER BY al.sort_title COLLATE NOCASE, CASE WHEN t.source_order IS NOT NULL THEN 0 ELSE 1 END, t.source_order, t.disc_number, t.track_number, t.title COLLATE NOCASE, t.identity_id`).all(...trackIds)) : [];
     const genres = genreIds.length ? z.array(genreSchema).parse(db.prepare(`SELECT identity_id AS id, name FROM genres WHERE identity_id IN (${withIds(genreIds)}) ORDER BY name COLLATE NOCASE, identity_id`).all(...genreIds)) : [];
     return { albums, artists, genres, tracks };
   }
