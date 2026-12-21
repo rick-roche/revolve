@@ -4,15 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { collectAlbumArtworkPaths, createMobileArtwork, downloadArtworkBatch, type ArtworkDownloadProgress } from "../../src/application/mobile-artwork";
 import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../../src/application/album-session";
 import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
-import { discoverSonosHousehold } from "../../src/application/sonos-discovery";
-import { saveSonosConnection } from "../../src/application/sonos-connection-store";
 import { useOptionalSonosSession } from "../../src/application/sonos-session-context";
-import type { SonosMember } from "../../src/providers/sonos/upnp-topology";
 import { SonosArtwork } from "../../src/components/SonosArtwork";
+import { useLibraryArtworkDownload } from "../../src/components/library/use-library-artwork-download";
+import { useLibraryRoomPicker } from "../../src/components/library/use-library-room-picker";
 import { LibraryExplorer } from "../../src/components/library-explorer";
 import { PlaylistBrowser } from "../../src/components/playlist-browser";
 import { librarySelectionKey } from "../../src/navigation/library-routes";
@@ -53,25 +51,20 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const [opening, setOpening] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string>();
-  const [downloadArtwork, setDownloadArtwork] = useState(false);
-  const [artworkProgress, setArtworkProgress] = useState<ArtworkDownloadProgress | null>(null);
-  const [artworkSummary, setArtworkSummary] = useState<string>();
-  const [artworkRefresh, setArtworkRefresh] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [playlistsMode, setPlaylistsMode] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
-  const [roomName, setRoomName] = useState<string | null>(null);
-  const [rooms, setRooms] = useState<SonosMember[]>([]);
-  const [roomPickerOpen, setRoomPickerOpen] = useState(false);
-  const [roomLoading, setRoomLoading] = useState(false);
-  const [roomError, setRoomError] = useState<string>();
   const playbackBusy = useRef(false);
   const alive = useRef(true);
   const demoSession = useRef<AlbumSession | null>(null);
   const request = useRef<AbortController | null>(null);
-  const artworkRequest = useRef<AbortController | null>(null);
   const activeHost = sonosSession?.activeRoom?.host ?? sonosHost ?? (library?.getSelectedSonosConnection().selectedHost ?? null);
   const artworkHost = sonosSession?.status === "connected" ? (sonosSession.activeRoom?.host ?? activeHost) : activeHost;
+  const artwork = useLibraryArtworkDownload(library, activeHost);
+  const {
+    roomName, setRoomName, rooms, roomPickerOpen, setRoomPickerOpen, roomLoading, roomError, discoverRooms, selectRoom,
+  } = useLibraryRoomPicker(library, sonosSession, () => alive.current, setMessage);
+  const { downloadArtwork, setDownloadArtwork, artworkProgress, artworkSummary, artworkRefresh, downloadAllArtwork, cancelArtwork, abortArtwork, artworkDownloadInProgress } = artwork;
   const loadArtwork = (downloadArtwork || sonosSession?.status === "connected") && !!artworkHost;
 
   const refresh = useCallback(async (current: MobileLibrary) => {
@@ -100,7 +93,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
         setSyncing(false);
       }
     }
-  }, [mode, sonosSession?.activeRoom?.name]);
+  }, [mode, setRoomName, sonosSession?.activeRoom?.name]);
 
   useEffect(() => {
     alive.current = true;
@@ -122,10 +115,10 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       alive.current = false;
       request.current?.abort();
       request.current = null;
-      artworkRequest.current?.abort();
+      abortArtwork();
       opened?.close();
     };
-  }, [mode, refresh, sonosSession?.activeRoom?.name]);
+  }, [abortArtwork, mode, refresh, setRoomName, sonosSession?.activeRoom?.name]);
 
   useFocusEffect(useCallback(() => {
     if (mode !== "sonos" || !library) return;
@@ -134,64 +127,13 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     } catch {
       setMessage("Couldn’t read the selected Sonos room.");
     }
-  }, [library, mode, sonosSession?.activeRoom?.name]));
+  }, [library, mode, setRoomName, sonosSession?.activeRoom?.name]));
 
   const cancel = () => {
     request.current?.abort();
     setMessage("Refresh cancelled.");
   };
-  const downloadAllArtwork = async () => {
-    if (!library || artworkRequest.current) return;
-    const controller = new AbortController();
-    artworkRequest.current = controller;
-    setArtworkSummary(undefined);
-    setArtworkProgress(null);
-    try {
-      const paths = collectAlbumArtworkPaths((offset, limit) => library.queries.listAlbums(offset, limit));
-      const artwork = { get: createMobileArtwork(true, activeHost) };
-      const result = await downloadArtworkBatch(artwork, paths, {
-        signal: controller.signal,
-        onProgress: setArtworkProgress,
-      });
-      setArtworkSummary(result.aborted
-        ? `Artwork download cancelled (${result.completed} / ${result.total}).`
-        : `Artwork saved: ${result.cached} / ${result.total}${result.failed ? ` (${result.failed} failed)` : ""}.`);
-      setArtworkRefresh(count => count + 1);
-    } finally {
-      if (artworkRequest.current === controller) artworkRequest.current = null;
-    }
-  };
-  const cancelArtwork = () => artworkRequest.current?.abort();
   const demo = mode === "demo";
-  const discoverRooms = async () => {
-    if (!library || roomLoading) return;
-    setRoomPickerOpen(true);
-    setRoomLoading(true);
-    setRoomError(undefined);
-    setRooms([]);
-    try {
-      const saved = library.getSelectedSonosConnection();
-      setRoomName(saved.selectedRoomName);
-      const result = await discoverSonosHousehold({ fetchFn: expoFetch, savedHosts: saved.knownHosts });
-      if (alive.current) setRooms(result.topology.visibleRooms);
-    } catch (error) {
-      if (alive.current) setRoomError(error instanceof Error ? error.message : "Couldn’t find Sonos rooms.");
-    } finally {
-      if (alive.current) setRoomLoading(false);
-    }
-  };
-  const selectRoom = (room: SonosMember) => {
-    try {
-      saveSonosConnection({ selectedHost: room.host, selectedRoomName: room.name, knownHosts: rooms.map(member => member.host) });
-      if (sonosSession?.status === "connected") {
-        void sonosSession.selectRoom(room.uuid).catch(() => setMessage("Couldn’t select the Sonos room."));
-      }
-      setRoomName(room.name);
-      setRoomPickerOpen(false);
-    } catch {
-      setRoomError("Couldn’t save the selected room. Please try again.");
-    }
-  };
   const play = async (albumId: string, trackId?: string) => {
     if (!library || playbackBusy.current) return;
     playbackBusy.current = true;
@@ -253,8 +195,8 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
               : <LibraryButton title={`Speaker: ${roomName ?? "Choose room"}`} onPress={() => void discoverRooms()} disabled={playing} palette={palette} />}
             {!demo && !revision && !opening && <Text style={[styles.copy, { color: palette.textSecondary }]}>Import over Wi-Fi. Allow Local Network access if prompted. Your imported library is available offline.</Text>}
             {!demo && revision && <Text style={[styles.copy, { color: palette.textSecondary }]}>Saved on this device. You can browse without Wi-Fi.</Text>}
-            {!demo && revision && <LibraryButton title="Download all artwork over Wi-Fi" onPress={() => void downloadAllArtwork()} disabled={!!artworkRequest.current} palette={palette} />}
-            {artworkProgress && artworkRequest.current && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+            {!demo && revision && <LibraryButton title="Download all artwork over Wi-Fi" onPress={() => void downloadAllArtwork()} disabled={artworkDownloadInProgress()} palette={palette} />}
+            {artworkProgress && artworkDownloadInProgress() && <View accessibilityLiveRegion="polite" style={{ gap: 8 }}>
               <Text style={[styles.copy, { color: palette.textSecondary }]}>Downloading artwork {artworkProgress.completed} / {artworkProgress.total}</Text>
               <View style={{ height: 4, backgroundColor: palette.border, borderRadius: 2, overflow: "hidden" }}>
                 <View style={{ height: 4, width: `${artworkProgress.completed / artworkProgress.total * 100}%`, backgroundColor: palette.accent }} />
@@ -292,7 +234,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
         )}
         {!demo && syncing && <LibraryButton title="Cancel import" onPress={cancel} palette={palette} />}
       </View>
-      {artworkProgress && artworkRequest.current && <View style={{ height: 4, backgroundColor: palette.border }}>
+      {artworkProgress && artworkDownloadInProgress() && <View style={{ height: 4, backgroundColor: palette.border }}>
         <View style={{ height: 4, width: `${artworkProgress.completed / artworkProgress.total * 100}%`, backgroundColor: palette.accent }} />
       </View>}
       {library && revision && (
