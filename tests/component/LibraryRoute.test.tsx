@@ -12,11 +12,15 @@ import { theme } from "../../src/components/theme";
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
+const mockRefresh = jest.fn(async () => {});
 jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
   useFocusEffect: (callback: () => void) => mockReact.useEffect(callback, [callback]),
   useRouter: () => ({ back: jest.fn(), canGoBack: () => false, push: mockPush, replace: mockReplace }),
   Redirect: ({ href }: { href: string }) => mockReact.createElement(mockText, { testID: "redirect" }, href),
+}));
+jest.mock("../../src/application/sonos-session-context", () => ({
+  useOptionalSonosSession: () => ({ refresh: mockRefresh, selectRoom: jest.fn(async () => {}) }),
 }));
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
 jest.mock("../../src/application/mobile-library", () => ({ openMobileLibrary: jest.fn() }));
@@ -200,6 +204,7 @@ describe("library route demo-mode boundary", () => {
     expect(play).not.toHaveBeenCalled();
     await act(async () => { alert.mock.calls[1]?.[2]?.[1]?.onPress?.(); });
     expect(play).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
     expect(screen.getByText("Sonos confirmed playback.")).toBeTruthy();
   });
 

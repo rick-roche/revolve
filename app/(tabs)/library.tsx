@@ -222,6 +222,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
             playbackBusy.current = true;
             setPlaying(true);
             void prepared.play().then(() => {
+              if (!demo) void sonosSession?.refresh().catch(() => undefined);
               if (alive.current) setMessage(demo ? "Playing in demo." : "Sonos confirmed playback.");
             }).catch(error => {
               if (alive.current) setMessage(error instanceof Error ? error.message : "Could not start playback.");

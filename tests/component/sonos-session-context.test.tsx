@@ -109,4 +109,55 @@ describe("SonosSessionProvider", () => {
     expect(app.session.playbackState).toBeNull();
     expect(app.session.queue).toBeNull();
   });
+
+  it("quietly polls while foregrounded and stops when backgrounded", async () => {
+    jest.useFakeTimers();
+    Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
+    let listener: ((state: string) => void) | undefined;
+    const addListener = jest.spyOn(AppState, "addEventListener").mockImplementation(((_event: string, callback: (state: string) => void) => {
+      listener = callback;
+      return { remove: jest.fn() };
+    }) as typeof AppState.addEventListener);
+    const app = setup();
+    await act(() => app.session.connect());
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    expect(app.provider.getState).toHaveBeenCalledTimes(2);
+    expect(app.session.busy).toBe(false);
+    act(() => listener?.("background"));
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    expect(app.provider.getState).toHaveBeenCalledTimes(2);
+    app.view.unmount();
+    addListener.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it("advances playback position while playing and clamps it to duration", async () => {
+    jest.useFakeTimers();
+    Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
+    const app = setup();
+    app.provider.getState = jest.fn(async () => ok({ ...state, positionSeconds: 4, durationSeconds: 5 }));
+    await act(() => app.session.connect());
+    await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
+    expect(app.session.playbackState?.positionSeconds).toBe(5);
+    app.view.unmount();
+    jest.useRealTimers();
+  });
+
+  it("preserves the connected session and playback state after a transient poll failure", async () => {
+    jest.useFakeTimers();
+    Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
+    const app = setup();
+    app.provider.getState = jest.fn(async () => ok({ ...state, status: "paused" }));
+    await act(() => app.session.connect());
+    const connectedState = app.session.playbackState;
+    app.provider.getState = jest.fn(async () => { throw new Error("temporary network failure"); });
+
+    await act(async () => { await jest.advanceTimersByTimeAsync(10000); });
+
+    expect(app.session.status).toBe("connected");
+    expect(app.session.playbackState).toBe(connectedState);
+    app.view.unmount();
+    jest.useRealTimers();
+  });
 });
