@@ -6,6 +6,7 @@ import { TAB_BAR_CLEARANCE } from "../../src/components/theme";
 import Player from "../../app/player";
 import { useSonosSession } from "../../src/application/sonos-session-context";
 import { SonosArtwork } from "../../src/components/SonosArtwork";
+import { openMobileLibrary } from "../../src/application/mobile-library";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -34,6 +35,13 @@ const mockSession = {
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, back: mockBack }) }));
 jest.mock("../../src/application/sonos-session-context", () => ({ useSonosSession: jest.fn() }));
+const mockLibrary = {
+  close: jest.fn(),
+  isFavourite: jest.fn(() => false),
+  setFavourite: jest.fn(),
+  queries: { search: jest.fn(() => ({ tracks: [{ id: "track-1", albumId: "album-1", title: "Track One", discNumber: 1, trackNumber: 1, durationSeconds: 180, albumTitle: "Album One", albumArtistName: "Artist One" }] })) },
+};
+jest.mock("../../src/application/mobile-library", () => ({ openMobileLibrary: jest.fn(() => mockLibrary) }));
 jest.mock("../../src/components/SonosArtwork", () => ({
   SonosArtwork: jest.fn(({ label }: { label: string }) => {
     const ReactModule = jest.requireActual<typeof import("react")>("react");
@@ -93,6 +101,27 @@ describe("Player", () => {
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setVolume", volume: 45 }));
     await act(async () => fireEvent.press(screen.getByLabelText("Mute")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setMute", muted: true }));
+  });
+
+  it("exposes adjustable seek actions and retains the seek buttons", async () => {
+    render(<Player />);
+    const position = screen.getByLabelText("Playback position");
+    expect(position.props.accessibilityValue).toEqual({ min: 0, max: 180, now: 15 });
+    await act(async () => fireEvent(position, "accessibilityAction", { nativeEvent: { actionName: "increment" } }));
+    expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "seek", seconds: 30 }));
+    await act(async () => fireEvent.press(screen.getByLabelText("Seek -15s")));
+    expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "seek", seconds: 0 }));
+    await act(async () => fireEvent.press(screen.getByLabelText("Seek +15s")));
+    expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "seek", seconds: 30 }));
+  });
+
+  it("toggles favourite for a uniquely matched local track", async () => {
+    render(<Player />);
+    expect(await screen.findByLabelText("Favourite")).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByLabelText("Favourite")));
+    expect(mockLibrary.setFavourite).toHaveBeenCalledWith("track-1", true);
+    expect(screen.getByLabelText("Favourited")).toBeTruthy();
+    expect(openMobileLibrary).toHaveBeenCalledWith("sonos");
   });
 
   it("shows artwork and truthful playback metadata with compact mode controls", async () => {

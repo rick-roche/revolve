@@ -4,6 +4,7 @@ import { Alert, Text, Pressable, View, useColorScheme } from "react-native";
 import { fetch as expoFetch } from "expo/fetch";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../../src/application/mobile-library";
+import { useOptionalSonosSession } from "../../src/application/sonos-session-context";
 import { createAlbumSession } from "../../src/application/album-session";
 import { prepareLibraryMixPlayback } from "../../src/application/library-playback";
 import { MixBuilder } from "../../src/components/mix-builder";
@@ -39,6 +40,7 @@ export default function MixesScreen({ mode: suppliedMode }: { mode?: string }) {
 
 function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (typeof theme)["light" | "dark"] }) {
   const router = useRouter();
+  const sonosSession = useOptionalSonosSession();
   const [library, setLibrary] = useState<Library>();
   const [published, setPublished] = useState(false);
   const [playbackMessage, setPlaybackMessage] = useState<string>();
@@ -63,18 +65,28 @@ function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (ty
       const prepared = await prepareLibraryMixPlayback(plan.tracks, library.getPlaybackSource, session);
       if (!alive.current) return;
       setPlaybackMessage(undefined);
+      const requiresConfirmation = sonosSession?.status !== "connected"
+        || (sonosSession.playbackState?.status !== "stopped" && sonosSession.playbackState?.source !== "local");
+      const startPlayback = () => {
+        if (!alive.current) return;
+        busy.current = true;
+        setPlaybackMessage("Starting mix…");
+        void prepared.play().then(async () => {
+          if (sonosSession?.status === "connected") await sonosSession.refresh();
+          if (alive.current) setPlaybackMessage("Sonos confirmed playback.");
+        }).catch(error => {
+          if (alive.current) setPlaybackMessage(error instanceof Error ? error.message : "Could not start mix playback.");
+        }).finally(() => { busy.current = false; });
+      };
+      if (!requiresConfirmation) {
+        busy.current = false;
+        startPlayback();
+        return;
+      }
+      busy.current = false;
       Alert.alert("Play this mix?", `This stops playback in ${prepared.rooms.join(", ")}, replaces its queue with ${plan.tracks.length} tracks, and turns off shuffle and repeat.`, [
         { text: "Cancel", style: "cancel" },
-        { text: "Play", style: "destructive", onPress: () => {
-          if (!alive.current || busy.current) return;
-          busy.current = true;
-          setPlaybackMessage("Starting mix…");
-          void prepared.play().then(() => {
-            if (alive.current) setPlaybackMessage("Sonos confirmed playback.");
-          }).catch(error => {
-            if (alive.current) setPlaybackMessage(error instanceof Error ? error.message : "Could not start mix playback.");
-          }).finally(() => { busy.current = false; });
-        } },
+        { text: "Play", style: "destructive", onPress: startPlayback },
       ]);
     } catch (error) {
       if (alive.current) setPlaybackMessage(error instanceof Error ? error.message : "Could not prepare mix playback.");

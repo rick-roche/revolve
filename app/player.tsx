@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSonosSession } from "../src/application/sonos-session-context";
 import { SonosArtwork } from "../src/components/SonosArtwork";
 import type { PlaybackCommand } from "../src/contracts/providers";
+import { openMobileLibrary } from "../src/application/mobile-library";
+import type { TrackDto } from "../src/database/library-queries";
 import { resolveColorScheme, radius, theme, typeScale } from "../src/components/theme";
 
 let sequence = 0;
@@ -18,9 +20,37 @@ export default function Player() {
   const [tab, setTab] = useState<Tab>("Now Playing");
   const [error, setError] = useState("");
   const [groupRooms, setGroupRooms] = useState<string[]>([]);
+  const [matchedTrack, setMatchedTrack] = useState<TrackDto | null>(null);
+  const [favourited, setFavourited] = useState(false);
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const state = session.playbackState;
   const activeTarget = session.targets.find(target => target.roomIds.includes(session.activeRoom?.uuid ?? ""));
+  const canSeek = Boolean(activeTarget && state && state.source !== "external" && typeof state.durationSeconds === "number" && state.durationSeconds > 0);
+  useEffect(() => {
+    let live = true;
+    setMatchedTrack(null);
+    setFavourited(false);
+    if (state?.source === "local" && state.title) {
+      let library: ReturnType<typeof openMobileLibrary> | undefined;
+      try {
+        library = openMobileLibrary("sonos");
+        const tracks = library.queries.search(state.title, 100).tracks;
+        const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().trim();
+        const matches = tracks.filter(track => normalize(track.title) === normalize(state.title!)
+          && (!state.artist || normalize(track.albumArtistName ?? "") === normalize(state.artist))
+          && (!state.album || normalize(track.albumTitle) === normalize(state.album)));
+        if (live && matches.length === 1) {
+          setMatchedTrack(matches[0]!);
+          setFavourited(library.isFavourite(matches[0]!.id));
+        }
+      } catch (cause) {
+        if (live) setError(cause instanceof Error ? cause.message : "Could not look up this track.");
+      } finally {
+        library?.close();
+      }
+    }
+    return () => { live = false; };
+  }, [state?.source, state?.title, state?.artist, state?.album]);
   const activeGroup = session.topology?.groups.find(group => group.members.some(member => member.uuid === session.activeRoom?.uuid));
   const send = (fields: CommandInput) => {
     setError("");
@@ -65,7 +95,13 @@ export default function Player() {
         <Text style={{ color: colors.textSecondary, textAlign: "center" }}>{activeTargetName}{state?.source === "external" ? " · External source" : state ? " · Local library" : ""}</Text>
         {state?.source === "external" && <Text accessibilityRole="alert" style={{ color: colors.textSecondary, textAlign: "center" }}>External source active. Queue controls may not control this playback.</Text>}
         <View style={{ gap: 6 }}>
-          <View accessibilityRole="progressbar" accessibilityLabel="Playback progress" accessibilityValue={{ min: 0, max: state?.durationSeconds ?? 0, now: state?.positionSeconds ?? 0 }} style={{ height: 4, backgroundColor: colors.raised, borderRadius: 2, overflow: "hidden" }}>
+          <View accessibilityRole="adjustable" accessibilityLabel="Playback position" accessibilityValue={{ min: 0, max: state?.durationSeconds ?? 0, now: state?.positionSeconds ?? 0 }} accessibilityState={{ disabled: !canSeek }} accessibilityActions={canSeek ? [{ name: "increment", label: "Seek forward 15 seconds" }, { name: "decrement", label: "Seek backward 15 seconds" }] : []} onAccessibilityAction={event => {
+            if (!canSeek || !activeTarget || !state) return;
+            const position = event.nativeEvent.actionName === "increment"
+              ? Math.min(state.durationSeconds!, (state.positionSeconds ?? 0) + 15)
+              : Math.max(0, (state.positionSeconds ?? 0) - 15);
+            send({ type: "seek", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, seconds: position });
+          }} style={{ height: 4, backgroundColor: colors.raised, borderRadius: 2, overflow: "hidden" }}>
             <View style={{ height: 4, width: `${Math.min(100, (state?.durationSeconds ? (state.positionSeconds ?? 0) / state.durationSeconds : 0) * 100)}%`, backgroundColor: colors.accent }} />
           </View>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
@@ -85,6 +121,19 @@ export default function Player() {
           {action("Shuffle", () => activeTarget && send({ type: "setShuffle", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, enabled: !state?.shuffle }), "button", !!state?.shuffle, false, state?.shuffle === undefined || state.source !== "local")}
           {action(`Repeat: ${repeat ? `${repeat[0]!.toUpperCase()}${repeat.slice(1)}` : "Unknown"}`, () => activeTarget && send({ type: "setRepeat", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, mode: repeatNext }), "button", !!repeat && repeat !== "off", false, repeat === undefined || state?.source !== "local")}
           {action("Stop", () => run("stop"))}
+          {action(favourited ? "Favourited" : "Favourite", () => {
+            if (!matchedTrack) return;
+            const next = !favourited;
+            setFavourited(next);
+            try {
+              const library = openMobileLibrary("sonos");
+              try { library.setFavourite(matchedTrack.id, next); }
+              finally { library.close(); }
+            } catch (cause) {
+              setFavourited(!next);
+              setError(cause instanceof Error ? cause.message : "Could not update favourite.");
+            }
+          }, "button", favourited, false, !matchedTrack || state?.source !== "local")}
         </View>
         <View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", flexWrap: "wrap", gap: 4 }}>
           {action("Decrease volume", () => setVolume((state?.volume ?? 0) - 5))}

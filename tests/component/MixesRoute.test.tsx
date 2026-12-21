@@ -10,6 +10,11 @@ import { TAB_BAR_CLEARANCE, theme } from "../../src/components/theme";
 const effects = { simulatorConstructions: 0 };
 const mockReplace = jest.fn();
 const mockPrepareTracks = jest.fn();
+const mockSonosSession = {
+  status: "connected" as string,
+  playbackState: { status: "playing", source: "external" },
+  refresh: jest.fn().mockResolvedValue(undefined),
+};
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
@@ -59,6 +64,7 @@ jest.mock("../../src/components/NowPlayingBar", () => {
   return MockNowPlayingBar;
 });
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
+jest.mock("../../src/application/sonos-session-context", () => ({ useOptionalSonosSession: () => mockSonosSession }));
 
 const params = jest.mocked(useLocalSearchParams);
 const openLibrary = jest.mocked(openMobileLibrary);
@@ -135,6 +141,7 @@ describe("Mixes simulator boundary", () => {
   });
 
   it("prepares a real mix and asks before replacing the selected room queue", async () => {
+    mockSonosSession.playbackState = { status: "playing", source: "external" };
     const library = openLibrary("sonos");
     const play = jest.fn(async () => {});
     mockPrepareTracks.mockResolvedValueOnce({ rooms: ["Kitchen"], play });
@@ -155,6 +162,35 @@ describe("Mixes simulator boundary", () => {
     await waitFor(() => expect(mockPrepareTracks).toHaveBeenCalledWith([{ albumId: "A:ALBUM/a", trackId: "t" }]));
     expect(alert).toHaveBeenCalledWith(expect.stringContaining("Play"), expect.stringContaining("Kitchen"), expect.any(Array));
     expect(play).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["stopped", "external"],
+    ["playing", "local"],
+  ])("plays without confirmation when connected playback is %s / %s", async (status, source) => {
+    mockSonosSession.status = "connected";
+    mockSonosSession.playbackState = { status, source };
+    const library = openLibrary("sonos");
+    const play = jest.fn(async () => {});
+    mockPrepareTracks.mockResolvedValueOnce({ rooms: ["Kitchen"], play });
+    openLibrary.mockReturnValueOnce({
+      ...library,
+      getSelectedSonosConnection: () => ({ selectedHost: "192.168.1.1", selectedRoomName: "Kitchen", knownHosts: [] }),
+      getPlaybackSource: () => ({ albumKey: "sonos:album:A%3AALBUM%2Fa", trackKey: "sonos:track:A%3AALBUM%2Fa%2Ft" }),
+      queries: {
+        ...library.queries,
+        listAlbums: () => ({ items: [{ id: "a", title: "A", artistId: "artist", trackCount: 1 }], offset: 0, limit: 500 }),
+        listTracks: () => ({ items: [{ id: "t", title: "T", albumId: "a", albumTitle: "A", discNumber: 1, trackNumber: 1 }], offset: 0, limit: 500 }),
+      },
+    });
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    render(<MixesScreen />);
+    fireEvent.press(await screen.findByText("Track shuffle"));
+    fireEvent.press(screen.getByText("Play mix"));
+    await waitFor(() => expect(mockPrepareTracks).toHaveBeenCalled());
+    await waitFor(() => expect(play).toHaveBeenCalled());
+    expect(alert).not.toHaveBeenCalled();
+    await waitFor(() => expect(mockSonosSession.refresh).toHaveBeenCalled());
   });
 
   it("keeps the unavailable catalogue message readable in dark mode", () => {
