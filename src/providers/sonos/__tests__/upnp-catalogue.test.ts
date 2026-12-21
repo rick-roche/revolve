@@ -21,6 +21,42 @@ function fixtureFetch(overrides: Record<string, string> = {}) {
 }
 
 describe("complete Sonos catalogue acquisition", () => {
+  it("confirms each appended queue track with a targeted Browse", async () => {
+    const requests: { objectId: string; start: string; count: string; afterInsert: boolean }[] = [];
+    let added = false;
+    const data = {
+      "A:ALBUM:0": browseResponse(didl(container("A:ALBUM/a", "Album")), 1),
+      "A:ALBUM/a:0": browseResponse(didl('<item id="a1"><dc:title>Track</dc:title><res>x-file-cifs://nas/music/a</res></item>'), 1),
+    };
+    const fetchFn = async (url: string, init: { body: string }) => {
+      const match = init.body.match(/<ObjectID>(.*?)<\/ObjectID>.*?<StartingIndex>(\d+)<\/StartingIndex>.*?<RequestedCount>(\d+)<\/RequestedCount>/s);
+      if (match) {
+        requests.push({ objectId: match[1]!, start: match[2]!, count: match[3]!, afterInsert: added });
+        const response = data[`${match[1]}:${match[2]}` as keyof typeof data] ??
+          (match[1] === "Q:0" && match[3] === "1" && added
+            ? browseResponse(didl('<item id="Q:0/1"><res>x-file-cifs://nas/music/a</res></item>'), 1, 1, 5)
+            : match[1] === "Q:0" && match[3] === "1"
+              ? browseResponse(didl(""), 0, 0, 4)
+            : browseResponse(didl(""), 0, 0, 4));
+        return { ok: true, status: 200, text: async () => response };
+      }
+      const action = init.body.match(/<u:(\w+)/)?.[1];
+      if (action === "GetZoneGroupState") return { ok: true, status: 200, text: async () => topology };
+      if (action === "GetTransportInfo") return { ok: true, status: 200, text: async () =>
+        `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:GetTransportInfoResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><CurrentTransportState>STOPPED</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus></u:GetTransportInfoResponse></s:Body></s:Envelope>` };
+      if (action === "AddURIToQueue") { added = true; return { ok: true, status: 200, text: async () =>
+        `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:AddURIToQueueResponse xmlns:u="urn:schemas-upnp-org:service:AVTransport:1"><FirstTrackNumberEnqueued>1</FirstTrackNumberEnqueued><NumTracksAdded>1</NumTracksAdded><NewQueueLength>1</NewQueueLength></u:AddURIToQueueResponse></s:Body></s:Envelope>` };
+      }
+      throw new Error(`Unexpected synthetic action ${action} at ${url}`);
+    };
+    const catalogue = createSonosAlbums(personalSonosHost, fetchFn);
+    await catalogue.listAlbums(null);
+    await catalogue.appendAlbum("A:ALBUM/a");
+    expect(requests.filter(request => request.objectId === "Q:0" && Number(request.count) > 1)).toHaveLength(1);
+    expect(requests.filter(({ objectId, afterInsert }) => objectId === "Q:0" && afterInsert)
+      .map(({ start, count }) => [start, count])).toEqual([["0", "1"]]);
+  });
+
   it("preserves album and track order without publishing unverified genres", async () => {
     const albums = didl(
       container("A:ALBUM/a", "Album A", "<r:albumArtist>Artist A</r:albumArtist><upnp:albumArtURI>http://unsafe.invalid/a</upnp:albumArtURI>") +
@@ -151,6 +187,26 @@ describe("complete Sonos catalogue acquisition", () => {
     };
     const result = await createSonosAlbums(personalSonosHost, fixtureFetch(data)).getCompleteCatalogue();
     expect(result.albums[0]?.tracks[0]?.uri).toBe("x-file-cifs:///a");
+  });
+
+  it("bounds remembered album summaries and refreshes the least-recently-used entry", async () => {
+    const entries = Array.from({ length: 520 }, (_, index) =>
+      container(`A:ALBUM/${index}`, `Album ${index}`),
+    );
+    const data: Record<string, string> = {};
+    for (let start = 0; start < entries.length; start += 20) {
+      const page = entries.slice(start, start + 20);
+      data[`A:ALBUM:${start}`] = browseResponse(didl(page.join("")), page.length, entries.length);
+    }
+    for (let index = 0; index < entries.length; index++) {
+      data[`A:ALBUM/${index}:0`] = browseResponse(didl(`<item id="t${index}"><dc:title>Track</dc:title><res>x-file-cifs://nas/${index}</res></item>`), 1);
+    }
+    const catalogue = createSonosAlbums(personalSonosHost, fixtureFetch(data));
+    await catalogue.listAlbums(null);
+    for (let start = 20; start < 500; start += 20) await catalogue.listAlbums(String(start));
+    await catalogue.getAlbum("A:ALBUM/0");
+    await catalogue.listAlbums("500");
+    await expect(catalogue.getAlbum("A:ALBUM/20")).rejects.toThrow(/browse the Sonos library/i);
   });
 
   it("rejects an aborted catalogue read", async () => {

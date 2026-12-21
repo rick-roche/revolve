@@ -1,4 +1,5 @@
 import { isValidSpeakerIPv4 } from "../../domain/local-host";
+import { field, postSonosSoap, readSoapResponse, type SonosFetch } from "./upnp-soap";
 export { isValidSpeakerIPv4 } from "../../domain/local-host";
 
 export type Result<T> =
@@ -31,15 +32,7 @@ interface ProbeOptions {
   timeoutMs?: number;
 }
 
-const CONTROL_URL = "/MediaServer/ContentDirectory/Control";
 const SERVICE = "urn:schemas-upnp-org:service:ContentDirectory:1";
-const SOAP_ACTION = `${SERVICE}#Browse`;
-
-function browseBody(objectId: string): string {
-  return `<?xml version="1.0" encoding="utf-8"?>
-<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-<s:Body><u:Browse xmlns:u="${SERVICE}"><ObjectID>${objectId}</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag><Filter>*</Filter><StartingIndex>0</StartingIndex><RequestedCount>1</RequestedCount><SortCriteria></SortCriteria></u:Browse></s:Body></s:Envelope>`;
-}
 
 export async function probeSonosUpnpReadOnly(
   host: string,
@@ -49,27 +42,21 @@ export async function probeSonosUpnpReadOnly(
     return { success: false, error: "Enter a valid speaker IPv4 address." };
   }
 
-  const fetchFn = options.fetchFn ?? fetch;
+  const fetchFn: SonosFetch = options.fetchFn
+    ? (url, init) => options.fetchFn!(url, init)
+    : fetch;
   const timeoutMs = options.timeoutMs ?? 6000;
   const startedAt = Date.now();
   const browse = async (objectId: string) => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const response = await fetchFn(`http://${host}:1400${CONTROL_URL}`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "text/xml; charset=utf-8",
-          SOAPAction: `"${SOAP_ACTION}"`,
-        },
-        body: browseBody(objectId),
-        signal: controller.signal,
-      });
-      if (!response.ok) throw new Error(`Sonos returned HTTP ${response.status}`);
-      return parseBrowseResponse(await response.text());
-    } finally {
-      clearTimeout(timer);
-    }
+    const xml = await postSonosSoap(host, "/MediaServer/ContentDirectory/Control", SERVICE, "Browse", {
+      ObjectID: objectId, BrowseFlag: "BrowseDirectChildren", Filter: "*",
+      StartingIndex: "0", RequestedCount: "1", SortCriteria: "",
+    }, fetchFn, timeoutMs);
+    const response = readSoapResponse(xml, SERVICE, "Browse");
+    const total = field(response, "TotalMatches");
+    if (!total || !/^\d+$/.test(total)) throw new Error("Sonos response did not contain a valid TotalMatches");
+    const updateId = field(response, "UpdateID");
+    return { totalMatches: Number(total), updateId: updateId ?? null };
   };
 
   try {
@@ -89,7 +76,8 @@ export async function probeSonosUpnpReadOnly(
       },
     };
   } catch (error) {
-    const timedOut = error instanceof DOMException && error.name === "AbortError";
+    const timedOut = error instanceof DOMException && error.name === "AbortError" ||
+      error instanceof Error && /timed out/i.test(error.message);
     return {
       success: false,
       error: timedOut

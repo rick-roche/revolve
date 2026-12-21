@@ -37,7 +37,7 @@ describe("probeSonosUpnpReadOnly", () => {
       ok: true,
       status: 200,
       text: async () =>
-        "<TotalMatches>3</TotalMatches><UpdateID>9</UpdateID>",
+        `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:BrowseResponse xmlns:u="urn:schemas-upnp-org:service:ContentDirectory:1"><Result></Result><NumberReturned>0</NumberReturned><TotalMatches>3</TotalMatches><UpdateID>9</UpdateID></u:BrowseResponse></s:Body></s:Envelope>`,
     }));
 
     const result = await probeSonosUpnpReadOnly("192.168.1.25", {
