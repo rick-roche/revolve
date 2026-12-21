@@ -54,6 +54,6 @@
     "jest-expo": "~54.0.18",
     "knip": "5.85.0",
     "typescript": "5.9.3",
-    "vitest": "4.0.16"
+    "vitest": "4.1.11"
   }
 }
