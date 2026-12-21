@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Alert, Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSonosSession } from "../src/application/sonos-session-context";
+import { SonosArtwork } from "../src/components/SonosArtwork";
 import type { PlaybackCommand } from "../src/contracts/providers";
-import { AlbumArtwork } from "../src/components/AlbumArtwork";
 import { resolveColorScheme, radius, theme, typeScale } from "../src/components/theme";
 
 let sequence = 0;
@@ -58,9 +58,10 @@ export default function Player() {
     </View> : <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 12 }}>
       {tab === "Now Playing" && <>
         <View style={{ alignItems: "center", paddingVertical: 2 }}>
-          <AlbumArtwork uri={null} label={state?.title ?? "Nothing playing"} seed={state?.title ?? session.activeRoom?.name ?? "revolve"} size={artworkSize} />
+          <SonosArtwork path={state?.artworkUri ?? null} label={state?.title ?? "Nothing playing"} seed={state?.title ?? session.activeRoom?.name ?? "revolve"} size={artworkSize} />
         </View>
         <Text accessibilityRole="header" numberOfLines={2} style={{ color: colors.textPrimary, fontSize: typeScale.albumTitle.size, lineHeight: typeScale.albumTitle.line, fontWeight: "700", textAlign: "center" }}>{state?.title ?? "Nothing playing"}</Text>
+        {(state?.artist || state?.album) && <Text style={{ color: colors.textSecondary, textAlign: "center" }}>{[state.artist, state.album].filter(Boolean).join(" · ")}</Text>}
         <Text style={{ color: colors.textSecondary, textAlign: "center" }}>{activeTargetName}{state?.source === "external" ? " · External source" : state ? " · Local library" : ""}</Text>
         {state?.source === "external" && <Text accessibilityRole="alert" style={{ color: colors.textSecondary, textAlign: "center" }}>External source active. Queue controls may not control this playback.</Text>}
         <View style={{ gap: 6 }}>
@@ -99,17 +100,23 @@ export default function Player() {
           <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typeScale.section.size, fontWeight: "600" }}>{activeTargetName} · {session.queue?.items.length ?? 0} items</Text>
           {action("Clear queue", () => Alert.alert("Clear queue?", "This removes all items from the Sonos queue.", [{ text: "Cancel", style: "cancel" }, { text: "Clear", style: "destructive", onPress: () => activeTarget && session.queue && send({ type: "clearQueue", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, expectedQueueRevision: session.queue.revision }) }]))}
         </View>
-        {(session.queue?.items ?? []).length === 0 ? <Text style={{ color: colors.textSecondary }}>Queue is empty.</Text> : session.queue?.items.map((item, index) => <View key={item.occurrenceId} style={{ borderBottomWidth: 1, borderBottomColor: colors.hairline, paddingVertical: 8 }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text style={{ color: colors.textTertiary, fontVariant: ["tabular-nums"] }}>{String(index + 1).padStart(2, "0")}</Text>
-            <Text numberOfLines={2} style={{ color: colors.textPrimary, flex: 1 }}>{item.title}</Text>
-          </View>
-          <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-            {index > 0 && action(`Move up ${item.title}`, () => activeTarget && session.queue && send({ type: "reorderQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision, toIndex: index - 1 }))}
-            {index < (session.queue?.items.length ?? 0) - 1 && action(`Move down ${item.title}`, () => activeTarget && session.queue && send({ type: "reorderQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision, toIndex: index + 1 }))}
-            {action(`Remove ${item.title}`, () => activeTarget && session.queue && send({ type: "removeQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision }))}
-          </View>
-        </View>)}
+        {(session.queue?.items ?? []).length === 0 ? <Text style={{ color: colors.textSecondary }}>Queue is empty.</Text> : session.queue?.items.map((item, index) => {
+          const isCurrent = !!session.queue?.currentOccurrenceId && session.queue.currentOccurrenceId === item.occurrenceId;
+          const queueAction = (label: string, glyph: string, onPress: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Text style={{ color: colors.textPrimary }}>{glyph}</Text></Pressable>;
+          return <View key={item.occurrenceId} style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: colors.hairline }}>
+            <Text style={{ color: colors.textTertiary, minWidth: 22, fontVariant: ["tabular-nums"] }}>{String(index + 1).padStart(2, "0")}</Text>
+            <SonosArtwork path={item.artworkUri ?? null} label={item.title} seed={item.occurrenceId} size={40} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ color: isCurrent ? colors.accent : colors.textPrimary, fontWeight: isCurrent ? "700" : "500" }}>{item.title}</Text>
+              {!!item.artist && <Text numberOfLines={1} style={{ color: colors.textSecondary, fontSize: typeScale.caption.size }}>{item.artist}</Text>}
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
+              {index > 0 && queueAction(`Move up ${item.title}`, "↑", () => activeTarget && session.queue && send({ type: "reorderQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision, toIndex: index - 1 }))}
+              {index < (session.queue?.items.length ?? 0) - 1 && queueAction(`Move down ${item.title}`, "↓", () => activeTarget && session.queue && send({ type: "reorderQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision, toIndex: index + 1 }))}
+              {queueAction(`Remove ${item.title}`, "✕", () => activeTarget && session.queue && send({ type: "removeQueueItem", targetId: activeTarget.id, expectedCoordinatorId: activeTarget.coordinatorId, occurrenceId: item.occurrenceId, expectedQueueRevision: session.queue.revision }))}
+            </View>
+          </View>;
+        })}
       </>}
       {tab === "Rooms" && <>
         <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typeScale.section.size }}>Select a room</Text>

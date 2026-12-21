@@ -5,6 +5,7 @@ import NowPlayingBar from "../../src/components/NowPlayingBar";
 import { TAB_BAR_CLEARANCE } from "../../src/components/theme";
 import Player from "../../app/player";
 import { useSonosSession } from "../../src/application/sonos-session-context";
+import { SonosArtwork } from "../../src/components/SonosArtwork";
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -23,8 +24,8 @@ const mockSession = {
     { id: "target-a", name: "Kitchen", coordinatorId: "room-a", roomIds: ["room-a"], capabilities: {} },
     { id: "target-b", name: "Bedroom", coordinatorId: "room-b", roomIds: ["room-b"], capabilities: {} },
   ],
-  playbackState: { targetId: "target-a", status: "playing", observedAt: "2025-01-01T00:00:00.000Z", source: "local", positionSeconds: 15, durationSeconds: 180, volume: 40, title: "Track One" },
-  queue: { targetId: "target-a", revision: "rev-1", observedAt: "2025-01-01T00:00:00.000Z", items: [{ occurrenceId: "occ-1", title: "Track One" }, { occurrenceId: "occ-2", title: "Track Two" }] },
+  playbackState: { targetId: "target-a", status: "playing", observedAt: "2025-01-01T00:00:00.000Z", source: "local", positionSeconds: 15, durationSeconds: 180, volume: 40, title: "Track One", artist: "Artist One", album: "Album One", artworkUri: "/artwork.jpg" },
+  queue: { targetId: "target-a", revision: "rev-1", observedAt: "2025-01-01T00:00:00.000Z", currentOccurrenceId: "occ-1", items: [{ occurrenceId: "occ-1", title: "Track One", artist: "Artist One", artworkUri: "/artwork.jpg" }, { occurrenceId: "occ-2", title: "Track Two", artist: "Artist Two", artworkUri: "/artwork-2.jpg" }] },
   executeCommand: jest.fn().mockResolvedValue(undefined),
   connect: jest.fn().mockResolvedValue(undefined),
   selectRoom: jest.fn().mockResolvedValue(undefined),
@@ -33,6 +34,13 @@ const mockSession = {
 
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush, back: mockBack }) }));
 jest.mock("../../src/application/sonos-session-context", () => ({ useSonosSession: jest.fn() }));
+jest.mock("../../src/components/SonosArtwork", () => ({
+  SonosArtwork: jest.fn(({ label }: { label: string }) => {
+    const ReactModule = jest.requireActual<typeof import("react")>("react");
+    const NativeModule = jest.requireActual<typeof import("react-native")>("react-native");
+    return ReactModule.createElement(NativeModule.View, { accessibilityLabel: `${label} artwork unavailable` });
+  }),
+}));
 
 describe("NowPlayingBar", () => {
   beforeEach(() => {
@@ -54,6 +62,9 @@ describe("NowPlayingBar", () => {
   it("shows the track, toggles playback, and opens the player", async () => {
     render(<NowPlayingBar />);
     expect(screen.getByText(/Track One/)).toBeTruthy();
+    expect(screen.getByText("Artist One · Kitchen")).toBeTruthy();
+    expect(screen.getByLabelText("Track One artwork unavailable")).toBeTruthy();
+    expect((SonosArtwork as jest.Mock).mock.calls.some(([props]) => props.path === "/artwork.jpg")).toBe(true);
     await act(async () => fireEvent.press(screen.getByLabelText("Pause")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "pause" }));
     fireEvent.press(screen.getByLabelText("Open player"));
@@ -80,11 +91,25 @@ describe("Player", () => {
   it("shows artwork and truthful playback metadata with compact mode controls", async () => {
     render(<Player />);
     expect(screen.getByLabelText("Track One artwork unavailable")).toBeTruthy();
+    expect(screen.getByText("Artist One · Album One")).toBeTruthy();
+    expect((SonosArtwork as jest.Mock).mock.calls.some(([props]) => props.path === "/artwork.jpg")).toBe(true);
     expect(screen.getByText("Kitchen · Local library")).toBeTruthy();
     await act(async () => fireEvent.press(screen.getByLabelText("Shuffle")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setShuffle", enabled: true }));
     await act(async () => fireEvent.press(screen.getByLabelText("Repeat: Off")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setRepeat", mode: "all" }));
+  });
+
+  it("renders compact queue actions with descriptive accessible labels", () => {
+    render(<Player />);
+    fireEvent.press(screen.getByLabelText("Queue"));
+    expect(screen.getAllByText("↑")).toHaveLength(1);
+    expect(screen.getAllByText("↓")).toHaveLength(1);
+    expect(screen.getAllByText("✕")).toHaveLength(2);
+    expect(screen.getByLabelText("Move up Track Two")).toBeTruthy();
+    expect(screen.getByLabelText("Move down Track One")).toBeTruthy();
+    expect(screen.getByLabelText("Remove Track One")).toBeTruthy();
+    expect(screen.getByText("Artist One")).toBeTruthy();
   });
 
   it("removes queue entries and confirms clearing the queue", async () => {
