@@ -189,6 +189,9 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
 }
 
 export function backfillCatalogueAddedAt(db: SqlDatabase): void {
+  if (!db.prepare(`SELECT 1 FROM identities WHERE entity_type IN ('album','track') AND added_at IS NULL AND created_at IS NOT NULL LIMIT 1`).get()
+    && !db.prepare("SELECT 1 FROM albums WHERE added_at IS NULL LIMIT 1").get()
+    && !db.prepare("SELECT 1 FROM tracks WHERE added_at IS NULL LIMIT 1").get()) return;
   db.prepare(`UPDATE identities SET added_at = created_at, added_at_source = 'inferred'
     WHERE entity_type IN ('album', 'track') AND added_at IS NULL AND created_at IS NOT NULL`).run();
   db.prepare(`UPDATE albums SET added_at = (
@@ -200,6 +203,9 @@ export function backfillCatalogueAddedAt(db: SqlDatabase): void {
 }
 
 export function backfillMissingReleaseYears(db: SqlDatabase, maxYear?: number): void {
+  if (!db.prepare(`SELECT 1 FROM albums WHERE release_year IS NULL AND release_date_start IS NULL
+    AND NOT EXISTS (SELECT 1 FROM metadata_overrides o
+      WHERE o.entity_id=albums.identity_id AND o.field='original_release_date') LIMIT 1`).get()) return;
   const rows = db.prepare(`SELECT a.identity_id, a.artwork_uri,
       (SELECT t.playable_ref FROM tracks t WHERE t.album_id=a.identity_id ORDER BY t.source_order, t.identity_id LIMIT 1) AS playable_ref
     FROM albums a

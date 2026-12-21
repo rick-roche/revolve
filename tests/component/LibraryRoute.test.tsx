@@ -21,6 +21,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("../../src/application/sonos-session-context", () => ({
   useOptionalSonosSession: () => ({ refresh: mockRefresh, selectRoom: jest.fn(async () => {}) }),
+  useOptionalSonosSelector: (_selector: unknown, fallback: unknown) => fallback,
 }));
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
 jest.mock("../../src/application/mobile-library", () => ({ openMobileLibrary: jest.fn() }));

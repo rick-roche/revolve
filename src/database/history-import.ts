@@ -25,6 +25,7 @@ export async function importHistoryBatches(db: SqlDatabase, providerName: string
     return typeof value === "string" ? value : null;
   };
   let page = Number(checkpoint() ?? 0) + 1;
+  try {
   for (;;) {
     const batch = await fetchBatch(page, checkpoint());
     const counts = db.transaction(() => {
@@ -56,8 +57,10 @@ export async function importHistoryBatches(db: SqlDatabase, providerName: string
     totals.imported += counts.imported;
     totals.matched += counts.matched;
     totals.unmatched += counts.unmatched;
-    rebuildListeningStats(db);
     if (!batch.hasMore) return totals;
     page++;
+  }
+  } finally {
+    if (totals.imported > 0) rebuildListeningStats(db);
   }
 }

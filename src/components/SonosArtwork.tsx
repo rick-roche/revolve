@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Image, View, useColorScheme } from "react-native";
-import { useOptionalSonosSession } from "../application/sonos-session-context";
+import { useOptionalSonosSelector } from "../application/sonos-session-context";
 import { createMobileArtwork } from "../application/mobile-artwork";
 import { AlbumArtwork, CachedAlbumArtwork } from "./AlbumArtwork";
 import { radius, resolveColorScheme, theme } from "./theme";
@@ -11,7 +11,7 @@ function MosaicTile({ path, demo, resolve, width, height }: { path: string; demo
     if (demo) { setUri(path); return; }
     const controller = new AbortController();
     setUri(null);
-    void resolve(path, controller.signal).then(setUri);
+    void resolve(path, controller.signal).then(value => { if (!controller.signal.aborted) setUri(value); });
     return () => controller.abort();
   }, [demo, path, resolve]);
   return <View style={{ width, height, backgroundColor: "#777" }}>
@@ -20,10 +20,23 @@ function MosaicTile({ path, demo, resolve, width, height }: { path: string; demo
 }
 
 function useSonosArtworkResolver(hostOverride?: string | null, downloadsEnabled = true) {
-  const session = useOptionalSonosSession();
-  const host = session?.status === "connected" ? session.activeRoom?.host : null;
+  const host = useOptionalSonosSelector(snapshot => snapshot.status === "connected" ? snapshot.activeRoom?.host ?? null : null, null);
   const effectiveHost = hostOverride ?? host;
-  return useCallback((path: string, signal: AbortSignal) => createMobileArtwork(downloadsEnabled, effectiveHost)(path, signal), [downloadsEnabled, effectiveHost]);
+  return useCallback((path: string, signal: AbortSignal) => {
+    const cache = artworkCache(downloadsEnabled, effectiveHost);
+    return cache(path, signal);
+  }, [downloadsEnabled, effectiveHost]);
+}
+
+const artworkCaches = new Map<string, ReturnType<typeof createMobileArtwork>>();
+function artworkCache(enabled: boolean, host: string | null | undefined) {
+  const key = `${enabled}:${host ?? ""}`;
+  let cache = artworkCaches.get(key);
+  if (!cache) {
+    cache = createMobileArtwork(enabled, host);
+    artworkCaches.set(key, cache);
+  }
+  return cache;
 }
 
 export function SonosArtwork({ path, paths, label, size = 56, seed, circular = false, demo = false, host, downloadsEnabled = true }: {

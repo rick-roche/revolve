@@ -8,6 +8,7 @@ import type { SonosMember, SonosTopology } from "../providers/sonos/upnp-topolog
 import { createSonosPlaybackProvider } from "../providers/sonos/sonos-playback-provider";
 import type { SonosFetch } from "../providers/sonos/upnp-soap";
 import { createSonosSessionCoordinator } from "./sonos-session-coordinator";
+import type { SonosSessionSnapshot } from "./sonos-session-coordinator";
 
 export interface SonosSession {
   status: "disconnected" | "connecting" | "connected" | "error";
@@ -27,6 +28,7 @@ export interface SonosSession {
 }
 type Dependencies = { discover?: typeof discoverSonosHousehold; createProvider?: typeof createSonosPlaybackProvider; fetchFn?: SonosFetch; loadConnection?: () => SavedSonosConnection; saveConnection?: (connection: SavedSonosConnection) => void };
 const Context = createContext<SonosSession | null>(null);
+const CoordinatorContext = createContext<ReturnType<typeof createSonosSessionCoordinator> | null>(null);
 const defaultFetch = fetch as unknown as SonosFetch;
 export function SonosSessionProvider({ children, discover, createProvider, fetchFn = defaultFetch, loadConnection, saveConnection: persist }: React.PropsWithChildren<Dependencies>) {
   const coordinatorRef = useRef<ReturnType<typeof createSonosSessionCoordinator> | null>(null);
@@ -39,7 +41,7 @@ export function SonosSessionProvider({ children, discover, createProvider, fetch
     return () => { subscription?.remove(); coordinator.dispose(); };
   }, [coordinator]);
   const session = useMemo<SonosSession>(() => ({ ...snapshot, connect: coordinator.connect, disconnect: coordinator.disconnect, selectRoom: coordinator.selectRoom, refresh: coordinator.refresh, executeCommand: coordinator.executeCommand }), [snapshot, coordinator]);
-  return <Context.Provider value={session}>{children}</Context.Provider>;
+  return <CoordinatorContext.Provider value={coordinator}><Context.Provider value={session}>{children}</Context.Provider></CoordinatorContext.Provider>;
 }
 export function useSonosSession(): SonosSession {
   const session = useContext(Context);
@@ -47,3 +49,8 @@ export function useSonosSession(): SonosSession {
   return session;
 }
 export function useOptionalSonosSession(): SonosSession | null { return useContext(Context); }
+export function useOptionalSonosSelector<T>(selector: (snapshot: SonosSessionSnapshot) => T, fallback: T): T {
+  const coordinator = useContext(CoordinatorContext);
+  const getSelected = useMemo(() => coordinator ? () => selector(coordinator.getSnapshot()) : () => fallback, [coordinator, selector, fallback]);
+  return useSyncExternalStore(coordinator?.subscribe ?? (() => () => {}), getSelected, getSelected);
+}

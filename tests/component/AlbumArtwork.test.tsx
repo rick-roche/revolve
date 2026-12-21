@@ -2,7 +2,10 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { AlbumArtwork, CachedAlbumArtwork } from "../../src/components/AlbumArtwork";
 import { SonosArtwork } from "../../src/components/SonosArtwork";
 
-jest.mock("../../src/application/sonos-session-context", () => ({ useOptionalSonosSession: () => null }));
+jest.mock("../../src/application/sonos-session-context", () => ({
+  useOptionalSonosSession: () => null,
+  useOptionalSonosSelector: (_selector: unknown, fallback: unknown) => fallback,
+}));
 jest.mock("../../src/application/mobile-artwork", () => ({ createMobileArtwork: () => jest.fn() }));
 
 describe("album artwork", () => {

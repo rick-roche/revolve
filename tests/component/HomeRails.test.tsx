@@ -23,6 +23,7 @@ jest.mock("../../src/application/mobile-artwork", () => ({
 }));
 jest.mock("../../src/application/sonos-session-context", () => ({
   useOptionalSonosSession: () => null,
+  useOptionalSonosSelector: (_selector: unknown, fallback: unknown) => fallback,
 }));
 jest.mock("../../src/application/mobile-library", () => ({
   openMobileLibrary: () => ({

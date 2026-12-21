@@ -64,7 +64,10 @@ jest.mock("../../src/components/NowPlayingBar", () => {
   return MockNowPlayingBar;
 });
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
-jest.mock("../../src/application/sonos-session-context", () => ({ useOptionalSonosSession: () => mockSonosSession }));
+jest.mock("../../src/application/sonos-session-context", () => ({
+  useOptionalSonosSession: () => mockSonosSession,
+  useOptionalSonosSelector: (_selector: unknown, fallback: unknown) => fallback,
+}));
 
 const params = jest.mocked(useLocalSearchParams);
 const openLibrary = jest.mocked(openMobileLibrary);
