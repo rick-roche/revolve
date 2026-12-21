@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { createMobileArtwork, downloadLibraryArtwork, type ArtworkDownloadProgress } from "../../src/application/mobile-artwork";
+import { collectAlbumArtworkPaths, createMobileArtwork, downloadArtworkBatch, type ArtworkDownloadProgress } from "../../src/application/mobile-artwork";
 import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../../src/application/album-session";
 import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
@@ -146,20 +146,13 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     setArtworkSummary(undefined);
     setArtworkProgress(null);
     try {
-      const paths: string[] = [];
-      let offset = 0;
-      while (true) {
-        const page = library.queries.listAlbums(offset, 100);
-        paths.push(...page.items.map(album => album.artworkUri).filter((path): path is string => !!path));
-        offset += page.items.length;
-        if (page.items.length === 0 || page.items.length < page.limit) break;
-      }
-      const downloadArtworkPath = createMobileArtwork(true, activeHost);
-      const result = await downloadLibraryArtwork(paths, path => downloadArtworkPath(path), {
+      const paths = collectAlbumArtworkPaths((offset, limit) => library.queries.listAlbums(offset, limit));
+      const artwork = { get: createMobileArtwork(true, activeHost) };
+      const result = await downloadArtworkBatch(artwork, paths, {
         signal: controller.signal,
         onProgress: setArtworkProgress,
       });
-      setArtworkSummary(controller.signal.aborted
+      setArtworkSummary(result.aborted
         ? `Artwork download cancelled (${result.completed} / ${result.total}).`
         : `Artwork saved: ${result.cached} / ${result.total}${result.failed ? ` (${result.failed} failed)` : ""}.`);
       setArtworkRefresh(count => count + 1);
