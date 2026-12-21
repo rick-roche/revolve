@@ -74,7 +74,7 @@ describe("LibraryExplorer search type filter", () => {
       renderArtwork={() => <View testID="detail-artwork" />} />);
 
     expect(screen.getByRole("header", { name: "Blue" })).toHaveStyle({ color: theme.dark.textPrimary });
-    expect(screen.getAllByText("Artist")[0]).toHaveStyle({ color: theme.dark.textSecondary });
+    expect(screen.getByText("Artist · 1 tracks")).toHaveStyle({ color: theme.dark.textSecondary });
     expect(screen.getByRole("button", { name: "Play album Blue" })).toHaveStyle({ backgroundColor: theme.dark.accent });
   });
 

@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { resolveColorScheme, TAB_BAR_CLEARANCE, theme } from "../../src/components/theme";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
 import { SonosArtwork } from "../../src/components/SonosArtwork";
+import { CompactEmptyState, SearchIcon } from "../../src/components/ui";
 
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import {
@@ -57,45 +58,48 @@ export default function SearchScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: TAB_BAR_CLEARANCE + 84 }}>
-        <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700", color: colors.textPrimary }}>Search</Text>
-        <TextInput
-          accessibilityLabel="Search local library"
-          placeholder="Albums, artists, tracks, genres"
-          returnKeyType="search"
-          value={query}
-          onChangeText={setQuery}
-          placeholderTextColor={colors.textSecondary}
-          style={{ minHeight: 48, backgroundColor: colors.surface, color: colors.textPrimary, borderRadius: 16, paddingHorizontal: 14 }}
-        />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, gap: 16, paddingBottom: TAB_BAR_CLEARANCE + 84 }}>
+        <Text accessibilityRole="header" style={{ fontSize: 30, lineHeight: 36, letterSpacing: -0.5, fontWeight: "700", color: colors.textPrimary }}>Search</Text>
+        <View style={{ minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10, backgroundColor: colors.surface, borderRadius: 10, borderWidth: 1, borderColor: colors.hairline, paddingHorizontal: 12 }}>
+          <SearchIcon color={colors.textTertiary} />
+          <TextInput
+            accessibilityLabel="Search local library"
+            placeholder="Albums, artists, tracks, genres"
+            returnKeyType="search"
+            value={query}
+            onChangeText={setQuery}
+            placeholderTextColor={colors.textSecondary}
+            style={{ minHeight: 42, flex: 1, color: colors.textPrimary }}
+          />
+          {query.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} style={{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }}><Text style={{ color: colors.textSecondary, fontSize: 20 }}>×</Text></Pressable>}
+        </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" contentContainerStyle={{ gap: 8 }}>
           {(["All", "Albums", "Artists", "Tracks", "Genres"] as const).map(option => (
             <Pressable key={option} accessibilityRole="button" accessibilityState={{ selected: category === option }} onPress={() => setCategory(option)}
-              style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 16, borderRadius: 20, backgroundColor: category === option ? colors.raised : colors.surface, borderWidth: 1, borderColor: category === option ? colors.accent : colors.border }}>
-              <Text style={{ color: colors.textPrimary }}>{option}</Text>
+              style={{ minHeight: 40, justifyContent: "center", paddingHorizontal: 16, borderRadius: 20, backgroundColor: category === option ? colors.accent : colors.surface, borderWidth: category === option ? 0 : 1, borderColor: colors.hairline }}>
+              <Text style={{ color: category === option ? colors.onAccent : colors.textPrimary, fontWeight: category === option ? "700" : "500" }}>{option}</Text>
             </Pressable>
           ))}
         </ScrollView>
         {!library && !error && <ActivityIndicator color={colors.accent} accessibilityLabel="Opening local library" />}
         {error && <Text accessibilityRole="alert" style={{ color: colors.textPrimary }}>{error}</Text>}
-        {library && !library.getRevision() && <Text style={{ color: colors.textSecondary }}>Your local library is empty. Import music from the Library tab to search it.</Text>}
+        {library && !library.getRevision() && <CompactEmptyState message="Your local library is empty. Import music from the Library tab to search it." />}
         {settledQuery.length > 0 && visibleGroups.every(group => group.items.length === 0) && Boolean(library?.getRevision()) && (
-          <Text style={{ color: colors.textSecondary }}>No matches for “{settledQuery}”</Text>
+          <CompactEmptyState message={`No matches for “${settledQuery}”`} />
         )}
         {visibleGroups.map(group => group.items.length > 0 && (
-          <View key={group.title} style={{ gap: 6 }}>
-            <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: "700", color: colors.textPrimary }}>{group.title}</Text>
+          <View key={group.title} style={{ gap: 0 }}>
+            <Text accessibilityRole="header" style={{ fontSize: 18, lineHeight: 24, fontWeight: "600", color: colors.textPrimary, paddingBottom: 8 }}>{group.title}</Text>
             {group.items.map(item => (
               <Pressable
                 key={item.key}
                 accessibilityRole="button"
                 accessibilityLabel={item.label}
                 onPress={() => router.push(item.route())}
-                style={{ minHeight: 48, justifyContent: "center", backgroundColor: colors.surface, borderRadius: 16, padding: 12, ...(group.title === "Albums" ? { flexDirection: "row" as const, alignItems: "center" as const, gap: 10 } : {}) }}
+                style={{ minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.hairline }}
               >
-                {group.title === "Albums" && <SonosArtwork path={item.artworkUri} label={item.label} seed={item.key} size={44} demo={mode === "demo"} />}
-                {group.title === "Artists" && <SonosArtwork path={item.artworkUri} {...(item.artworkUris ? { paths: item.artworkUris } : {})} label={item.label} seed={item.key} size={44} circular demo={mode === "demo"} />}
-                <Text style={{ color: colors.textPrimary }}>{item.label}</Text>
+                {group.title !== "Genres" && <SonosArtwork path={item.artworkUri} {...(item.artworkUris ? { paths: item.artworkUris } : {})} label={item.label} seed={item.key} size={48} circular={group.title === "Artists"} demo={mode === "demo"} />}
+                <Text numberOfLines={2} style={{ flex: 1, color: colors.textPrimary, fontSize: 15, lineHeight: 20, fontWeight: "500" }}>{item.label}</Text>
               </Pressable>
             ))}
           </View>

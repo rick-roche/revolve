@@ -26,7 +26,7 @@ const size = 50;
 /** Cached, local-only library explorer. The composition root supplies query and playback dependencies. */
 export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, initialGenreId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum, favourites }: Props) {
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
-  const card = { paddingHorizontal: 12, paddingVertical: 8, marginVertical: 3, backgroundColor: palette.surface, borderRadius: 20, borderColor: palette.border, borderWidth: 1 };
+  const card = { paddingHorizontal: 12, paddingVertical: 8, marginVertical: 3, backgroundColor: palette.surface, borderRadius: 10, borderColor: palette.hairline, borderWidth: 1 };
   const primaryText = { color: palette.textPrimary };
   const secondaryText = { color: palette.textSecondary };
   const { width } = useWindowDimensions();
@@ -398,9 +398,9 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
       </View>
     </View>
     : null;
-  return <View style={{ flex: 1, padding: 16, backgroundColor: palette.canvas }}>
-      {!albumId && <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: "700", color: palette.textPrimary }}>Library</Text>}
-    {!albumId && <TextInput accessibilityLabel="Search library" placeholder="Search albums, artists, genres, tracks" placeholderTextColor={palette.textSecondary} value={search} onChangeText={value => { setSearch(value); setSearchMode(true); }} style={{ backgroundColor: palette.surface, color: palette.textPrimary, paddingHorizontal: 14, minHeight: 46, borderRadius: 12, marginVertical: 8 }} />}
+  return <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 20, backgroundColor: palette.canvas }}>
+      {!albumId && <Text accessibilityRole="header" style={{ fontSize: 30, lineHeight: 36, letterSpacing: -0.5, fontWeight: "700", color: palette.textPrimary }}>Library</Text>}
+    {!albumId && <TextInput accessibilityLabel="Search library" placeholder="Search albums, artists, genres, tracks" placeholderTextColor={palette.textSecondary} value={search} onChangeText={value => { setSearch(value); setSearchMode(true); }} style={{ backgroundColor: palette.surface, color: palette.textPrimary, paddingHorizontal: 14, minHeight: 44, borderWidth: 1, borderColor: palette.hairline, borderRadius: 10, marginVertical: 8 }} />}
       {!albumId && (trackId || artistDetailId || searchMode || favouritesMode || page.genreId) ? <Pressable accessibilityRole="button" onPress={back} style={card}><Text style={primaryText}>{trackId ? trackOriginSearch ? "Back to search results" : artistDetailId ? "Back to artist" : page.genreId ? "Back to genre" : "Back to library" : artistDetailId ? artistOriginSearch ? "Back to search results" : "Back to library" : page.genreId && genreOriginSearch ? "Back to search results" : "Back to library"}</Text></Pressable> : null}
       {!albumId && !trackId && !artistDetailId && !searchMode && !favouritesMode && !page.genreId && <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityRole="tablist" style={{ flexGrow: 0, marginVertical: 4 }}>
         {(["albums", "artists", "genres", "tracks", "favourites"] as const).map(entity => <Pressable key={entity} accessibilityRole="button" accessibilityState={{ selected: entity === (favouritesMode ? "favourites" : page.entity) }} onPress={() => {
@@ -412,7 +412,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
             setFavouritesMode(false);
             setPage({ entity, offset: 0 });
           }
-        }} style={[card, { backgroundColor: entity === page.entity && !favouritesMode ? palette.raised : palette.canvas }]}><Text style={primaryText}>{shortcutTitle(entity)}</Text></Pressable>)}
+         }} style={[card, { borderRadius: 999, backgroundColor: entity === page.entity && !favouritesMode ? palette.accent : palette.canvas, borderColor: entity === page.entity && !favouritesMode ? palette.accent : palette.hairline }]}><Text style={{ color: entity === page.entity && !favouritesMode ? palette.onAccent : palette.textPrimary, fontWeight: entity === page.entity && !favouritesMode ? "700" : "500" }}>{shortcutTitle(entity)}</Text></Pressable>)}
       </ScrollView>}
       {!albumId && !searchMode && !favouritesMode && !page.artistId && !page.genreId && page.entity === "albums" && <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: 4, marginBottom: 6 }}>
         {(["grid", "list"] as const).map(layout => <Pressable key={layout} accessibilityRole="button" accessibilityLabel={layout === "grid" ? "Grid view" : "List view"} accessibilityState={{ selected: albumLayout === layout }}
@@ -466,12 +466,11 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
               </Pressable>
               <Text numberOfLines={1} style={[secondaryText, { flex: 1, textAlign: "right" }]}>Album detail</Text>
             </View>
-            <View style={{ alignItems: "center", paddingVertical: 16 }}>
-              {renderArtwork?.({ title: detail.title, artworkUri: detail.artworkUri, size: Math.min(220, width - 64) })}
-            </View>
-            <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: 24, fontWeight: "700", textAlign: "center" }}>{detail.title}</Text>
-            <Text style={{ color: palette.textSecondary, textAlign: "center", marginTop: 4 }}>{detail.artistName ?? "Unknown artist"}</Text>
-            <Text style={{ color: palette.textSecondary, textAlign: "center", marginTop: 4 }}>{detail.trackCount} tracks</Text>
+             <View style={{ alignItems: "center", paddingVertical: 12 }}>
+               {renderArtwork?.({ title: detail.title, artworkUri: detail.artworkUri, size: Math.min(240, width - 40) })}
+             </View>
+             <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontSize: 28, lineHeight: 33, fontWeight: "700" }}>{detail.title}</Text>
+             <Text style={[secondaryText, { fontSize: 16, lineHeight: 22, marginTop: 4 }]}>{detail.artistName ?? "Unknown artist"} · {detail.trackCount} tracks</Text>
           {favourites && <Pressable accessibilityRole="button" accessibilityState={{ selected: isFavourite }}
            onPress={() => {
              try {
@@ -482,19 +481,19 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
                setFavouriteError(true);
              }
            }} style={card}><Text style={primaryText}>{isFavourite ? "Remove from favourites" : "Add to favourites"}</Text></Pressable>}
-           {onPlayAlbum && <Pressable accessibilityRole="button" accessibilityLabel={`Play album ${detail.title}`} onPress={() => onPlayAlbum(albumId)} style={{ alignSelf: "center", backgroundColor: palette.accent, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 999, marginTop: 12 }}><Text style={{ color: palette.canvas, fontWeight: "700" }}>Play album</Text></Pressable>}
+            {onPlayAlbum && <Pressable accessibilityRole="button" accessibilityLabel={`Play album ${detail.title}`} onPress={() => onPlayAlbum(albumId)} style={{ alignSelf: "flex-start", backgroundColor: palette.accent, paddingHorizontal: 24, paddingVertical: 12, borderRadius: 999, marginTop: 12 }}><Text style={{ color: palette.onAccent, fontWeight: "700" }}>Play album</Text></Pressable>}
            </View>
        </View> : albumFilterHeader}
        renderItem={({ item }) => item.heading
-       ? <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontWeight: "700", fontSize: 18, paddingVertical: 8 }}>{item.label}</Text>
-        : item.albums ? <View style={{ flexDirection: "row", gap: 8 }}>{item.albums.map(album => <View key={album.id} style={{ width: gridCellWidth, padding: 8, backgroundColor: palette.surface, borderRadius: 10 }}>
+        ? <Text accessibilityRole="header" style={{ color: palette.textPrimary, fontWeight: "600", fontSize: 20, lineHeight: 26, paddingTop: 16, paddingBottom: 8 }}>{item.label}</Text>
+         : item.albums ? <View style={{ flexDirection: "row", gap: 10 }}>{item.albums.map(album => <View key={album.id} style={{ width: gridCellWidth, paddingBottom: 12 }}>
          <Pressable accessibilityRole="button" accessibilityLabel={`${album.title} · ${album.artistName ?? "Unknown artist"}`} onPress={() => { setSearchOrigin(false); openAlbum(album.id, true); }}>
            {renderArtwork?.({ title: album.title, artworkUri: album.artworkUri, size: gridArtworkSize })}
-            <Text style={primaryText}>{album.title}</Text><Text style={secondaryText}>{album.artistName ?? "Unknown artist"}</Text>
+             <Text numberOfLines={2} style={{ color: palette.textPrimary, fontSize: 14, lineHeight: 19, fontWeight: "500", marginTop: 8 }}>{album.title}</Text><Text numberOfLines={1} style={{ color: palette.textSecondary, fontSize: 13, lineHeight: 18 }}>{album.artistName ?? "Unknown artist"}</Text>
          </Pressable>
        </View>)}</View>
-         : <View style={[card, { flexDirection: "row", alignItems: "center", gap: 8 }]}>{item.album && renderArtwork?.({ title: item.album.title, artworkUri: item.album.artworkUri, size: 56 })}{item.artist && renderArtwork?.({ title: item.artist.name, artworkUri: item.artist.artworkUri, artworkUris: item.artist.artworkUris, circular: true, size: 56 })}{item.favouriteId && favourites && <Pressable accessibilityRole="button" accessibilityLabel={`${favourites.isFavourite(item.favouriteId) ? "Remove" : "Add"} ${item.label} favourite`} accessibilityState={{ selected: favourites.isFavourite(item.favouriteId) }} onPress={() => { try { const removing = favourites.isFavourite(item.favouriteId!); favourites.setFavourite(item.favouriteId!, !removing); setFavouriteError(false); if (favouritesMode && removing) setFavouritesOffset(0); setFavouriteVersion(value => value + 1); } catch { setFavouriteError(true); } }}><Text style={primaryText}>{favourites.isFavourite(item.favouriteId) ? "Remove from favourites" : "Add to favourites"}</Text></Pressable>}{item.unavailable && <Text style={secondaryText}>This item is no longer available in the local library.</Text>}{item.action
-        ? <Pressable accessibilityRole="button" accessibilityLabel={item.label} onPress={item.action} style={{ minHeight: 44, justifyContent: "center", flex: 1 }}><Text style={{ color: palette.textPrimary }}>{item.label}</Text></Pressable>
+          : <View style={{ minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: palette.hairline }}>{item.album && renderArtwork?.({ title: item.album.title, artworkUri: item.album.artworkUri, size: 56 })}{item.artist && renderArtwork?.({ title: item.artist.name, artworkUri: item.artist.artworkUri, artworkUris: item.artist.artworkUris, circular: true, size: 56 })}{item.favouriteId && favourites && <Pressable accessibilityRole="button" accessibilityLabel={`${favourites.isFavourite(item.favouriteId) ? "Remove" : "Add"} ${item.label} favourite`} accessibilityState={{ selected: favourites.isFavourite(item.favouriteId) }} onPress={() => { try { const removing = favourites.isFavourite(item.favouriteId!); favourites.setFavourite(item.favouriteId!, !removing); setFavouriteError(false); if (favouritesMode && removing) setFavouritesOffset(0); setFavouriteVersion(value => value + 1); } catch { setFavouriteError(true); } }}><Text style={primaryText}>{favourites.isFavourite(item.favouriteId) ? "Remove from favourites" : "Add to favourites"}</Text></Pressable>}{item.unavailable && <Text style={secondaryText}>This item is no longer available in the local library.</Text>}{item.action
+         ? <Pressable accessibilityRole="button" accessibilityLabel={item.label} onPress={item.action} style={{ minHeight: 44, justifyContent: "center", flex: 1 }}><Text style={{ color: palette.textPrimary, fontSize: 16, lineHeight: 22 }}>{item.label}</Text></Pressable>
         : <Text style={{ color: palette.textPrimary }}>{item.label}</Text>}</View>} />
       {!loading && !searchMode && !albumId && !artistDetailId && !favouritesMode && page.genreId && genreLoad?.status === "loaded" && <View style={{ flexDirection: "row" }}>
        {page.offset > 0 && <Pressable accessibilityRole="button" accessibilityLabel="Previous album page" onPress={() => setPage(value => ({ ...value, offset: Math.max(0, value.offset - size) }))} style={card}><Text style={primaryText}>Previous albums</Text></Pressable>}
