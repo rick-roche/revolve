@@ -70,7 +70,9 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const request = useRef<AbortController | null>(null);
   const artworkRequest = useRef<AbortController | null>(null);
   const activeHost = sonosSession?.activeRoom?.host ?? sonosHost ?? (library?.getSelectedSonosConnection().selectedHost ?? null);
-  const resolveArtwork = useMemo(() => createMobileArtwork(downloadArtwork, activeHost), [downloadArtwork, activeHost]);
+  const artworkHost = sonosSession?.status === "connected" ? (sonosSession.activeRoom?.host ?? activeHost) : activeHost;
+  const loadArtwork = (downloadArtwork || sonosSession?.status === "connected") && !!artworkHost;
+  const resolveArtwork = useMemo(() => createMobileArtwork(loadArtwork, artworkHost), [loadArtwork, artworkHost]);
 
   const refresh = useCallback(async (current: MobileLibrary) => {
     if (request.current) return;
@@ -285,7 +287,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
             <Text style={[styles.copy, { color: palette.textSecondary }]}>{opening ? "Opening library…" : syncing ? "Importing library…" : "Preparing playback…"}</Text>
           </View>
         )}
-        {!demo && syncing && <LibraryButton title="Cancel import" onPress={cancel} />}
+        {!demo && syncing && <LibraryButton title="Cancel import" onPress={cancel} palette={palette} />}
       </View>
       {artworkProgress && artworkRequest.current && <View style={{ height: 4, backgroundColor: palette.border }}>
         <View style={{ height: 4, width: `${artworkProgress.completed / artworkProgress.total * 100}%`, backgroundColor: palette.accent }} />
@@ -293,13 +295,13 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       {library && revision && (
         playlistsMode
           ? <View style={{ padding: 16, gap: 12 }}>
-            <LibraryButton title="Back to Library" onPress={() => setPlaylistsMode(false)} />
+            <LibraryButton title="Back to Library" onPress={() => setPlaylistsMode(false)} palette={palette} />
             <PlaylistBrowser library={library} />
-            <LibraryButton title="Manage playlists in Mixes" onPress={onManageMixes} />
+            <LibraryButton title="Manage playlists in Mixes" onPress={onManageMixes} palette={palette} />
           </View>
           :
         <View style={{ flex: 1 }}>
-        <LibraryButton title={(() => { try { return `Playlists (${library.countPlaylists()})`; } catch { return "Playlists"; } })()} onPress={() => setPlaylistsMode(true)} />
+        <LibraryButton title={(() => { try { return `Playlists (${library.countPlaylists()})`; } catch { return "Playlists"; } })()} onPress={() => setPlaylistsMode(true)} palette={palette} />
         <LibraryExplorer key={`${revision}:${artworkRefresh}`} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
           onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
           favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
@@ -341,6 +343,7 @@ export default function LibraryScreen() {
 
 function LibraryScreenContent({ params }: { params: LibraryRouteParams }) {
   const router = useRouter();
+  const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   const requestedMode = resolveLibraryScreenMode(params.mode, __DEV__);
   const routeKey = librarySelectionKey({
     mode: requestedMode,
@@ -358,7 +361,7 @@ function LibraryScreenContent({ params }: { params: LibraryRouteParams }) {
   if (currentSelection !== selection) setSelection(currentSelection);
   const { mode } = currentSelection;
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={[styles.screen, { backgroundColor: palette.canvas }]}>
       <LibraryContent key={`${mode}:${routeKey}`} mode={mode} allowDemo={__DEV__} onManageMixes={() => router.push("/(tabs)/mixes?mode=cached")}
         albumId={currentSelection.showSelection && typeof params.albumId === "string" ? params.albumId : undefined}
         artistId={currentSelection.showSelection && typeof params.artistId === "string" ? params.artistId : undefined}
@@ -376,7 +379,7 @@ function LibraryScreenContent({ params }: { params: LibraryRouteParams }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#f8f8fb" },
+  screen: { flex: 1 },
   navigation: { alignItems: "flex-start", paddingHorizontal: 16 },
   controls: { gap: 8, padding: 16 },
   copy: { color: "#515a6d", fontSize: 16 },

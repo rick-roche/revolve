@@ -19,6 +19,9 @@ export function AlbumArtwork({ uri, label, seed, size = 56, circular = false, on
 }) {
   const [failed, setFailed] = useState(false);
   const colors = theme[resolveColorScheme("system", useColorScheme())];
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
   const placeholder = () => {
     const stableSeed = seed || label || "Revolve";
     return <View testID="artwork-placeholder" accessible accessibilityRole="image" accessibilityLabel={`${label} artwork unavailable`}

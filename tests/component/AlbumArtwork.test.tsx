@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { CachedAlbumArtwork } from "../../src/components/AlbumArtwork";
+import { AlbumArtwork, CachedAlbumArtwork } from "../../src/components/AlbumArtwork";
 
 describe("album artwork", () => {
   it("announces unavailable artwork when no URI is supplied", () => {
@@ -27,6 +27,17 @@ describe("album artwork", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("image", { name: "Kind of Blue artwork unavailable" })).toBeTruthy();
+    });
+  });
+
+  it("retries an image when its URI changes after a load failure", () => {
+    const { rerender } = render(<AlbumArtwork uri="file:///broken.jpg" label="Kind of Blue" />);
+    fireEvent(screen.getByLabelText("Kind of Blue album artwork"), "onError");
+    expect(screen.getByRole("image", { name: "Kind of Blue artwork unavailable" })).toBeTruthy();
+
+    rerender(<AlbumArtwork uri="file:///working.jpg" label="Kind of Blue" />);
+    expect(screen.getByLabelText("Kind of Blue album artwork")).toHaveProp("source", {
+      uri: "file:///working.jpg",
     });
   });
 
