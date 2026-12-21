@@ -5,6 +5,30 @@ import { publishCatalogue } from "../catalogue-publisher";
 import { createLibraryQueries } from "../library-queries";
 
 describe("published catalogue queries", () => {
+  it("returns up to four distinct album artwork paths for artists, preferring their own albums", () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    publishCatalogue(db, { providerId: "fixture", revision: "artist-artwork", snapshot: {
+      artists: [{ sourceKey: "artist", name: "Artist" }, { sourceKey: "guest", name: "Guest" }],
+      genres: [],
+      albums: [
+        { sourceKey: "own-z", title: "Own Z", albumArtistKey: "artist", artworkUri: "shared" },
+        { sourceKey: "own-a", title: "Own A", albumArtistKey: "artist", artworkUri: "own-a" },
+        { sourceKey: "own-b", title: "Own B", albumArtistKey: "artist", artworkUri: "own-b" },
+        { sourceKey: "own-c", title: "Own C", albumArtistKey: "artist", artworkUri: "own-c" },
+        { sourceKey: "own-d", title: "Own D", albumArtistKey: "artist", artworkUri: "own-d" },
+        { sourceKey: "guest", title: "Guest", albumArtistKey: "guest", artworkUri: "guest-art" },
+      ],
+      tracks: [{ sourceKey: "guest-track", albumKey: "guest", title: "Guest track", artistKeys: ["artist"], playableRef: "fixture" }],
+    } }, { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: (() => { let n = 0; return () => `art-${++n}`; })() });
+    const queries = createLibraryQueries(db);
+    expect(queries.listArtists().items.find(artist => artist.id === "art-1")).toMatchObject({
+      artworkUris: ["own-a", "own-b", "own-c", "own-d"],
+      artworkUri: "own-a",
+    });
+    db.close();
+  });
+
   it("keeps stable IDs as deterministic ties across artist and year page boundaries", () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);
@@ -168,7 +192,7 @@ describe("published catalogue queries", () => {
     expect(q.getTrack("id-4")).toMatchObject({ id: "id-4", albumId: "id-3", title: "Army of Me", trackNumber: 1, durationSeconds: 240, albumTitle: "Post – Live", albumArtistName: "Björk" });
     expect(q.getTrack("not-cached")).toBeUndefined();
     expect(q.listTracks(0, 10, { albumId: "id-3" }).items).toHaveLength(1);
-    expect(q.getArtist("id-1")).toEqual({ id: "id-1", name: "Björk", sortName: "Björk", artworkUri: null });
+    expect(q.getArtist("id-1")).toEqual({ id: "id-1", name: "Björk", sortName: "Björk", artworkUri: null, artworkUris: [] });
     expect(q.getGenre("id-2")?.albums).toHaveLength(1);
     expect(q.search('Björk" OR *').artists).toHaveLength(0);
     expect(q.search("bjork").artists).toHaveLength(1);

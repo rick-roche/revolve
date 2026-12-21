@@ -7,6 +7,27 @@ import { expect, it } from "vitest";
 import { createCachedLibrary } from "../../application/cached-library";
 import { createDemoCatalogueSource } from "../../providers/simulator/catalogue-source";
 import { NodeSqliteDatabase } from "../node-driver";
+import { readHomeRails } from "../home-rails";
+import { migrate } from "../migrations";
+import { publishCatalogue } from "../catalogue-publisher";
+import { ensureDefaultHomeSections } from "../home-sections";
+
+it("populates random artist Home cards with album artwork", () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    migrate(db);
+    publishCatalogue(db, { providerId: "fixture", revision: "home-artist-art", snapshot: {
+      artists: [{ sourceKey: "artist", name: "Fixture Artist" }], genres: [],
+      albums: [{ sourceKey: "album", title: "Fixture Album", albumArtistKey: "artist", artworkUri: "album-cover" }],
+      tracks: [],
+    } }, deps);
+    ensureDefaultHomeSections(db, "2026-01-01");
+    const artist = readHomeRails(db, "home-artist-art", deps.clock.now(), { railId: "random-artists" })[0]?.items[0];
+    expect(artist).toMatchObject({ artworkUris: ["album-cover"], artworkUri: "album-cover" });
+  } finally {
+    db.close();
+  }
+});
 
 const deps = { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: () => crypto.randomUUID() };
 const nodeSha256 = async (text: string) => createHash("sha256").update(text).digest("hex");

@@ -4,7 +4,7 @@ import { z } from "zod";
 export type LibraryEntity = "albums" | "artists" | "genres" | "tracks";
 export interface Page<T> { items: T[]; offset: number; limit: number }
 export interface AlbumDto { id: string; title: string; artworkUri: string | null; releaseYear: number | null; trackCount: number; artistId: string | null; artistName: string | null }
-export interface ArtistDto { id: string; name: string; sortName: string; artworkUri: string | null }
+export interface ArtistDto { id: string; name: string; sortName: string; artworkUri: string | null; artworkUris: string[] }
 export interface GenreDto { id: string; name: string }
 export interface TrackDto { id: string; albumId: string; title: string; discNumber: number | null; trackNumber: number | null; durationSeconds: number | null; albumTitle: string; albumArtistName: string | null }
 export interface AlbumDetailDto extends AlbumDto { genres: GenreDto[] }
@@ -12,7 +12,6 @@ export interface GenreDetailDto extends GenreDto { albums: AlbumDto[]; tracks: T
 export interface LibrarySearchResult { albums: AlbumDto[]; artists: ArtistDto[]; genres: GenreDto[]; tracks: TrackDto[] }
 export interface FavouriteDto { id: string; kind: "album" | "artist" | "track"; label: string; available: boolean; albumId?: string }
 const albumSchema = z.object({ id: z.string(), title: z.string(), artworkUri: z.string().nullable(), releaseYear: z.number().nullable(), trackCount: z.number(), artistId: z.string().nullable(), artistName: z.string().nullable() });
-const artistSchema = z.object({ id: z.string(), name: z.string(), sortName: z.string(), artworkUri: z.string().nullable() });
 const genreSchema = z.object({ id: z.string(), name: z.string() });
 const trackSchema = z.object({ id: z.string(), albumId: z.string(), title: z.string(), discNumber: z.number().nullable(), trackNumber: z.number().nullable(), durationSeconds: z.number().nullable(), albumTitle: z.string(), albumArtistName: z.string().nullable() });
 const favouriteSchema = z.object({
@@ -29,6 +28,41 @@ const pageArgs = (offset: number, limit: number): SqlValue[] => {
 
 /** Read-only typed queries over the currently published local catalogue. */
 export function createLibraryQueries(db: SqlDatabase) {
+  function withArtistArtwork(rows: unknown[]): ArtistDto[] {
+    const artists = z.array(z.object({ id: z.string(), name: z.string(), sortName: z.string(), artworkUri: z.string().nullable() })).parse(rows);
+    if (!artists.length) return [];
+    const ids = artists.map(artist => artist.id);
+    const artwork = db.prepare(`SELECT artist_id, artwork_uri FROM (
+      SELECT artist_id, artwork_uri,
+        ROW_NUMBER() OVER (PARTITION BY artist_id ORDER BY own_first,
+          album_title COLLATE NOCASE, album_id) AS rank
+      FROM (
+      SELECT ar.identity_id AS artist_id, al.artwork_uri,
+        MIN(CASE WHEN al.album_artist_id=ar.identity_id THEN 0 ELSE 1 END) AS own_first,
+        MIN(al.title) AS album_title, MIN(al.identity_id) AS album_id
+      FROM artists ar
+      JOIN albums al ON al.artwork_uri IS NOT NULL AND (
+        al.album_artist_id=ar.identity_id OR EXISTS (
+          SELECT 1 FROM tracks t JOIN track_artists ta ON ta.track_id=t.identity_id
+          WHERE t.album_id=al.identity_id AND ta.artist_id=ar.identity_id
+        )
+      )
+      WHERE ar.identity_id IN (${ids.map(() => "?").join(",")})
+      GROUP BY ar.identity_id, al.artwork_uri
+      )
+    ) WHERE rank <= 4 ORDER BY artist_id, rank`).all(...ids);
+    const paths = new Map<string, string[]>();
+    for (const row of artwork) {
+      if (typeof row.artist_id !== "string" || typeof row.artwork_uri !== "string") continue;
+      const list = paths.get(row.artist_id) ?? [];
+      if (!list.includes(row.artwork_uri)) list.push(row.artwork_uri);
+      paths.set(row.artist_id, list);
+    }
+    return artists.map(artist => {
+      const artworkUris = paths.get(artist.id) ?? [];
+      return { ...artist, artworkUri: artist.artworkUri ?? artworkUris[0] ?? null, artworkUris };
+    });
+  }
   function listAlbums(offset = 0, limit = 50, filters: { artistId?: string; genreId?: string; sort?: "title" | "artist" | "year" } = {}): Page<AlbumDto> {
     const args: SqlValue[] = [];
     const where: string[] = [];
@@ -43,10 +77,10 @@ export function createLibraryQueries(db: SqlDatabase) {
     return { items: z.array(albumSchema).parse(db.prepare(`SELECT a.identity_id AS id, a.title, a.artwork_uri AS artworkUri, a.release_year AS releaseYear, a.track_count AS trackCount, a.album_artist_id AS artistId, ar.name AS artistName FROM albums a LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...args, ...paging)), offset, limit };
   }
   function listArtists(offset = 0, limit = 50): Page<ArtistDto> {
-    return { items: z.array(artistSchema).parse(db.prepare("SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists ORDER BY sort_name COLLATE NOCASE, identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
+    return { items: withArtistArtwork(db.prepare("SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists ORDER BY sort_name COLLATE NOCASE, identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
   }
   function listAlbumArtists(offset = 0, limit = 50): Page<ArtistDto> {
-    return { items: z.array(artistSchema).parse(db.prepare("SELECT ar.identity_id AS id, ar.name, ar.sort_name AS sortName, ar.artwork_uri AS artworkUri FROM artists ar WHERE EXISTS (SELECT 1 FROM albums a WHERE a.album_artist_id=ar.identity_id) ORDER BY ar.sort_name COLLATE NOCASE, ar.identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
+    return { items: withArtistArtwork(db.prepare("SELECT ar.identity_id AS id, ar.name, ar.sort_name AS sortName, ar.artwork_uri AS artworkUri FROM artists ar WHERE EXISTS (SELECT 1 FROM albums a WHERE a.album_artist_id=ar.identity_id) ORDER BY ar.sort_name COLLATE NOCASE, ar.identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
   }
   function listAlbumGenres(offset = 0, limit = 50): Page<GenreDto> {
     return { items: z.array(genreSchema).parse(db.prepare("SELECT g.identity_id AS id, g.name FROM (SELECT genre_id FROM album_genres UNION SELECT tg.genre_id FROM track_genres tg JOIN tracks t ON t.identity_id=tg.track_id JOIN albums a ON a.identity_id=t.album_id) eligible JOIN genres g ON g.identity_id=eligible.genre_id ORDER BY g.name COLLATE NOCASE, g.identity_id LIMIT ? OFFSET ?").all(...pageArgs(offset, limit))), offset, limit };
@@ -74,7 +108,7 @@ export function createLibraryQueries(db: SqlDatabase) {
   }
   function getArtist(id: string): ArtistDto | undefined {
     const artist = db.prepare("SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists WHERE identity_id=?").get(id);
-    return artist ? artistSchema.parse(artist) : undefined;
+    return artist ? withArtistArtwork([artist])[0] : undefined;
   }
   function getGenre(id: string): GenreDetailDto | undefined {
     const genre = db.prepare("SELECT identity_id AS id, name FROM genres WHERE identity_id=?").get(id);
@@ -104,7 +138,7 @@ export function createLibraryQueries(db: SqlDatabase) {
     const genreIds = ids("genre");
     const withIds = (found: string[]): string => found.map(() => "?").join(",");
     const albums = albumIds.length ? z.array(albumSchema).parse(db.prepare(`SELECT a.identity_id AS id, a.title, a.artwork_uri AS artworkUri, a.release_year AS releaseYear, a.track_count AS trackCount, a.album_artist_id AS artistId, ar.name AS artistName FROM albums a LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id WHERE a.identity_id IN (${withIds(albumIds)}) ORDER BY a.sort_title COLLATE NOCASE, a.identity_id`).all(...albumIds)) : [];
-    const artists = artistIds.length ? z.array(artistSchema).parse(db.prepare(`SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists WHERE identity_id IN (${withIds(artistIds)}) ORDER BY sort_name COLLATE NOCASE, identity_id`).all(...artistIds)) : [];
+    const artists = artistIds.length ? withArtistArtwork(db.prepare(`SELECT identity_id AS id, name, sort_name AS sortName, artwork_uri AS artworkUri FROM artists WHERE identity_id IN (${withIds(artistIds)}) ORDER BY sort_name COLLATE NOCASE, identity_id`).all(...artistIds)) : [];
     const tracks = trackIds.length ? z.array(trackSchema).parse(db.prepare(`SELECT t.identity_id AS id, t.album_id AS albumId, t.title, t.disc_number AS discNumber, t.track_number AS trackNumber, t.duration_seconds AS durationSeconds, al.title AS albumTitle, ar.name AS albumArtistName FROM tracks t JOIN albums al ON al.identity_id=t.album_id LEFT JOIN artists ar ON ar.identity_id=al.album_artist_id WHERE t.identity_id IN (${withIds(trackIds)}) ORDER BY al.sort_title COLLATE NOCASE, t.disc_number, t.track_number, t.title COLLATE NOCASE, t.identity_id`).all(...trackIds)) : [];
     const genres = genreIds.length ? z.array(genreSchema).parse(db.prepare(`SELECT identity_id AS id, name FROM genres WHERE identity_id IN (${withIds(genreIds)}) ORDER BY name COLLATE NOCASE, identity_id`).all(...genreIds)) : [];
     return { albums, artists, genres, tracks };

@@ -5,6 +5,7 @@ import type { SqlDatabase } from "./driver";
 import { executeMusicQuery } from "./query-executor";
 import { scoreRediscovery } from "../domain/rediscovery";
 import { createHomeSectionsStore, ensureDefaultHomeSections } from "./home-sections";
+import { createLibraryQueries } from "./library-queries";
 
 const rediscoverFallbackQuery = MusicQuerySchema.parse({
   version: 1,
@@ -18,6 +19,7 @@ type HomeCard = {
   entity: "album" | "artist" | "track";
   title: string;
   artworkUri: string | null;
+  artworkUris?: string[];
   subtitle?: string;
   detail?: string | undefined;
 };
@@ -85,6 +87,7 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
     WHERE a.identity_id IN (${albumIds.map(() => "?").join(",")})
   `).all(...albumIds);
   const metadata = new Map(z.array(albumMetadata).parse(metadataRows).map(row => [row.identity_id, row]));
+  const artistQueries = createLibraryQueries(db);
   const rediscoveryScores = new Map<string, number>();
   for (const rail of rails) {
     if (rail.id !== "rediscover") continue;
@@ -104,7 +107,15 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
     title: rail.title,
     isRandom: rail.isRandom,
     items: rail.entity === "artist" || rail.entity === "track"
-      ? rail.rows.map(row => ({ id: row.identity_id, entity: rail.entity, title: "name" in row ? row.name : row.title, artworkUri: row.artwork_uri }))
+      ? rail.rows.map(row => {
+        const artist = rail.entity === "artist" ? artistQueries.getArtist(row.identity_id) : undefined;
+        const artworkUris = artist?.artworkUris ?? [];
+        return {
+          id: row.identity_id, entity: rail.entity, title: "name" in row ? row.name : row.title,
+          artworkUri: artist?.artworkUri ?? row.artwork_uri,
+          ...(rail.entity === "artist" ? { artworkUris } : {}),
+        };
+      })
       : (rail.id === "rediscover" ? [...rail.rows].sort((a, b) =>
         (rediscoveryScores.get(a.identity_id) ?? Number.MAX_SAFE_INTEGER) -
         (rediscoveryScores.get(b.identity_id) ?? Number.MAX_SAFE_INTEGER)) : rail.rows).map(row => {
