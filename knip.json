@@ -1,5 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignoreBinaries": ["scripts/ios-install-device.sh"],
   "entry": [
     "app/**/*.{ts,tsx}",
     "plugins/*.js",

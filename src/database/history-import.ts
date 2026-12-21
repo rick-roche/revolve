@@ -3,7 +3,7 @@ import { normalizeQueryText } from "../domain/query/normalize-text";
 import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
 import { rebuildListeningStats } from "./listening-stats";
 
-export function matchObservationToTrack(db: SqlDatabase, obs: { artist: string; album?: string | null; track: string }): { status: "matched" | "unresolved"; trackId: string | null; evidence: string } {
+function matchObservationToTrack(db: SqlDatabase, obs: { artist: string; album?: string | null; track: string }): { status: "matched" | "unresolved"; trackId: string | null; evidence: string } {
   const artist = normalizeQueryText(obs.artist), album = obs.album ? normalizeQueryText(obs.album) : null, track = normalizeQueryText(obs.track);
   if (album) {
     const rows = db.prepare(`SELECT t.identity_id AS id FROM tracks t JOIN albums al ON al.identity_id=t.album_id

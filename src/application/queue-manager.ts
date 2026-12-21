@@ -73,7 +73,7 @@ export function createQueueManager({ provider, idGenerator }: { provider: Playba
   };
 }
 
-export function inspectQueueForSave(queue: QueueSnapshot, isLocalTrackId: (id: string) => boolean) {
+function inspectQueueForSave(queue: QueueSnapshot, isLocalTrackId: (id: string) => boolean) {
   const localTrackIds: string[] = [], externalItems = [];
   for (const item of queue.items) if (item.trackId && isLocalTrackId(item.trackId)) localTrackIds.push(item.trackId); else externalItems.push(item);
   return { trackIds: localTrackIds, externalItems };

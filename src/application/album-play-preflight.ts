@@ -2,7 +2,7 @@ import { AvailabilitySchema, type Availability, type PlayableItemSchema } from "
 type PlayableItem = import("zod").infer<typeof PlayableItemSchema>;
 
 /** Queue bound shared with the documented complete-album mix limit. */
-export const MAX_ALBUM_PLAY_TRACKS = 250;
+const MAX_ALBUM_PLAY_TRACKS = 250;
 
 export interface OrderedAlbumForPlay {
   id: string;

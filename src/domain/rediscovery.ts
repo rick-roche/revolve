@@ -1,6 +1,6 @@
 import { createSeededRandom } from "./random";
 
-export const REDISCOVERY_ALGORITHM_VERSION = "v1" as const;
+const REDISCOVERY_ALGORITHM_VERSION = "v1" as const;
 export type RediscoveryEntity = "album" | "track" | "artist";
 export type RediscoveryItem = { id: string; playCount: number; lastPlayedAt: Date; isFavourite: boolean; trackCount?: number };
 export type ScoredRediscoveryItem = { id: string; score: number; algorithmVersion: typeof REDISCOVERY_ALGORITHM_VERSION; reason: { lastPlayedAt: Date; playCount: number; isFavourite: boolean } };

@@ -1,8 +1,6 @@
 import { generateCatalogue } from "../providers/simulator/fixtures";
-import { createSonosAlbums, personalSonosHost } from "../providers/sonos/upnp-albums";
+import { createSonosAlbums } from "../providers/sonos/upnp-albums";
 import type { SonosFetch } from "../providers/sonos/upnp-soap";
-
-export { personalSonosHost };
 
 export type AlbumSessionAlbum = { id: string; title: string; artist: string };
 export type AlbumSessionTrack = { id: string; title: string; disc: number; position: number };

@@ -1,8 +1,8 @@
 import { createSeededRandom } from "./random";
 import { scoreRediscovery, type RediscoveryItem } from "./rediscovery";
 
-export const DEFAULT_MAX_TRACKS = 250;
-export const DEFAULT_MAX_ALBUMS = 20;
+const DEFAULT_MAX_TRACKS = 250;
+const DEFAULT_MAX_ALBUMS = 20;
 export type ShuffleTrack = { id: string; albumId: string; primaryArtistId: string; discNumber: number; trackNumber: number; playableRef: string; title: string };
 export type ShuffleAlbum = { id: string; title: string; tracks: readonly ShuffleTrack[]; orderVerified: boolean; playCount: number; lastPlayedAt: Date; isFavourite: boolean };
 export type ShufflePlan = { tracks: ShuffleTrack[]; totalEligibleCount: number; queuedCount: number; remainingEligibleCount: number; skippedAlbums: { id: string; reason: string }[]; disableNativeShuffle: boolean; unavoidableRepeats?: number; algorithmVersion?: "v1" };

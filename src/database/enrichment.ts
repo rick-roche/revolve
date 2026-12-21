@@ -1,8 +1,8 @@
 import type { SqlDatabase } from "./driver";
 import { parsePartialReleaseDate, type MusicBrainzMatch } from "../providers/musicbrainz/musicbrainz-client";
 
-export const POSITIVE_TTL_DAYS = 180;
-export const NEGATIVE_TTL_DAYS = 30;
+const POSITIVE_TTL_DAYS = 180;
+const NEGATIVE_TTL_DAYS = 30;
 type Deps = { clock: { now(): Date }; idGenerator: () => string };
 export async function runAlbumEnrichment(db: SqlDatabase, client: { lookupAlbum(query: { artist: string; album: string }, signal?: AbortSignal): Promise<MusicBrainzMatch> }, deps: Deps, options: { optIn: boolean; maxItems?: number; signal?: AbortSignal }) {
   const counts = { processed: 0, matched: 0, negative: 0, ambiguous: 0 };

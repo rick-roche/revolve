@@ -13,7 +13,7 @@ export type ListeningSession = {
   updatedAt: string;
 };
 
-export function computeQueueFingerprint(queue: QueueSnapshot): string {
+function computeQueueFingerprint(queue: QueueSnapshot): string {
   return queue.items.map(item => `${item.occurrenceId}:${item.trackId ?? ""}`).join("|");
 }
 

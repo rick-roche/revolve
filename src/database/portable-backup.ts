@@ -1,4 +1,4 @@
-export const MAX_BACKUP_BYTES = 10_000_000;
+const MAX_BACKUP_BYTES = 10_000_000;
 const tables = ["identities", "favourites", "listening_history", "playlists", "playlist_items", "home_sections", "app_settings"] as const;
 export type PersonalState = Record<(typeof tables)[number], Record<string, unknown>[]>;
 const excludedSettings = new Set(["sonos.connection", "installation_id"]);
