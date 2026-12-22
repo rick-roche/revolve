@@ -1,20 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PREBUILD=0
 LAUNCH=0
 DEVICE_ID="${IOS_DEVICE_ID:-}"
 
 usage() {
-  echo "Usage: $0 [--prebuild] [--device <id>] [--launch]" >&2
+  echo "Usage: $0 [--device <id>] [--launch]" >&2
 }
 
 while (($#)); do
   case "$1" in
-    --prebuild)
-      PREBUILD=1
-      shift
-      ;;
     --device)
       if (($# < 2)) || [[ -z "$2" ]]; then
         echo "Error: --device requires a device ID." >&2
@@ -36,9 +31,7 @@ while (($#)); do
   esac
 done
 
-if ((PREBUILD)) || [[ ! -d ios/revolve.xcworkspace ]]; then
-  CI=1 EXPO_NO_TELEMETRY=1 pnpm exec expo prebuild --platform ios
-fi
+CI=1 EXPO_NO_TELEMETRY=1 pnpm exec expo prebuild --platform ios --no-install
 
 DEVICE_JSON=""
 cleanup() {
