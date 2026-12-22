@@ -68,7 +68,13 @@ jest.mock("../../src/application/sonos-session-context", () => ({
   useOptionalSonosSession: () => mockSonosSession,
   useOptionalSonosSelector: (selector: (snapshot: unknown) => unknown, fallback: unknown) => {
     const { connect: _connect, disconnect: _disconnect, selectRoom: _selectRoom, refresh: _refresh, executeCommand: _executeCommand, ...snapshot } = mockSonosSession;
-    return selector ? selector(snapshot) : fallback;
+    if (!selector) return fallback;
+    const first = selector(snapshot);
+    const second = selector(snapshot);
+    if (!Object.is(first, second)) {
+      throw new Error("useOptionalSonosSelector selector must return a referentially stable value for the same snapshot.");
+    }
+    return first;
   },
   useOptionalSonosActions: () => ({ connect: mockSonosSession.connect, disconnect: mockSonosSession.disconnect, selectRoom: mockSonosSession.selectRoom, refresh: mockSonosSession.refresh, executeCommand: mockSonosSession.executeCommand }),
 }));

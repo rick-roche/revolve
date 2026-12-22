@@ -60,8 +60,9 @@ export function useOptionalSonosActions(): Pick<SonosSession, "connect" | "disco
     executeCommand: coordinator.executeCommand,
   }) : null, [coordinator]);
 }
+const noopSubscribe = () => () => {};
 export function useOptionalSonosSelector<T>(selector: (snapshot: SonosSessionSnapshot) => T, fallback: T): T {
   const coordinator = useContext(CoordinatorContext);
   const getSelected = useMemo(() => coordinator ? () => selector(coordinator.getSnapshot()) : () => fallback, [coordinator, selector, fallback]);
-  return useSyncExternalStore(coordinator?.subscribe ?? (() => () => {}), getSelected, getSelected);
+  return useSyncExternalStore(coordinator?.subscribe ?? noopSubscribe, getSelected, getSelected);
 }

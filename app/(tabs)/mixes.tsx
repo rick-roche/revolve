@@ -5,6 +5,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import { useOptionalSonosActions, useOptionalSonosSelector } from "../../src/application/sonos-session-context";
+import type { SonosSessionSnapshot } from "../../src/application/sonos-session-coordinator";
 import { createAlbumSession } from "../../src/application/album-session";
 import { prepareLibraryMixPlayback } from "../../src/application/library-playback";
 import { MixBuilder } from "../../src/components/mix-builder";
@@ -38,10 +39,15 @@ export default function MixesScreen({ mode: suppliedMode }: { mode?: string }) {
   return <MixesContent mode={requestedMode === "demo" ? "demo" : "cached"} palette={palette} />;
 }
 
+const selectSonosStatus = (snapshot: SonosSessionSnapshot) => snapshot.status;
+const selectPlaybackStatus = (snapshot: SonosSessionSnapshot) => snapshot.playbackState?.status;
+const selectPlaybackSource = (snapshot: SonosSessionSnapshot) => snapshot.playbackState?.source;
+
 function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (typeof theme)["light" | "dark"] }) {
   const router = useRouter();
-  const sonosStatus = useOptionalSonosSelector(snapshot => snapshot.status, "disconnected");
-  const sonosPlayback = useOptionalSonosSelector(snapshot => ({ status: snapshot.playbackState?.status, source: snapshot.playbackState?.source }), { status: undefined, source: undefined });
+  const sonosStatus = useOptionalSonosSelector(selectSonosStatus, "disconnected");
+  const playbackStatus = useOptionalSonosSelector(selectPlaybackStatus, undefined);
+  const playbackSource = useOptionalSonosSelector(selectPlaybackSource, undefined);
   const sonosActions = useOptionalSonosActions();
   const [library, setLibrary] = useState<Library>();
   const [published, setPublished] = useState(false);
@@ -68,7 +74,7 @@ function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (ty
       if (!alive.current) return;
       setPlaybackMessage(undefined);
       const requiresConfirmation = sonosStatus !== "connected"
-        || (sonosPlayback.status !== "stopped" && sonosPlayback.source !== "local");
+        || (playbackStatus !== "stopped" && playbackSource !== "local");
       const startPlayback = () => {
         if (!alive.current) return;
         busy.current = true;

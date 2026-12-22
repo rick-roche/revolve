@@ -8,6 +8,7 @@ import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from ".
 import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
 import { useOptionalSonosActions, useOptionalSonosSelector } from "../../src/application/sonos-session-context";
+import type { SonosSessionSnapshot } from "../../src/application/sonos-session-coordinator";
 import { SonosArtwork } from "../../src/components/SonosArtwork";
 import { useLibraryArtworkDownload } from "../../src/components/library/use-library-artwork-download";
 import { LibraryExplorer } from "../../src/components/library-explorer";
@@ -39,13 +40,18 @@ function LibraryButton({ title, onPress, disabled = false, palette }: {
   );
 }
 
+const selectSonosStatus = (snapshot: SonosSessionSnapshot) => snapshot.status;
+const selectPlaybackStatus = (snapshot: SonosSessionSnapshot) => snapshot.playbackState?.status ?? null;
+const selectPlaybackSource = (snapshot: SonosSessionSnapshot) => snapshot.playbackState?.source ?? null;
+const selectActiveRoomHost = (snapshot: SonosSessionSnapshot) => snapshot.activeRoom?.host ?? null;
+
 function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreId, onManageMixes }: {
   mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined; onManageMixes: () => void;
 }) {
-  const sonosStatus = useOptionalSonosSelector(snapshot => snapshot.status, "disconnected");
-  const playbackStatus = useOptionalSonosSelector(snapshot => snapshot.playbackState?.status ?? null, null);
-  const playbackSource = useOptionalSonosSelector(snapshot => snapshot.playbackState?.source ?? null, null);
-  const activeRoomHost = useOptionalSonosSelector(snapshot => snapshot.activeRoom?.host ?? null, null);
+  const sonosStatus = useOptionalSonosSelector(selectSonosStatus, "disconnected");
+  const playbackStatus = useOptionalSonosSelector(selectPlaybackStatus, null);
+  const playbackSource = useOptionalSonosSelector(selectPlaybackSource, null);
+  const activeRoomHost = useOptionalSonosSelector(selectActiveRoomHost, null);
   const sonosActions = useOptionalSonosActions();
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   const [library, setLibrary] = useState<MobileLibrary>();

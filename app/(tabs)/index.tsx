@@ -3,17 +3,23 @@ import { useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useOptionalSonosActions, useOptionalSonosSelector } from "../../src/application/sonos-session-context";
+import type { SonosSessionSnapshot } from "../../src/application/sonos-session-coordinator";
 import { HomeRails } from "../../src/components/home-rails";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
 import { ActionButton, BottomSheet, ChevronIcon, DiceIcon, HistoryIcon, IconButton, ListIcon, SettingsIcon, SheetMenuRow, ShuffleIcon, SlidersIcon, SpeakerDot } from "../../src/components/ui";
 import { contentMargin, radius, resolveColorScheme, TAB_BAR_CLEARANCE, theme, typeScale } from "../../src/components/theme";
 
+const selectStatus = (snapshot: SonosSessionSnapshot) => snapshot.status;
+const selectError = (snapshot: SonosSessionSnapshot) => snapshot.error;
+const selectTopology = (snapshot: SonosSessionSnapshot) => snapshot.topology;
+const selectActiveRoom = (snapshot: SonosSessionSnapshot) => snapshot.activeRoom;
+
 export default function HomeScreen() {
   const router = useRouter();
-  const status = useOptionalSonosSelector(snapshot => snapshot.status, "disconnected");
-  const error = useOptionalSonosSelector(snapshot => snapshot.error, null);
-  const topology = useOptionalSonosSelector(snapshot => snapshot.topology, null);
-  const activeRoom = useOptionalSonosSelector(snapshot => snapshot.activeRoom, null);
+  const status = useOptionalSonosSelector(selectStatus, "disconnected");
+  const error = useOptionalSonosSelector(selectError, null);
+  const topology = useOptionalSonosSelector(selectTopology, null);
+  const activeRoom = useOptionalSonosSelector(selectActiveRoom, null);
   const actions = useOptionalSonosActions();
   const { width } = useWindowDimensions();
   const palette = theme[resolveColorScheme("system", useColorScheme())];
