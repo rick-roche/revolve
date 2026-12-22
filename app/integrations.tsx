@@ -17,6 +17,14 @@ function closeSession(session: LibrarySession) {
   if (session.pending === 0) session.library.close();
 }
 
+function incrementPending(session: LibrarySession) {
+  session.pending += 1;
+}
+
+function decrementPending(session: LibrarySession) {
+  session.pending -= 1;
+}
+
 function clampRatio(ratio: number | null): number | null {
   if (ratio === null || !Number.isFinite(ratio)) return null;
   return Math.max(0, Math.min(1, ratio));
@@ -70,8 +78,6 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
 
   const lastFmAbortRef = useRef<AbortController | undefined>(undefined);
   const musicBrainzAbortRef = useRef<AbortController | undefined>(undefined);
-  const cancelLastFm = () => { lastFmAbortRef.current?.abort(); };
-  const cancelMusicBrainz = () => { musicBrainzAbortRef.current?.abort(); };
   const abortAllJobs = () => {
     lastFmAbortRef.current?.abort();
     musicBrainzAbortRef.current?.abort();
@@ -80,7 +86,10 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
   useEffect(() => {
     let lib: Library | undefined;
     let current: LibrarySession | undefined;
-    setLoading(true);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setLoading(true);
     setCoverageError(false);
     setSession(undefined);
     setAlbums([]);
@@ -135,7 +144,9 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       setCoverageError(true);
       setLoading(false);
     }
+    });
     return () => {
+      cancelled = true;
       abortAllJobs();
       if (current) {
         current.active = false;
@@ -214,7 +225,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       key={label}
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={fn}
+      onPress={() => fn()}
       style={[
         variant === "primary" ? primaryButton : variant === "danger" ? dangerButton : secondaryButton,
         flex ? { flex: 1 } : undefined,
@@ -334,14 +345,14 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     done: (value: T) => void,
     onError: (message: string) => void,
   ) => {
-    owner.pending += 1;
+    incrementPending(owner);
     try {
       const value = await task();
       if (owner.active) done(value);
     } catch {
       if (owner.active) onError("The integration request failed. Please try again.");
     } finally {
-      owner.pending -= 1;
+      decrementPending(owner);
       if (owner.closeRequested && owner.pending === 0) owner.library.close();
     }
   };
@@ -526,7 +537,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       return;
     }
     setPortableError("");
-    owner.pending += 1;
+    incrementPending(owner);
     try {
       const counts = await owner.library.importPortableHistory(format, text);
       if (owner.active) {
@@ -536,7 +547,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     } catch (e) {
       if (owner.active) setPortableError(e instanceof Error ? e.message : "Could not import history.");
     } finally {
-      owner.pending -= 1;
+      decrementPending(owner);
       if (owner.closeRequested && owner.pending === 0) owner.library.close();
     }
   };
@@ -659,11 +670,11 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
                   {!!lastFmError && renderInlineAlert(lastFmError)}
 
                   {syncing ? (
-                    renderButton("Cancel Last.fm sync", cancelLastFm, "danger")
+                    <Pressable accessibilityRole="button" accessibilityLabel="Cancel Last.fm sync" onPress={() => { lastFmAbortRef.current?.abort(); }} style={dangerButton}><Text style={{ color: colors.error, fontSize: typography.secondary, fontWeight: "600" }}>Cancel Last.fm sync</Text></Pressable>
                   ) : (
                     <View style={{ gap: spacing.sm }}>
-                      {continuation && renderButton("Continue Last.fm sync", () => sync(true), "primary")}
-                      {renderButton("Sync Last.fm now", () => sync(false), continuation ? "secondary" : "primary")}
+                      {continuation && <Pressable accessibilityRole="button" accessibilityLabel="Continue Last.fm sync" onPress={() => sync(true)} style={primaryButton}><Text style={{ color: colors.onAccent, fontSize: typography.secondary, fontWeight: "700" }}>Continue Last.fm sync</Text></Pressable>}
+                      <Pressable accessibilityRole="button" accessibilityLabel="Sync Last.fm now" onPress={() => sync(false)} style={continuation ? secondaryButton : primaryButton}><Text style={{ color: continuation ? colors.textPrimary : colors.onAccent, fontSize: typography.secondary, fontWeight: continuation ? "600" : "700" }}>Sync Last.fm now</Text></Pressable>
                     </View>
                   )}
 
@@ -807,8 +818,8 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
                   {!!musicBrainzError && renderInlineAlert(musicBrainzError)}
 
                   {enriching
-                    ? renderButton("Cancel enrichment", cancelMusicBrainz, "danger")
-                    : renderButton("Enrich release dates", enrich, "primary")}
+                    ? <Pressable accessibilityRole="button" accessibilityLabel="Cancel enrichment" onPress={() => { musicBrainzAbortRef.current?.abort(); }} style={dangerButton}><Text style={{ color: colors.error, fontSize: typography.secondary, fontWeight: "600" }}>Cancel enrichment</Text></Pressable>
+                    : <Pressable accessibilityRole="button" accessibilityLabel="Enrich release dates" onPress={() => enrich()} style={primaryButton}><Text style={{ color: colors.onAccent, fontSize: typography.secondary, fontWeight: "700" }}>Enrich release dates</Text></Pressable>}
                 </>
               )}
             </View>

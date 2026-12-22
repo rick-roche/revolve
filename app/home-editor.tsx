@@ -36,7 +36,7 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-  const libraryRef = useRef<Library | undefined>(undefined);
+  const [library, setLibrary] = useState<Library>();
   const generationRef = useRef(0);
   const promptRef = useRef(0);
   const mountedRef = useRef(false);
@@ -53,12 +53,8 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
     } catch {
       setSnapshot(undefined);
       const primaryError = "Home sections could not be loaded.";
-      if (libraryRef.current === current) {
-        libraryRef.current = undefined;
-        setError(closeLibrary(current) ? primaryError : `${primaryError} Library cleanup also failed.`);
-      } else {
-        setError(primaryError);
-      }
+      setLibrary(undefined);
+      setError(closeLibrary(current) ? primaryError : `${primaryError} Library cleanup also failed.`);
       return false;
     }
   }, []);
@@ -67,31 +63,34 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
     const generation = ++generationRef.current;
     mountedRef.current = true;
     promptRef.current += 1;
-    setSnapshot(undefined); setNames({}); setError(undefined); setLoading(true);
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setSnapshot(undefined); setNames({}); setError(undefined); setLoading(true);
+    });
     let current: Library | undefined;
     try {
       current = openMobileLibrary(mode === "demo" ? "demo" : "sonos");
-      libraryRef.current = current;
-      if (active) refresh(current);
+      queueMicrotask(() => { if (active && !cancelled) setLibrary(current); });
+      if (active) queueMicrotask(() => { if (active && !cancelled) refresh(current!); });
     } catch {
-      if (active) setError("Home library could not be opened.");
+      if (active) queueMicrotask(() => { if (active && !cancelled) setError("Home library could not be opened."); });
     }
-    if (active) setLoading(false);
+    if (active) queueMicrotask(() => { if (active && !cancelled) setLoading(false); });
     return () => {
+      cancelled = true;
       active = false;
       if (generationRef.current === generation) {
         generationRef.current += 1;
         promptRef.current += 1;
         mountedRef.current = false;
       }
-      if (libraryRef.current === current) {
-        libraryRef.current = undefined;
-        if (current) closeLibrary(current);
-      }
+      setLibrary(undefined);
+      if (current) closeLibrary(current);
     };
   }, [mode, refresh, retry]);
   const mutate = (action: (lib: Library) => void) => {
-    const current = libraryRef.current;
+    const current = library;
     if (!current) { setError("Home library is unavailable. Retry to load it."); return; }
     try {
       action(current);
@@ -102,12 +101,12 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
     setLoading(false);
   };
   const requestReset = () => {
-    const current = libraryRef.current;
+    const current = library;
     if (!current) { setError("Home library is unavailable. Retry to load it."); return; }
     const generation = generationRef.current;
     const prompt = ++promptRef.current;
     const isCurrentPrompt = () => mountedRef.current && generationRef.current === generation &&
-      promptRef.current === prompt && libraryRef.current === current;
+      promptRef.current === prompt && library === current;
     const dismiss = () => {
       if (isCurrentPrompt()) promptRef.current += 1;
     };
@@ -128,12 +127,12 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
       { cancelable: true, onDismiss: dismiss },
     );
   };
-  const buttonFor = (label: string, action: () => void, disabled = false) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={action} style={{ minHeight: 48, justifyContent: "center", padding: spacing.lg, backgroundColor: colors.surface, borderRadius: 12, opacity: disabled ? 0.5 : 1 }}><Text style={{ color: colors.textPrimary }}>{label}</Text></Pressable>;
+  const buttonFor = (label: string, action: () => void, disabled = false) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={() => action()} style={{ minHeight: 48, justifyContent: "center", padding: spacing.lg, backgroundColor: colors.surface, borderRadius: 12, opacity: disabled ? 0.5 : 1 }}><Text style={{ color: colors.textPrimary }}>{label}</Text></Pressable>;
   return <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}><ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md }}>
     {buttonFor("Home", () => router.canGoBack() ? router.back() : router.replace("/"))}
     <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.page, fontWeight: "700" }}>Edit Home</Text>
     {loading && <ActivityIndicator accessibilityLabel="Loading Home editor" />}
-    {error && <><Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>{!libraryRef.current && buttonFor("Retry", () => { setError(undefined); setRetry(value => value + 1); setLoading(true); })}</>}
+    {error && <><Text accessibilityRole="alert" style={{ color: colors.error }}>{error}</Text>{buttonFor("Retry", () => { setError(undefined); setRetry(value => value + 1); setLoading(true); })}</>}
     {!loading && snapshot?.sections.length === 0 && <Text style={{ color: colors.textSecondary }}>No Home sections yet. Add a built-in section or saved smart playlist.</Text>}
     {snapshot?.sections.map((section, index) => <View key={section.id} style={{ padding: spacing.lg, gap: spacing.sm, backgroundColor: colors.surface, borderRadius: 12 }}>
       <Text style={{ color: colors.textPrimary }}>{section.title} · {section.enabled ? "Shown" : "Hidden"}</Text>
@@ -150,6 +149,6 @@ function HomeEditorContent({ mode }: { mode: Mode }) {
      <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.section }}>Add saved smart playlist</Text>
     {snapshot?.playlists.filter(p => p.kind === "smart").map(p => buttonFor(`Pin ${p.name} to Home`, () => mutate(lib => lib.pinPlaylistToHome(p.id)), p.pinned))}
     {snapshot && snapshot.playlists.every(p => p.kind !== "smart") && <Text>No saved smart playlists to add.</Text>}
-    {buttonFor("Reset to defaults", requestReset)}
+    <Pressable accessibilityRole="button" accessibilityLabel="Reset to defaults" onPress={requestReset} style={{ minHeight: 48, justifyContent: "center", padding: spacing.lg, backgroundColor: colors.surface, borderRadius: 12 }}><Text style={{ color: colors.textPrimary }}>Reset to defaults</Text></Pressable>
   </ScrollView></SafeAreaView>;
 }
