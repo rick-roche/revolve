@@ -35,8 +35,14 @@ export default function SearchScreen() {
 
   useEffect(() => {
     const lease = acquireSearchLibrary(mode, () => openMobileLibrary(mode));
-    setLibraryState(lease);
-    return lease.close;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setLibraryState(lease);
+    });
+    return () => {
+      active = false;
+      lease.close();
+    };
   }, [mode]);
 
   useEffect(() => {

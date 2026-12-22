@@ -112,14 +112,22 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     try {
       opened = openMobileLibrary(mode);
       const cachedRevision = opened.getRevision();
-      setRevision(cachedRevision);
-      setSonosHost(opened.getActiveSonosHost());
-      setLibrary(opened);
-      if (mode === "demo" && cachedRevision === null) void refresh(opened);
+      const current = opened;
+      queueMicrotask(() => {
+        if (!alive.current) return;
+        setRevision(cachedRevision);
+        setSonosHost(current.getActiveSonosHost());
+        setLibrary(current);
+        if (mode === "demo" && cachedRevision === null) void refresh(current);
+      });
     } catch {
-      setMessage("Couldn’t open the local library. Your existing data has been kept.");
+      queueMicrotask(() => {
+        if (alive.current) setMessage("Couldn’t open the local library. Your existing data has been kept.");
+      });
     } finally {
-      setOpening(false);
+      queueMicrotask(() => {
+        if (alive.current) setOpening(false);
+      });
     }
     return () => {
       alive.current = false;

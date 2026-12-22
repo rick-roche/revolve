@@ -11,12 +11,12 @@ export default function RootLayout() {
     try {
       library = openMobileLibrary("sonos");
       const preference = library.getAppearancePreference();
-      Appearance.setColorScheme(preference === "system" ? null : preference);
+      Appearance.setColorScheme(preference === "system" ? "unspecified" : preference);
     } catch {
-      setStartupError("Appearance settings could not be restored. Check Settings.");
+      queueMicrotask(() => setStartupError("Appearance settings could not be restored. Check Settings."));
     } finally {
       try { library?.close(); }
-      catch { setStartupError("Settings could not be closed. Restart the app if problems persist."); }
+      catch { queueMicrotask(() => setStartupError("Settings could not be closed. Restart the app if problems persist.")); }
     }
   }, []);
 

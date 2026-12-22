@@ -58,8 +58,16 @@ function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (ty
   useEffect(() => {
     alive.current = true;
     let current: Library | undefined;
-    try { current = openMobileLibrary(mode === "demo" ? "demo" : "sonos"); setLibrary(current); setPublished(current.getRevision() !== null); }
-    catch { setPublished(false); }
+    try {
+      current = openMobileLibrary(mode === "demo" ? "demo" : "sonos");
+      const opened = current;
+      queueMicrotask(() => {
+        if (!alive.current) return;
+        setLibrary(opened);
+        setPublished(opened.getRevision() !== null);
+      });
+    }
+    catch { queueMicrotask(() => { if (alive.current) setPublished(false); }); }
     return () => { alive.current = false; current?.close(); };
   }, [mode]);
   const playMix = async (plan: ShufflePlan) => {
