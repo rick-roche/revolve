@@ -4,7 +4,7 @@ import { Alert, Text, Pressable, View, useColorScheme } from "react-native";
 import { fetch as expoFetch } from "expo/fetch";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../../src/application/mobile-library";
-import { useOptionalSonosSession } from "../../src/application/sonos-session-context";
+import { useOptionalSonosActions, useOptionalSonosSelector } from "../../src/application/sonos-session-context";
 import { createAlbumSession } from "../../src/application/album-session";
 import { prepareLibraryMixPlayback } from "../../src/application/library-playback";
 import { MixBuilder } from "../../src/components/mix-builder";
@@ -40,7 +40,9 @@ export default function MixesScreen({ mode: suppliedMode }: { mode?: string }) {
 
 function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (typeof theme)["light" | "dark"] }) {
   const router = useRouter();
-  const sonosSession = useOptionalSonosSession();
+  const sonosStatus = useOptionalSonosSelector(snapshot => snapshot.status, "disconnected");
+  const sonosPlayback = useOptionalSonosSelector(snapshot => ({ status: snapshot.playbackState?.status, source: snapshot.playbackState?.source }), { status: undefined, source: undefined });
+  const sonosActions = useOptionalSonosActions();
   const [library, setLibrary] = useState<Library>();
   const [published, setPublished] = useState(false);
   const [playbackMessage, setPlaybackMessage] = useState<string>();
@@ -65,14 +67,14 @@ function MixesContent({ mode, palette }: { mode: "cached" | "demo"; palette: (ty
       const prepared = await prepareLibraryMixPlayback(plan.tracks, library.getPlaybackSource, session);
       if (!alive.current) return;
       setPlaybackMessage(undefined);
-      const requiresConfirmation = sonosSession?.status !== "connected"
-        || (sonosSession.playbackState?.status !== "stopped" && sonosSession.playbackState?.source !== "local");
+      const requiresConfirmation = sonosStatus !== "connected"
+        || (sonosPlayback.status !== "stopped" && sonosPlayback.source !== "local");
       const startPlayback = () => {
         if (!alive.current) return;
         busy.current = true;
         setPlaybackMessage("Starting mix…");
         void prepared.play().then(async () => {
-          if (sonosSession?.status === "connected") await sonosSession.refresh();
+          if (sonosStatus === "connected") await sonosActions?.refresh();
           if (alive.current) setPlaybackMessage("Sonos confirmed playback.");
         }).catch(error => {
           if (alive.current) setPlaybackMessage(error instanceof Error ? error.message : "Could not start mix playback.");

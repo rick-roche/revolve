@@ -9,6 +9,10 @@ import { useSonosSession } from "../../src/application/sonos-session-context";
 const mockHomeRails = jest.fn();
 const mockRouterPush = jest.fn();
 const mockUseEffect = useEffect;
+const mockUseSonosSession = jest.fn(() => ({
+  status: "disconnected", error: null, activeRoom: null,
+  connect: jest.fn().mockResolvedValue(undefined), disconnect: jest.fn(), refresh: jest.fn(),
+}));
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockRouterPush }),
@@ -46,10 +50,15 @@ jest.mock("../../src/components/home-rails", () => ({
   },
 }));
 jest.mock("../../src/application/sonos-session-context", () => ({
-  useSonosSession: jest.fn(() => ({
-      status: "disconnected", error: null, activeRoom: null,
-      connect: jest.fn().mockResolvedValue(undefined), disconnect: jest.fn(), refresh: jest.fn(),
-  })),
+  useSonosSession: mockUseSonosSession,
+  useOptionalSonosSelector: (selector: (snapshot: unknown) => unknown, fallback: unknown) => {
+    const snapshot = mockUseSonosSession();
+    return selector ? selector(snapshot) : fallback;
+  },
+  useOptionalSonosActions: () => {
+    const session = mockUseSonosSession();
+    return { connect: session.connect, disconnect: session.disconnect, selectRoom: session.selectRoom, refresh: session.refresh, executeCommand: session.executeCommand };
+  },
 }));
 jest.mock("../../src/components/NowPlayingBar", () => () => null);
 
@@ -69,7 +78,7 @@ describe("Home demo entry boundary", () => {
   it("shows the Sonos connection card and keeps rails when disconnected", () => {
     setDevMode(false);
     const connect = jest.fn().mockResolvedValue(undefined);
-    jest.mocked(useSonosSession).mockReturnValue({
+    mockUseSonosSession.mockReturnValue({
       status: "disconnected", error: null, activeRoom: null,
       connect, disconnect: jest.fn(), refresh: jest.fn(),
     } as ReturnType<typeof useSonosSession>);
@@ -134,7 +143,7 @@ describe("Home demo entry boundary", () => {
     const connect = jest.fn().mockResolvedValue(undefined);
     const selectRoom = jest.fn().mockResolvedValue(undefined);
     const room = { uuid: "kitchen-id", name: "Kitchen", host: "192.168.1.10", groupId: "a", isCoordinator: true, hasBondedSatellites: false };
-    jest.mocked(useSonosSession).mockReturnValue({
+    mockUseSonosSession.mockReturnValue({
       status: "connected", error: null, activeRoom: room,
       topology: { visibleRooms: [room], groups: [] },
       connect, selectRoom,

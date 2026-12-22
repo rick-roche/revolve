@@ -114,7 +114,8 @@ describe("artwork cache", () => {
       active++;
       maxActive = Math.max(maxActive, active);
       return new Promise<Response>(resolve => {
-        const finish = url.endsWith("/one.jpg") ? finishFirst = resolve : finishSecond = resolve;
+        if (url.endsWith("/one.jpg")) finishFirst = resolve;
+        else finishSecond = resolve;
       }).finally(() => { active--; });
     });
     const cache = createArtworkCache({

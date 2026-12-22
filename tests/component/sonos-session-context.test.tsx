@@ -1,7 +1,7 @@
 import React from "react";
 import { act, render, waitFor } from "@testing-library/react-native";
 import { AppState, Text } from "react-native";
-import { SonosSessionProvider, useSonosSession } from "../../src/application/sonos-session-context";
+import { SonosSessionProvider, useOptionalSonosActions, useOptionalSonosSelector, useSonosSession } from "../../src/application/sonos-session-context";
 import type { PlaybackProvider } from "../../src/contracts/providers";
 jest.mock("../../src/application/sonos-connection-store", () => ({
   loadSavedSonosConnection: jest.fn(),
@@ -44,6 +44,32 @@ function setup() {
 }
 
 describe("SonosSessionProvider", () => {
+  it("isolates selector and action consumers from playback position ticks", async () => {
+    const previousAppState = AppState.currentState;
+    jest.useFakeTimers();
+    Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
+    const app = setup();
+    const selectedRender = jest.fn();
+    const actionRender = jest.fn();
+    function Consumers() {
+      useOptionalSonosSelector(snapshot => snapshot.status, "disconnected");
+      selectedRender();
+      useOptionalSonosActions();
+      actionRender();
+      return null;
+    }
+    app.view.rerender(<SonosSessionProvider autoConnect={false} discover={app.discover} createProvider={() => app.provider} loadConnection={app.loadConnection} saveConnection={app.saveConnection}><Consumers /></SonosSessionProvider>);
+    await act(() => app.session.connect());
+    const selectedBeforeTick = selectedRender.mock.calls.length;
+    const actionsBeforeTick = actionRender.mock.calls.length;
+    await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
+    expect(selectedRender).toHaveBeenCalledTimes(selectedBeforeTick);
+    expect(actionRender).toHaveBeenCalledTimes(actionsBeforeTick);
+    app.view.unmount();
+    jest.useRealTimers();
+    Object.defineProperty(AppState, "currentState", { configurable: true, value: previousAppState });
+  });
+
   it("automatically connects on mount by default", async () => {
     const provider: PlaybackProvider = {
       getCapabilities: jest.fn(async () => ok({})),

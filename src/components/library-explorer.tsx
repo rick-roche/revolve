@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
 import type { createLibraryQueries, AlbumDto, ArtistDto, TrackDto } from "../application/library-queries";
 import { radius, TAB_BAR_CLEARANCE, theme } from "./theme";
@@ -27,7 +27,7 @@ type Row = { key: string; label: string; action?: () => void; heading?: boolean;
 const size = 50;
 
 /** Cached, local-only library explorer. The composition root supplies query and playback dependencies. */
-export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, initialGenreId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum, favourites }: Props) {
+function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initialGenreId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum, favourites }: Props) {
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   const card = { paddingHorizontal: 12, paddingVertical: 8, marginVertical: 3, backgroundColor: palette.surface, borderRadius: 10, borderColor: palette.hairline, borderWidth: 1 };
   const primaryText = { color: palette.textPrimary };
@@ -59,16 +59,16 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
   const [genreOriginSearch, setGenreOriginSearch] = useState(false);
   const [genreTracksOffset, setGenreTracksOffset] = useState(0);
   const [genreRetryVersion, setGenreRetryVersion] = useState(0);
-  const [, setFavouriteVersion] = useState(0);
+  const [favouriteVersion, setFavouriteVersion] = useState(0);
   const [favouriteError, setFavouriteError] = useState(false);
   const [favouritesMode, setFavouritesMode] = useState(false);
   const [favouritesOffset, setFavouritesOffset] = useState(0);
   const [albumLayout, setAlbumLayout] = useState<"grid" | "list">("grid");
   const [albumSort, setAlbumSort] = useState<"title" | "artist" | "year">("title");
+  const [albumBrowseRetry, setAlbumBrowseRetry] = useState(0);
   const [albumArtistFilter, setAlbumArtistFilter] = useState<ArtistDto | undefined>();
   const [albumArtistPickerOpen, setAlbumArtistPickerOpen] = useState(false);
   const [albumArtistOffset, setAlbumArtistOffset] = useState(0);
-  const [albumArtistRetry, setAlbumArtistRetry] = useState(0);
   const [albumGenreFilter, setAlbumGenreFilter] = useState<{ id: string; name: string } | undefined>();
   const [albumGenrePickerOpen, setAlbumGenrePickerOpen] = useState(false);
   const [albumGenreOffset, setAlbumGenreOffset] = useState(0);
@@ -129,7 +129,8 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
       return { status: "error" };
     }
   }, [queries, page.genreId, page.offset, genreTracksOffset, genreRetryVersion]);
-  const artistLoad: ArtistLoad | undefined = (() => {
+  const artistLoad: ArtistLoad | undefined = useMemo(() => {
+    void artistRetryVersion;
     if (!artistDetailId) return undefined;
     try {
       const artist = queries.getArtist(artistDetailId);
@@ -143,39 +144,39 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     } catch {
       return { status: "error" };
     }
-  })();
-  void artistRetryVersion;
-  const favouriteLoad = (() => {
+  }, [queries, artistDetailId, page.offset, artistTracksOffset, artistRetryVersion]);
+  const favouriteLoad = useMemo(() => {
+    void favouriteVersion;
     if (!favouritesMode) return undefined;
     try {
       return { result: queries.listFavourites(favouritesOffset, size) };
     } catch {
       return { error: true as const };
     }
-  })();
-  const albumArtistChoices = (() => {
-    void albumArtistRetry;
+  }, [queries, favouritesMode, favouritesOffset, favouriteVersion]);
+  const albumArtistChoices = useMemo(() => {
     if (!albumArtistPickerOpen) return { items: [] as ArtistDto[] };
     try {
       return queries.listAlbumArtists(albumArtistOffset, size);
     } catch {
       return { error: true as const };
     }
-  })();
-  const albumGenreChoices = (() => {
+  }, [queries, albumArtistPickerOpen, albumArtistOffset]);
+  const albumGenreChoices = useMemo(() => {
     void albumGenreRetry;
     if (!albumGenrePickerOpen) return { items: [] as { id: string; name: string }[] };
     try { return queries.listAlbumGenres(albumGenreOffset, size); }
     catch { return { error: true as const }; }
-  })();
-  const albumBrowse = (() => {
+  }, [queries, albumGenrePickerOpen, albumGenreOffset, albumGenreRetry]);
+  const albumBrowse = useMemo(() => {
+    void albumBrowseRetry;
     if (page.entity !== "albums" || page.artistId || page.genreId) return undefined;
     try {
       return { items: queries.listAlbums(page.offset, size, { ...page, ...(albumArtistFilter ? { artistId: albumArtistFilter.id } : {}), ...(albumGenreFilter ? { genreId: albumGenreFilter.id } : {}), sort: albumSort }).items };
     } catch {
       return { error: true as const };
     }
-  })();
+  }, [queries, page, albumArtistFilter, albumGenreFilter, albumSort, albumBrowseRetry]);
   const list = useMemo(() => {
     if (page.entity === "albums") return {
       albums: page.genreId ? [] : page.artistId ? queries.listAlbums(page.offset, size, { ...page }).items : albumBrowse?.items ?? [],
@@ -377,7 +378,7 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
       albumArtistFilter={albumArtistFilter} setAlbumArtistFilter={setAlbumArtistFilter}
       albumArtistPickerOpen={albumArtistPickerOpen} setAlbumArtistPickerOpen={setAlbumArtistPickerOpen}
       albumArtistOffset={albumArtistOffset} setAlbumArtistOffset={setAlbumArtistOffset}
-      albumArtistRetry={setAlbumArtistRetry} albumArtistChoices={albumArtistChoices}
+      albumArtistRetry={setAlbumBrowseRetry} albumArtistChoices={albumArtistChoices}
       albumGenreFilter={albumGenreFilter} setAlbumGenreFilter={setAlbumGenreFilter}
       albumGenrePickerOpen={albumGenrePickerOpen} setAlbumGenrePickerOpen={setAlbumGenrePickerOpen}
       albumGenreOffset={albumGenreOffset} setAlbumGenreOffset={setAlbumGenreOffset}
@@ -497,3 +498,5 @@ export function LibraryExplorer({ queries, initialAlbumId, initialArtistId, init
     {albumId && !searchMode && canNext && <Pressable accessibilityRole="button" onPress={() => setDetailOffset(value => value + size)} style={card}><Text style={primaryText}>More tracks</Text></Pressable>}
   </View>;
 }
+
+export const LibraryExplorer = React.memo(LibraryExplorerView);

@@ -42,6 +42,16 @@ describe("Expo SQLite adapter lifetimes", () => {
     expect(() => db.transaction(() => { throw operationError; })).toThrow(operationError);
   });
 
+  it("runs the FTS5 initialization probe only once per database name", () => {
+    nativeDb.execSync.mockClear();
+    openAppDatabase();
+    const firstOpenProbeCalls = nativeDb.execSync.mock.calls.filter(([sql]) => sql.includes("_fts5_probe")).length;
+    expect(firstOpenProbeCalls).toBe(2);
+    nativeDb.execSync.mockClear();
+    openAppDatabase();
+    expect(nativeDb.execSync.mock.calls.filter(([sql]) => sql.includes("_fts5_probe"))).toHaveLength(0);
+  });
+
   it("opens separate durable demo and app databases", () => {
     openDemoDatabase();
     expect(openDatabaseSync).toHaveBeenLastCalledWith("revolve-demo.db", { useNewConnection: true });

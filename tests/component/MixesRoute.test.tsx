@@ -66,7 +66,11 @@ jest.mock("../../src/components/NowPlayingBar", () => {
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
 jest.mock("../../src/application/sonos-session-context", () => ({
   useOptionalSonosSession: () => mockSonosSession,
-  useOptionalSonosSelector: (_selector: unknown, fallback: unknown) => fallback,
+  useOptionalSonosSelector: (selector: (snapshot: unknown) => unknown, fallback: unknown) => {
+    const { connect: _connect, disconnect: _disconnect, selectRoom: _selectRoom, refresh: _refresh, executeCommand: _executeCommand, ...snapshot } = mockSonosSession;
+    return selector ? selector(snapshot) : fallback;
+  },
+  useOptionalSonosActions: () => ({ connect: mockSonosSession.connect, disconnect: mockSonosSession.disconnect, selectRoom: mockSonosSession.selectRoom, refresh: mockSonosSession.refresh, executeCommand: mockSonosSession.executeCommand }),
 }));
 
 const params = jest.mocked(useLocalSearchParams);

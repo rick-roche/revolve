@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme, useWindowDimensions } from "react-native";
 import { openMobileLibrary, type LibraryMode } from "../application/mobile-library";
 import { SonosArtwork } from "./SonosArtwork";
@@ -19,7 +19,7 @@ const emptyCopy: Record<string, string> = {
 function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void }) {
   const router = useRouter();
   const colors = theme[resolveColorScheme("system", useColorScheme())];
-  const styles = createStyles(colors);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { width } = useWindowDimensions();
   const cardWidth = railCardWidth(width, 12);
   const [rails, setRails] = useState<Rails | null>();
@@ -109,7 +109,7 @@ export function HomeRails({ allowDemo }: { allowDemo: boolean }) {
   const [mode, setMode] = useState<LibraryMode>("sonos");
   const [attempt, setAttempt] = useState(0);
   const colors = theme[resolveColorScheme("system", useColorScheme())];
-  const styles = createStyles(colors);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   return (
     <View style={styles.container}>
       {allowDemo && (

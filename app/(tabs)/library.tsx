@@ -1,13 +1,13 @@
 import { fetch as expoFetch } from "expo/fetch";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../../src/application/album-session";
 import { prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
-import { useOptionalSonosSession } from "../../src/application/sonos-session-context";
+import { useOptionalSonosActions, useOptionalSonosSelector } from "../../src/application/sonos-session-context";
 import { SonosArtwork } from "../../src/components/SonosArtwork";
 import { useLibraryArtworkDownload } from "../../src/components/library/use-library-artwork-download";
 import { LibraryExplorer } from "../../src/components/library-explorer";
@@ -42,7 +42,9 @@ function LibraryButton({ title, onPress, disabled = false, palette }: {
 function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreId, onManageMixes }: {
   mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined; onManageMixes: () => void;
 }) {
-  const sonosSession = useOptionalSonosSession();
+  const sonosStatus = useOptionalSonosSelector(snapshot => snapshot.status, "disconnected");
+  const activeRoomHost = useOptionalSonosSelector(snapshot => snapshot.activeRoom?.host ?? null, null);
+  const sonosActions = useOptionalSonosActions();
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   const [library, setLibrary] = useState<MobileLibrary>();
   const [sonosHost, setSonosHost] = useState<string | null>(null);
@@ -57,11 +59,11 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const alive = useRef(true);
   const demoSession = useRef<AlbumSession | null>(null);
   const request = useRef<AbortController | null>(null);
-  const activeHost = sonosSession?.activeRoom?.host ?? sonosHost ?? (library?.getSelectedSonosConnection().selectedHost ?? null);
-  const artworkHost = sonosSession?.status === "connected" ? (sonosSession.activeRoom?.host ?? activeHost) : activeHost;
+  const activeHost = activeRoomHost ?? sonosHost ?? (library?.getSelectedSonosConnection().selectedHost ?? null);
+  const artworkHost = activeHost;
   const artwork = useLibraryArtworkDownload(library, activeHost);
   const { downloadArtwork, setDownloadArtwork, artworkProgress, artworkSummary, artworkRefresh, downloadAllArtwork, cancelArtwork, abortArtwork, artworkDownloadInProgress } = artwork;
-  const loadArtwork = (downloadArtwork || sonosSession?.status === "connected") && !!artworkHost;
+  const loadArtwork = (downloadArtwork || sonosStatus === "connected") && !!artworkHost;
 
   const refresh = useCallback(async (current: MobileLibrary) => {
     if (request.current) return;
@@ -114,12 +116,12 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     };
   }, [abortArtwork, mode, refresh]);
 
-  const cancel = () => {
+  const cancel = useCallback(() => {
     request.current?.abort();
     setMessage("Refresh cancelled.");
-  };
+  }, []);
   const demo = mode === "demo";
-  const play = async (albumId: string, trackId?: string) => {
+  const play = useCallback(async (albumId: string, trackId?: string) => {
     if (!library || playbackBusy.current) return;
     playbackBusy.current = true;
     setPlaying(true);
@@ -127,7 +129,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     try {
       const source = library.getPlaybackSource(albumId, trackId);
       const connection = demo ? null : library.getSelectedSonosConnection();
-      const playbackHost = sonosSession?.activeRoom?.host ?? connection?.selectedHost;
+      const playbackHost = activeRoomHost ?? connection?.selectedHost;
       if (!demo && !playbackHost) throw new Error("Connect to a Sonos room on Home first.");
       const session = demo
         ? (demoSession.current ??= createDemoAlbumSession())
@@ -144,7 +146,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
             playbackBusy.current = true;
             setPlaying(true);
             void prepared.play().then(() => {
-              if (!demo) void sonosSession?.refresh().catch(() => undefined);
+              if (!demo) void sonosActions?.refresh().catch(() => undefined);
               if (alive.current) setMessage(demo ? "Playing in demo." : "Sonos confirmed playback.");
             }).catch(error => {
               if (alive.current) setMessage(error instanceof Error ? error.message : "Could not start playback.");
@@ -160,7 +162,17 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       playbackBusy.current = false;
       if (alive.current) setPlaying(false);
     }
-  };
+  }, [library, playbackBusy, demo, mode, activeRoomHost, sonosActions, alive]);
+  const playlistCount = (() => {
+    if (!library || !revision || playlistsMode) return undefined;
+    try { return library.countPlaylists(); } catch { return undefined; }
+  })();
+  const favourites = useMemo(() => library ? ({ isFavourite: library.isFavourite, setFavourite: library.setFavourite }) : undefined, [library]);
+  const renderArtwork = useCallback(({ title, artworkUri, artworkUris, circular, size = 56 }: { title: string; artworkUri: string | null; artworkUris?: readonly string[]; circular?: boolean; size?: number }) => (
+            <SonosArtwork path={artworkUri} {...(artworkUris ? { paths: artworkUris } : {})} label={title} size={size} {...(circular !== undefined ? { circular } : {})} demo={demo} host={artworkHost} downloadsEnabled={loadArtwork} />
+          ), [demo, artworkHost, loadArtwork]);
+  const onPlayAlbum = useCallback((id: string) => { void play(id); }, [play]);
+  const onPlayTrack = useCallback((id: string, selectedAlbumId: string) => { void play(selectedAlbumId, id); }, [play]);
   return (
     <>
       <View style={[styles.controls, { backgroundColor: palette.canvas, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 2, gap: 6 }]}>
@@ -190,7 +202,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
               <Pressable accessibilityRole="button" onPress={() => setPlaylistsMode(true)}
                 style={({ pressed }) => ({ minHeight: 38, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderRadius: radius.pill, backgroundColor: palette.surface, borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.72 : 1 })}>
                 <ListIcon color={palette.textSecondary} size={15} />
-                <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: "600" }}>{(() => { try { return `Playlists (${library.countPlaylists()})`; } catch { return "Playlists"; } })()}</Text>
+                <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: "600" }}>{playlistCount === undefined ? "Playlists" : `Playlists (${playlistCount})`}</Text>
               </Pressable>
             ) : <View />}
             <Pressable accessibilityRole="button" accessibilityLabel={optionsOpen ? "Hide Library options" : "Library options"} onPress={() => setOptionsOpen(value => !value)}
@@ -222,11 +234,9 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           :
         <View style={{ flex: 1 }}>
         <LibraryExplorer key={`${revision}:${artworkRefresh}`} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
-          onPlayAlbum={id => void play(id)} onPlayTrack={(id, selectedAlbumId) => void play(selectedAlbumId, id)}
-          favourites={{ isFavourite: library.isFavourite, setFavourite: library.setFavourite }}
-          renderArtwork={({ title, artworkUri, artworkUris, circular, size = 56 }) => (
-            <SonosArtwork path={artworkUri} {...(artworkUris ? { paths: artworkUris } : {})} label={title} size={size} {...(circular !== undefined ? { circular } : {})} demo={demo} host={artworkHost} downloadsEnabled={loadArtwork} />
-          )} />
+          onPlayAlbum={onPlayAlbum} onPlayTrack={onPlayTrack}
+          {...(favourites ? { favourites } : {})}
+          renderArtwork={renderArtwork} />
         </View>
       )}
     </>

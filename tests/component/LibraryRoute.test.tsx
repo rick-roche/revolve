@@ -19,7 +19,11 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("../../src/application/sonos-session-context", () => ({
   useOptionalSonosSession: () => ({ refresh: mockRefresh, selectRoom: jest.fn(async () => {}) }),
-  useOptionalSonosSelector: (_selector: unknown, fallback: unknown) => fallback,
+  useOptionalSonosSelector: (selector: (snapshot: unknown) => unknown, fallback: unknown) => {
+    const snapshot = { status: "disconnected", error: null, topology: null, activeRoom: null, playbackState: null, queue: null, provider: null };
+    return selector ? selector(snapshot) : fallback;
+  },
+  useOptionalSonosActions: () => ({ connect: jest.fn(), disconnect: jest.fn(), selectRoom: jest.fn(async () => {}), refresh: mockRefresh, executeCommand: jest.fn(async () => {}) }),
 }));
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
 jest.mock("../../src/application/mobile-library", () => ({ openMobileLibrary: jest.fn() }));
