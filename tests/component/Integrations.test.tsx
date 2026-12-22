@@ -26,7 +26,7 @@ function library(overrides: Record<string, unknown> = {}) {
     clearLastFmCredentials: jest.fn(async () => undefined),
     syncLastFmHistory: jest.fn(async () => ({ status: "complete", imported: 0, matched: 0, unmatched: 0, lastSyncedAt: "" })),
     getPendingEnrichmentCount: jest.fn(() => 0),
-    enrichAlbumReleaseDates: jest.fn(async () => ({ status: "completed", enriched: 0, pending: 0 })),
+    enrichAlbumReleaseDates: jest.fn(async () => ({ status: "completed", processed: 0, remaining: 0 })),
     importPortableHistory: jest.fn(async () => ({ imported: 1, matched: 1, unmatched: 0 })),
     getReleaseDateCoverage: jest.fn(() => ({
       knownOriginalDate: 1, totalAlbums: 1, unknownOriginalDate: 0, overriddenCount: 0, cachedNegativeOrAmbiguous: 0,
@@ -199,7 +199,7 @@ describe("Integrations route coverage hydration", () => {
     let finishEnrichment!: () => void;
     const enrichAlbumReleaseDates = jest.fn(({ onProgress }: { onProgress: (value: { processed: number; total: number; currentAlbum: string }) => void }) => {
       onProgress({ processed: 1, total: 2, currentAlbum: "A record" });
-      return new Promise(resolve => { finishEnrichment = () => resolve({ status: "completed", enriched: 1, pending: 4 }); });
+      return new Promise(resolve => { finishEnrichment = () => resolve({ status: "completed", processed: 1, remaining: 0 }); });
     });
     const client = library({ getReleaseDateCoverage, getPendingEnrichmentCount: jest.fn().mockReturnValueOnce(5).mockReturnValue(4), enrichAlbumReleaseDates });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
@@ -207,11 +207,30 @@ describe("Integrations route coverage hydration", () => {
     await act(async () => {});
     fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
     fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
-    expect(screen.getByText("Enriching 1 / 2: A record…")).toBeTruthy();
+    expect(screen.getByText("Enriching 1: A record…")).toBeTruthy();
     await act(async () => finishEnrichment());
     await screen.findByText("MusicBrainz enrichment complete.");
     expect(screen.getByText("2 / 3 known original dates · 1 unknown · 0 overridden · 0 cached negative or ambiguous")).toBeTruthy();
     expect(screen.getByText("4 albums pending lookup.")).toBeTruthy();
+  });
+
+  it("continues enrichment batches and reports sanitized provider failures inline", async () => {
+    const enrichAlbumReleaseDates = jest.fn()
+      .mockResolvedValueOnce({ status: "completed", processed: 25, remaining: 30 })
+      .mockResolvedValueOnce({ status: "completed", processed: 25, remaining: 5 })
+      .mockResolvedValueOnce({ status: "failed", processed: 0, remaining: 5, message: "Could not enrich release dates from MusicBrainz. Check your connection and try again." });
+    const client = library({ enrichAlbumReleaseDates });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+    render(<Integrations />);
+    await act(async () => {});
+    fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
+    fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+    await screen.findByText("Could not enrich release dates from MusicBrainz. Check your connection and try again.");
+    expect(enrichAlbumReleaseDates).toHaveBeenCalledTimes(3);
+    expect(enrichAlbumReleaseDates.mock.calls.every(([options]) => options.maxItems === 25)).toBe(true);
+    expect(client.getReleaseDateCoverage).toHaveBeenCalledTimes(2);
+    expect(client.getPendingEnrichmentCount).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/PRIVATE|\/secret\//)).toBeNull();
   });
 
   it("aborts an in-flight sync on background and defers closing until settlement", async () => {

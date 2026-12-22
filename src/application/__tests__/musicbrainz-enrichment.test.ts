@@ -110,6 +110,26 @@ it("enriches a bounded batch, reports progress, preserves manual overrides, and 
   }
 });
 
+it("enriches albums with unknown release dates before albums with known dates", async () => {
+  const { db, library, repositories } = createLibrary(["Known date", "Unknown date"]);
+  try {
+    repositories.setIntegrationPreferences({ lastFmEnabled: false, musicBrainzEnabled: true, observationEnabled: false });
+    const knownAlbum = library.queries.listAlbums(0, 10).items.find(album => album.title === "Known date");
+    expect(knownAlbum).toBeDefined();
+    db.prepare("UPDATE albums SET release_year=1984, release_date_start='1984', release_date_end='1984-12-31', release_date_precision='year' WHERE identity_id=?").run(knownAlbum!.id);
+    const lookedUp: string[] = [];
+    await library.enrichAlbumReleaseDates({
+      lookupAlbum: async ({ album }) => {
+        lookedUp.push(album);
+        return matched("1997");
+      },
+    }, { maxItems: 1 });
+    expect(lookedUp).toEqual(["Unknown date"]);
+  } finally {
+    db.close();
+  }
+});
+
 it("returns cancelled without throwing when aborted between album lookups", async () => {
   const { db, library, repositories } = createLibrary(["First", "Second", "Third"]);
   try {

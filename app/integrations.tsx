@@ -139,11 +139,25 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
   const enrich = () => {
     const owner = session; if (!owner?.active) return;
     const controller = new AbortController(); abortRef.current = controller; setEnriching(true);
-    void tracked(owner, () => owner.library.enrichAlbumReleaseDates({ maxItems: 25, signal: controller.signal, onProgress: value => setProgress(`Enriching ${value.processed} / ${value.total}: ${value.currentAlbum}…`) }), response => {
-      setCoverage(owner.library.getReleaseDateCoverage()); setPendingEnrichment(owner.library.getPendingEnrichmentCount());
-      setResult(response.status === "cancelled" ? "MusicBrainz enrichment cancelled." : response.status === "skipped" ? "MusicBrainz enrichment skipped." : response.status === "failed" ? "MusicBrainz enrichment failed." : "MusicBrainz enrichment complete.");
+    setProgress("");
+    void tracked(owner, async () => {
+      let processed = 0;
+      let response;
+      do {
+        response = await owner.library.enrichAlbumReleaseDates({
+          maxItems: 25,
+          signal: controller.signal,
+          onProgress: value => setProgress(`Enriching ${processed + value.processed}: ${value.currentAlbum}…`),
+        });
+        processed += response.status === "completed" || response.status === "cancelled" ? response.processed : 0;
+        const remaining = response.status === "skipped" ? 0 : response.remaining;
+        setProgress(`Enriched ${processed} albums; ${remaining} pending.`);
+      } while (response.status === "completed" && response.remaining > 0 && !controller.signal.aborted && owner.active);
+      return response;
+    }, response => {
+      setResult(response.status === "cancelled" ? "MusicBrainz enrichment cancelled." : response.status === "skipped" ? "MusicBrainz enrichment skipped." : response.status === "failed" ? response.message : "MusicBrainz enrichment complete.");
       setEnriching(false); abortRef.current = undefined;
-    }).then(() => { if (owner.active) setEnriching(false); });
+    }).then(() => { if (owner.active) { setEnriching(false); setCoverage(owner.library.getReleaseDateCoverage()); setPendingEnrichment(owner.library.getPendingEnrichmentCount()); } });
   };
   const importFile = async (format: "json" | "csv") => {
     const owner = session;

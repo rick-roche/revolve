@@ -12,7 +12,7 @@ export async function runAlbumEnrichment(db: SqlDatabase, client: { lookupAlbum(
     JOIN identities i ON i.identity_id=a.identity_id LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id
     WHERE i.tombstoned_at IS NULL AND NOT EXISTS(SELECT 1 FROM metadata_overrides o WHERE o.entity_id=a.identity_id AND o.field='original_release_date')
     AND NOT EXISTS(SELECT 1 FROM enrichment_cache c WHERE c.entity_id=a.identity_id AND c.field='original_release_date' AND c.provider='musicbrainz' AND c.expires_at>?)
-    ORDER BY a.identity_id LIMIT ?`).all(deps.clock.now().toISOString(), options.maxItems ?? 100);
+    ORDER BY (a.release_date_start IS NULL) DESC, a.identity_id LIMIT ?`).all(deps.clock.now().toISOString(), options.maxItems ?? 100);
   for (const album of albums) {
     if (options.signal?.aborted) break;
     const id = album.identity_id, title = album.title, artist = album.artist;
