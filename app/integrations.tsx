@@ -45,6 +45,8 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
   const [progress, setProgress] = useState("");
   const [continuation, setContinuation] = useState<Continuation | undefined>(undefined);
   const [priorRecords, setPriorRecords] = useState<PriorRecords | undefined>(undefined);
+  const [unmatchedSample, setUnmatchedSample] = useState<ReturnType<Library["listUnmatchedLastFmTracks"]>>([]);
+  const [showUnmatched, setShowUnmatched] = useState(false);
   const abortRef = useRef<AbortController | undefined>(undefined);
   const abortActiveJobs = () => { abortRef.current?.abort(); };
   useEffect(() => {
@@ -116,10 +118,21 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
   const sync = (resume: boolean) => {
     const owner = session; if (!owner?.active) return;
     const controller = new AbortController(); abortRef.current = controller; setSyncing(true);
-    void tracked(owner, () => owner.library.syncLastFmHistory({ signal: controller.signal, ...(resume && continuation ? { continuation, ...(priorRecords ? { priorRecords } : {}) } : {}) }), response => {
+    setResult("Syncing Last.fm…");
+    void tracked(owner, async () => {
+      let response = await owner.library.syncLastFmHistory({ signal: controller.signal, ...(resume && continuation ? { continuation, ...(priorRecords ? { priorRecords } : {}) } : {}) });
+      while (response.status === "incomplete" && !controller.signal.aborted && owner.active) {
+        setContinuation(response.continuation); setPriorRecords(response.priorRecords);
+        setSyncStatus(owner.library.getLastFmSyncStatus());
+        setResult(`Syncing Last.fm… page ${response.continuation.nextPage - 1} of ${response.continuation.totalPages} (${response.priorRecords.length} / ${response.continuation.total} scrobbles)…`);
+        response = await owner.library.syncLastFmHistory({ signal: controller.signal, continuation: response.continuation, priorRecords: response.priorRecords });
+      }
+      return response;
+    }, response => {
       setSyncStatus(owner.library.getLastFmSyncStatus());
-      if (response.status === "incomplete") { setContinuation(response.continuation); setPriorRecords(response.priorRecords); setResult(`Last.fm sync paused after batch: imported ${response.imported}; tap Continue Last.fm sync for more.`); }
-      else { setContinuation(undefined); setPriorRecords(undefined); setResult(response.status === "complete" ? `Last.fm sync complete: imported ${response.imported}; matched ${response.matched}; unmatched ${response.unmatched}.` : response.status === "cancelled" ? "Last.fm sync cancelled." : response.status === "skipped" ? response.reason === "opt_in_required" ? "Enable Last.fm read-only history first." : "Save your Last.fm username and API key first." : response.status === "failed" ? response.message : "Last.fm sync finished."); }
+      if (response.status === "incomplete") { setContinuation(response.continuation); setPriorRecords(response.priorRecords); setResult("Last.fm sync paused. Tap Continue Last.fm sync to resume."); }
+      else if (response.status === "cancelled") setResult("Last.fm sync cancelled.");
+      else { setContinuation(undefined); setPriorRecords(undefined); setResult(response.status === "complete" ? `Last.fm sync complete: imported ${response.imported}; matched ${response.matched}; unmatched ${response.unmatched}.` : response.status === "skipped" ? response.reason === "opt_in_required" ? "Enable Last.fm read-only history first." : "Save your Last.fm username and API key first." : response.message); }
       setSyncing(false); abortRef.current = undefined;
     }).then(() => { if (owner.active) setSyncing(false); });
   };
@@ -171,7 +184,9 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       <Text style={body}>Last.fm API key</Text>
       <TextInput accessibilityLabel="Last.fm API key" placeholder="Enter your Last.fm API key" placeholderTextColor={colors.textSecondary} secureTextEntry autoCapitalize="none" autoCorrect={false} value={apiKey} onChangeText={setApiKey} style={[input, { minHeight: 44 }]} />
       {action("Save Last.fm credentials", saveCredentials)}{!!savedUsername && <><Text style={body}>Credentials saved for {savedUsername}.</Text>{action("Clear Last.fm credentials", clearCredentials)}</>}
-      {!!syncStatus && (syncStatus.lastSyncedAt || syncStatus.totalObservations > 0) && <Text style={body}>Last synced {syncStatus.lastSyncedAt ?? "never"} · matched {syncStatus.matchedCount} · unmatched {syncStatus.unmatchedCount} · total {syncStatus.totalObservations}</Text>}
+       {!!syncStatus && (syncStatus.lastSyncedAt || syncStatus.totalObservations > 0) && <Text style={body}>{syncStatus.lastSyncedAt ? `Last full sync: ${syncStatus.lastSyncedAt} · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} total)` : `Sync incomplete · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} imported so far)`}</Text>}
+       {!!syncStatus?.unmatchedCount && <><Text style={body}>Tracks not in library are scrobbles with no exact match in your local Sonos catalogue (for example streaming plays or different titles/editions). They are not errors and are kept for future matching.</Text>{action(showUnmatched ? "Hide unmatched sample" : "Show unmatched sample", () => { if (!showUnmatched && session?.active) setUnmatchedSample(session.library.listUnmatchedLastFmTracks(15)); setShowUnmatched(!showUnmatched); })}{showUnmatched && unmatchedSample.map((track, index) => <Text key={`${track.artist}-${track.track}-${index}`} style={body}>{track.artist} — {track.track}{track.album ? ` (${track.album})` : ""} · {track.plays} plays</Text>)}</>}
+       {syncing && <Text accessibilityLiveRegion="polite" style={body}>Syncing Last.fm…</Text>}
       {syncing ? action("Cancel Last.fm sync", abortActiveJobs) : <>{continuation && action("Continue Last.fm sync", () => sync(true))}{action("Sync Last.fm now", () => sync(false))}</>}</>}
       <Text style={body}>Paste a portable export. This import makes no Last.fm network request.</Text>
       <TextInput accessibilityLabel="Portable history JSON or CSV" placeholder="Paste portable JSON or CSV history here" placeholderTextColor={colors.textSecondary} multiline value={text} onChangeText={setText} style={[input, { minHeight: 120 }]} />

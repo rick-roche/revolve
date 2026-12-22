@@ -12,7 +12,7 @@ import { executeMusicQuery } from "../database/query-executor";
 import { hashQueryIdentity } from "../domain/query/ranking";
 import { getListeningWindowStats, rebuildListeningStats, recordObservedPlay } from "../database/listening-stats";
 import { getPendingEnrichmentCount, getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride, type EnrichmentProgress } from "../database/enrichment";
-import { getLastFmSyncStatus, importHistoryBatches } from "../database/history-import";
+import { getLastFmSyncStatus, importHistoryBatches, listUnmatchedLastFmTracks } from "../database/history-import";
 import { parsePortableHistoryCsv, parsePortableHistoryJson } from "../providers/lastfm/lastfm-client";
 import { createListeningSessionsStore } from "../database/listening-sessions";
 import type { Sha256 } from "../database/portable-backup";
@@ -52,6 +52,7 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
   const today = () => localDate(deps.clock.now());
   return {
     getLastFmSyncStatus: () => getLastFmSyncStatus(db),
+    listUnmatchedLastFmTracks: (limit = 15) => listUnmatchedLastFmTracks(db, limit),
     syncLastFmHistory: (options: { credentials: LastFmCredentials | null; fetchFn?: typeof fetch; maxPages?: number; pageSize?: number; signal?: AbortSignal; wait?: () => Promise<void>; continuation?: LastFmWindowContinuation; priorRecords?: HistoryRecord[] }) =>
       runLastFmSync(db, deps, { ...options, optIn: repositories.getIntegrationPreferences().lastFmEnabled }),
     startListeningSession: sessions.startSession,

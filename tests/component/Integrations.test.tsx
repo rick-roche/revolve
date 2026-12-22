@@ -170,7 +170,7 @@ describe("Integrations route coverage hydration", () => {
     expect(client.clearLastFmCredentials).toHaveBeenCalledTimes(1);
   });
 
-  it("continues an incomplete Last.fm sync and sanitizes failures", async () => {
+  it("automatically continues an incomplete Last.fm sync and sanitizes failures", async () => {
     const continuation = { page: 2 } as never;
     const syncLastFmHistory = jest.fn()
       .mockResolvedValueOnce({ status: "incomplete", imported: 2, continuation, priorRecords: [] })
@@ -181,9 +181,8 @@ describe("Integrations route coverage hydration", () => {
     await act(async () => {});
     fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
     fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
-    await screen.findByRole("button", { name: "Continue Last.fm sync" });
-    fireEvent.press(screen.getByRole("button", { name: "Continue Last.fm sync" }));
     await screen.findByText(/Last.fm sync complete: imported 3/);
+    expect(syncLastFmHistory).toHaveBeenCalledTimes(2);
     expect(syncLastFmHistory.mock.calls[1]?.[0]).toMatchObject({ continuation });
 
     syncLastFmHistory.mockRejectedValueOnce(new Error("PRIVATE /secret/provider response"));

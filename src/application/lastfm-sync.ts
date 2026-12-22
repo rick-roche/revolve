@@ -31,11 +31,11 @@ export async function syncLastFmHistory(db: SqlDatabase, deps: { idGenerator: ()
   });
   if (result.status === "complete") {
     const lastSyncedAt = new Date(result.advancementTimestamp * 1000).toISOString();
-    const counts = commitLastFmWindow(db, result.records, { advancementTimestampIso: lastSyncedAt, status: "complete" }, deps);
+    const counts = commitLastFmWindow(db, result.records.slice(options.priorRecords?.length ?? 0), { advancementTimestampIso: lastSyncedAt, status: "complete" }, deps);
     return { status: "complete", ...counts, lastSyncedAt };
   }
   if (result.status === "incomplete") {
-    const counts = commitLastFmWindow(db, result.records, { advancementTimestampIso: null, status: "incomplete" }, deps);
+    const counts = commitLastFmWindow(db, result.records.slice(options.priorRecords?.length ?? 0), { advancementTimestampIso: null, status: "incomplete" }, deps);
     return { status: "incomplete", ...counts, continuation: result.continuation, priorRecords: result.records };
   }
   if (result.status === "cancelled") return { status: "cancelled", imported: 0, matched: 0, unmatched: 0 };

@@ -74,6 +74,7 @@ export function openMobileLibrary(mode: LibraryMode) {
     return {
       queries: library.queries,
       getLastFmSyncStatus: library.getLastFmSyncStatus,
+      listUnmatchedLastFmTracks: library.listUnmatchedLastFmTracks,
       getPendingEnrichmentCount: library.getPendingEnrichmentCount,
       enrichAlbumReleaseDates: (options?: { maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }) => {
         if (demo) throw new Error("Live MusicBrainz enrichment is disabled in demo mode.");

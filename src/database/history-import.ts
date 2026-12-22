@@ -67,6 +67,20 @@ function insertObservationRecords(db: SqlDatabase, source: string, providerName:
 
 export type LastFmSyncStatus = { lastSyncedAt: string | null; status: string | null; matchedCount: number; unmatchedCount: number; totalObservations: number; updatedAt: string | null };
 
+export type UnmatchedLastFmTrack = { artist: string; album: string | null; track: string; plays: number };
+
+export function listUnmatchedLastFmTracks(db: SqlDatabase, limit = 15): UnmatchedLastFmTrack[] {
+  return db.prepare(`SELECT o.artist_name AS artist, o.album_name AS album, o.track_name AS track, COUNT(*) AS plays
+    FROM listening_observations o JOIN event_observations eo ON eo.observation_id = o.id
+    JOIN listening_events e ON e.id = eo.event_id
+    WHERE o.source = 'lastfm' AND e.status = 'unresolved'
+    GROUP BY o.artist_name, o.album_name, o.track_name
+    ORDER BY plays DESC, o.artist_name ASC, o.track_name ASC LIMIT ?`).all(limit).map(row => ({
+      artist: String(row.artist), album: typeof row.album === "string" ? row.album : null,
+      track: String(row.track), plays: Number(row.plays),
+    }));
+}
+
 export function getLastFmSyncStatus(db: SqlDatabase): LastFmSyncStatus {
   const row = db.prepare("SELECT last_synced_at,status,matched_count,unmatched_count,updated_at FROM sync_state WHERE provider='lastfm'").get();
   const total = db.prepare("SELECT COUNT(*) AS total FROM listening_observations WHERE source='lastfm'").get();
