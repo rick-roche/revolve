@@ -9,12 +9,12 @@ import type { SonosSessionSnapshot } from "../application/sonos-session-coordina
 const selectConnectedHost = (snapshot: SonosSessionSnapshot) => snapshot.status === "connected" ? snapshot.activeRoom?.host ?? null : null;
 
 function MosaicTile({ path, demo, resolve, width, height }: { path: string; demo: boolean; resolve: ReturnType<typeof useSonosArtworkResolver>; width: number; height: number }) {
-  const [uri, setUri] = useState<string | null>(demo ? path : null);
+  const [resolved, setResolved] = useState<{ path: string; demo: boolean; uri: string | null }>();
+  const uri = resolved?.path === path && resolved.demo === demo ? resolved.uri : demo ? path : null;
   useEffect(() => {
-    if (demo) { setUri(path); return; }
+    if (demo) return;
     const controller = new AbortController();
-    setUri(null);
-    void resolve(path, controller.signal).then(value => { if (!controller.signal.aborted) setUri(value); });
+    void resolve(path, controller.signal).then(value => { if (!controller.signal.aborted) setResolved({ path, demo, uri: value }); });
     return () => controller.abort();
   }, [demo, path, resolve]);
   return <View style={{ width, height, backgroundColor: "#777" }}>

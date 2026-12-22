@@ -16,11 +16,9 @@ export function AlbumArtwork({ uri, label, seed, size = 56, circular = false, on
   circular?: boolean;
   onError?: () => void;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedUri, setFailedUri] = useState<string | null>(null);
+  const failed = uri !== null && failedUri === uri;
   const colors = theme[resolveColorScheme("system", useColorScheme())];
-  useEffect(() => {
-    setFailed(false);
-  }, [uri]);
   const placeholder = () => {
     const stableSeed = seed || label || "Revolve";
     return <View testID="artwork-placeholder" accessible accessibilityRole="image" accessibilityLabel={`${label} artwork unavailable`}
@@ -33,7 +31,7 @@ export function AlbumArtwork({ uri, label, seed, size = 56, circular = false, on
   };
   if (uri && !failed) {
     return <Image source={{ uri }} accessibilityLabel={`${label} album artwork`} style={{ width: size, height: size, borderRadius: circular ? size / 2 : radius.artwork }}
-      onError={() => { setFailed(true); onError?.(); }} />;
+      onError={() => { setFailedUri(uri); onError?.(); }} />;
   }
   return placeholder();
 }

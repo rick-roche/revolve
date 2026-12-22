@@ -50,7 +50,7 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
   const [artistTracksOffset, setArtistTracksOffset] = useState(0);
   const [artistRetryVersion, setArtistRetryVersion] = useState(0);
   const [artistOriginSearch, setArtistOriginSearch] = useState(false);
-  const artistOriginPage = useRef<PageState | null>(null);
+  const [artistOriginPage, setArtistOriginPage] = useState<PageState | null>(null);
   const [detailOffset, setDetailOffset] = useState(0);
   const [search, setSearch] = useState("");
   const [searchMode, setSearchMode] = useState(false);
@@ -75,18 +75,18 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
   const [albumGenreRetry, setAlbumGenreRetry] = useState(0);
   const listRef = useRef<FlatList<Row> | null>(null);
   const browseScrollOffset = useRef(0);
-  const returnToBrowse = useRef(false);
-  const pendingScroll = useRef<{ offset: number } | null>(null);
+  const [returnToBrowse, setReturnToBrowse] = useState(false);
+  const [pendingScroll, setPendingScroll] = useState<{ offset: number } | null>(null);
   const previousGridColumns = useRef(gridColumns);
   useEffect(() => {
     if (previousGridColumns.current === gridColumns) return;
     previousGridColumns.current = gridColumns;
     browseScrollOffset.current = 0;
-    pendingScroll.current = { offset: 0 };
+    setPendingScroll({ offset: 0 });
   }, [gridColumns]);
   const openAlbum = (id: string, fromBrowse: boolean) => {
-    returnToBrowse.current = fromBrowse;
-    pendingScroll.current = { offset: 0 };
+    setReturnToBrowse(fromBrowse);
+    setPendingScroll({ offset: 0 });
     setAlbumId(id);
     setDetailOffset(0);
   };
@@ -219,7 +219,7 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
       if (!values.length || (searchType !== "all" && searchType !== key)) continue;
       group(heading, `heading:${key}`);
       if (key === "albums") for (const item of searchResults.albums) albumRow(item);
-       if (key === "artists") for (const item of searchResults.artists) rows.push({ key: `artist:${item.id}`, label: item.name, artist: item, action: () => { artistOriginPage.current = null; setArtistOriginSearch(true); setArtistTracksOffset(0); setPage({ entity: "albums", offset: 0, artistId: item.id }); setArtistDetailId(item.id); setSearchMode(false); } });
+       if (key === "artists") for (const item of searchResults.artists) rows.push({ key: `artist:${item.id}`, label: item.name, artist: item, action: () => { setArtistOriginPage(null); setArtistOriginSearch(true); setArtistTracksOffset(0); setPage({ entity: "albums", offset: 0, artistId: item.id }); setArtistDetailId(item.id); setSearchMode(false); } });
       if (key === "genres") for (const item of searchResults.genres) rows.push({ key: `genre:${item.id}`, label: item.name, action: () => { setGenreOriginSearch(true); setGenreTracksOffset(0); setPage({ entity: "albums", offset: 0, genreId: item.id }); setSearchMode(false); } });
       if (key === "tracks") for (const item of searchResults.tracks) trackRow(item);
     }
@@ -279,7 +279,7 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
       for (const item of list.tracks) trackRow(item);
     }
   }
-  else if (page.entity === "artists") { group("Artists", "list:title"); for (const item of list.artists) rows.push({ key: item.id, label: item.name, artist: item, favouriteId: item.id, action: () => { artistOriginPage.current = page; setArtistOriginSearch(false); setArtistTracksOffset(0); setPage({ entity: "albums", offset: 0, artistId: item.id }); setArtistDetailId(item.id); } }); }
+  else if (page.entity === "artists") { group("Artists", "list:title"); for (const item of list.artists) rows.push({ key: item.id, label: item.name, artist: item, favouriteId: item.id, action: () => { setArtistOriginPage(page); setArtistOriginSearch(false); setArtistTracksOffset(0); setPage({ entity: "albums", offset: 0, artistId: item.id }); setArtistDetailId(item.id); } }); }
   else if (page.entity === "genres") { group("Genres", "list:title"); for (const item of list.genres) rows.push({ key: item.id, label: item.name, action: () => { setGenreOriginSearch(false); setGenreTracksOffset(0); setPage({ entity: "albums", offset: 0, genreId: item.id }); } }); }
   else { group("Tracks", "list:title"); for (const item of list.tracks) trackRow(item); }
   const back = () => {
@@ -310,16 +310,16 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
       if (artistOriginSearch) {
         setSearchMode(true);
         setArtistOriginSearch(false);
-      } else if (artistOriginPage.current) {
-        setPage(artistOriginPage.current);
-        artistOriginPage.current = null;
+      } else if (artistOriginPage) {
+        setPage(artistOriginPage);
+        setArtistOriginPage(null);
       } else setPage({ entity: "albums", offset: 0 });
       return;
     }
-    if (albumId && searchOrigin) { returnToBrowse.current = false; pendingScroll.current = { offset: 0 }; setAlbumId(undefined); setSearchMode(true); setSearchOrigin(false); return; }
+    if (albumId && searchOrigin) { setReturnToBrowse(false); setPendingScroll({ offset: 0 }); setAlbumId(undefined); setSearchMode(true); setSearchOrigin(false); return; }
     if (albumId) {
-      pendingScroll.current = { offset: returnToBrowse.current ? browseScrollOffset.current : 0 };
-      returnToBrowse.current = false;
+      setPendingScroll({ offset: returnToBrowse ? browseScrollOffset.current : 0 });
+      setReturnToBrowse(false);
       setAlbumId(undefined);
       setDetailOffset(0);
       return;
@@ -384,9 +384,9 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
       albumGenreOffset={albumGenreOffset} setAlbumGenreOffset={setAlbumGenreOffset}
       albumGenreRetry={setAlbumGenreRetry} albumGenreChoices={albumGenreChoices}
       albumBrowse={albumBrowse} page={page} setPage={setPage} canNext={canNext} palette={palette}
-      resetBrowseScroll={() => { browseScrollOffset.current = 0; pendingScroll.current = { offset: 0 }; listRef.current?.scrollToOffset({ offset: 0, animated: false }); }}
-      resetSortScroll={() => { browseScrollOffset.current = 0; pendingScroll.current = null; listRef.current?.scrollToOffset({ offset: 0, animated: false }); }}
-      resetLayoutScroll={() => { browseScrollOffset.current = 0; pendingScroll.current = { offset: 0 }; }}
+      resetBrowseScroll={() => { browseScrollOffset.current = 0; setPendingScroll({ offset: 0 }); listRef.current?.scrollToOffset({ offset: 0, animated: false }); }}
+      resetSortScroll={() => { browseScrollOffset.current = 0; setPendingScroll(null); listRef.current?.scrollToOffset({ offset: 0, animated: false }); }}
+      resetLayoutScroll={() => { browseScrollOffset.current = 0; setPendingScroll({ offset: 0 }); }}
     />
     : null;
   return <View style={{ flex: 1, paddingHorizontal: 20, paddingTop: 8, backgroundColor: palette.canvas }}>
@@ -437,21 +437,21 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
       }}
       scrollEventThrottle={16}
       onContentSizeChange={() => {
-        const offset = pendingScroll.current?.offset;
+        const offset = pendingScroll?.offset;
         if (offset !== undefined) {
           listRef.current?.scrollToOffset({ offset, animated: false });
-          pendingScroll.current = null;
+          setPendingScroll(null);
         }
       }}
         ListHeaderComponent={albumId && detail
           ? <AlbumDetailHeader
             albumId={albumId} detail={detail} palette={palette} width={width}
             trackAlbumReturn={trackAlbumReturn} searchOrigin={searchOrigin} page={page}
-            artistDetailId={artistDetailId} onBack={back} renderArtwork={renderArtwork}
+            artistDetailId={artistDetailId} onBack={back} renderArtwork={renderArtwork ? album => renderArtwork(album) ?? undefined : undefined}
             onPlayAlbum={onPlayAlbum} isFavourite={isFavourite} favourites={favourites}
             setFavouriteError={setFavouriteError} setFavouriteVersion={setFavouriteVersion}
           />
-          : albumFilterHeader}
+          : albumFilterHeader ?? undefined}
        renderItem={({ item }) => item.heading
         ? <Text accessibilityRole="header" style={{ color: item.key === "list:title" ? palette.textTertiary : palette.textPrimary, fontWeight: "600", fontSize: item.key === "list:title" ? 13 : 18, lineHeight: item.key === "list:title" ? 18 : 24, letterSpacing: item.key === "list:title" ? 0.5 : -0.2, paddingTop: item.key === "list:title" ? 2 : 14, paddingBottom: 6 }}>{item.label}</Text>
          : item.albums ? <View style={{ flexDirection: "row", gap: gridGap }}>{item.albums.map(album => <View key={album.id} style={{ width: gridCellWidth, paddingBottom: 16 }}>

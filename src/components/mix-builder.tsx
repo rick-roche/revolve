@@ -117,9 +117,21 @@ export function MixBuilder({ library, simulator, onPlayMix }: { library: Library
   const [openActions, setOpenActions] = useState<string>();
   const artists = library.queries.listArtists(0, 100).items, genres = library.queries.listGenres(0, 100).items;
   const query: MusicQuery = useMemo(() => ({ version: 1, entity, filter: filter as MusicQuery["filter"], orderBy: [{ field: sort as "title", direction }], ...(limit ? { limit: Number(limit) } : {}) }), [entity, filter, sort, direction, limit]);
-  useEffect(() => { try { setPreviewError(undefined); setPreview(library.previewQuery(query, { pageSize: 12 })); } catch (error) { setPreview(undefined); setPreviewError(error instanceof Error ? error.message : "Could not preview query."); } }, [query, library]);
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      try { setPreviewError(undefined); setPreview(library.previewQuery(query, { pageSize: 12 })); }
+      catch (error) { setPreview(undefined); setPreviewError(error instanceof Error ? error.message : "Could not preview query."); }
+    });
+    return () => { cancelled = true; };
+  }, [query, library]);
   const refresh = () => setPlaylists(library.listPlaylists());
-  useEffect(refresh, [library]);
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => { if (!cancelled) setPlaylists(library.listPlaylists()); });
+    return () => { cancelled = true; };
+  }, [library]);
   const save = () => { try { library.saveSmartPlaylist({ ...(id ? { id } : {}), name, query }); setId(undefined); setName(""); refresh(); } catch (error) { Alert.alert("Could not save mix", error instanceof Error ? error.message : "Invalid mix."); } };
   const buildMix = (kind: "surprise" | "track" | "album" | "balanced" | "rediscovery", seed = 1) => {
     try {
