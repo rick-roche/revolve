@@ -16,6 +16,7 @@ import { importHistoryBatches } from "../database/history-import";
 import { parsePortableHistoryCsv, parsePortableHistoryJson } from "../providers/lastfm/lastfm-client";
 import { createListeningSessionsStore } from "../database/listening-sessions";
 import type { Sha256 } from "../database/portable-backup";
+import type { IntegrationPreferences } from "../database/repositories";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies, portableHistorySha256?: Sha256) {
@@ -112,6 +113,8 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
     },
     queries,
     getAppearancePreference: repositories.getAppearancePreference,
+    getIntegrationPreferences: repositories.getIntegrationPreferences,
+    setIntegrationPreferences: (preferences: IntegrationPreferences) => repositories.setIntegrationPreferences(preferences, deps.clock.now().toISOString()),
     setAppearancePreference: repositories.setAppearancePreference,
     exportPersonalState: repositories.exportPersonalState,
     restorePersonalState: (state: Record<string, Record<string, unknown>[]>) => {

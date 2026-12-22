@@ -32,6 +32,22 @@ it("populates random artist Home cards with album artwork", () => {
 const deps = { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: () => crypto.randomUUID() };
 const nodeSha256 = async (text: string) => createHash("sha256").update(text).digest("hex");
 
+it("persists integration preferences and defaults invalid settings safely", () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", deps);
+    const defaults = { lastFmEnabled: false, musicBrainzEnabled: false, observationEnabled: false };
+    expect(library.getIntegrationPreferences()).toEqual(defaults);
+    const preferences = { lastFmEnabled: true, musicBrainzEnabled: true, observationEnabled: true };
+    library.setIntegrationPreferences(preferences);
+    expect(library.getIntegrationPreferences()).toEqual(preferences);
+    db.prepare("UPDATE app_settings SET value_json = ? WHERE key = ?").run("{invalid", "integrations.preferences");
+    expect(library.getIntegrationPreferences()).toEqual(defaults);
+  } finally {
+    db.close();
+  }
+});
+
 it("resolves only active source references for the requested album and its track", async () => {
   const db = new NodeSqliteDatabase(":memory:");
   try {

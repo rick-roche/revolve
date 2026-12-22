@@ -67,6 +67,8 @@ export function openMobileLibrary(mode: LibraryMode) {
       queries: library.queries,
       getAppearancePreference: library.getAppearancePreference,
       setAppearancePreference: library.setAppearancePreference,
+      getIntegrationPreferences: library.getIntegrationPreferences,
+      setIntegrationPreferences: library.setIntegrationPreferences,
       exportPersonalState: library.exportPersonalState,
       restorePersonalState: library.restorePersonalState,
       getPlaybackSource: library.getPlaybackSource,

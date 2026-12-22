@@ -6,6 +6,8 @@ const personalTables = ["identities", "favourites", "listening_history", "playli
 export type PersonalStateRows = {
   [K in (typeof personalTables)[number]]: Record<string, unknown>[];
 };
+export type IntegrationPreferences = { lastFmEnabled: boolean; musicBrainzEnabled: boolean; observationEnabled: boolean };
+const defaultIntegrationPreferences: IntegrationPreferences = { lastFmEnabled: false, musicBrainzEnabled: false, observationEnabled: false };
 function isSqlValue(value: unknown): value is SqlValue {
   return value === null || typeof value === "string" || typeof value === "number" || typeof value === "bigint" || value instanceof Uint8Array;
 }
@@ -26,6 +28,28 @@ export function createRepositories(db: SqlDatabase) {
         `INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
       ).run("appearance.preference", JSON.stringify(preference), updatedAt);
+    },
+    getIntegrationPreferences(): IntegrationPreferences {
+      const row = db.prepare("SELECT value_json FROM app_settings WHERE key = ?").get("integrations.preferences");
+      if (typeof row?.value_json !== "string") return { ...defaultIntegrationPreferences };
+      try {
+        const value: unknown = JSON.parse(row.value_json);
+        if (typeof value !== "object" || value === null || Array.isArray(value)) return { ...defaultIntegrationPreferences };
+        const parsed = value;
+        return {
+          lastFmEnabled: "lastFmEnabled" in parsed && typeof parsed.lastFmEnabled === "boolean" ? parsed.lastFmEnabled : false,
+          musicBrainzEnabled: "musicBrainzEnabled" in parsed && typeof parsed.musicBrainzEnabled === "boolean" ? parsed.musicBrainzEnabled : false,
+          observationEnabled: "observationEnabled" in parsed && typeof parsed.observationEnabled === "boolean" ? parsed.observationEnabled : false,
+        };
+      } catch {
+        return { ...defaultIntegrationPreferences };
+      }
+    },
+    setIntegrationPreferences(preferences: IntegrationPreferences, updatedAt = new Date().toISOString()): void {
+      db.prepare(
+        `INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at`,
+      ).run("integrations.preferences", JSON.stringify(preferences), updatedAt);
     },
     isFavourite(identityId: string): boolean {
       return db.prepare("SELECT 1 AS found FROM favourites WHERE identity_id = ?").get(identityId)?.found === 1;
