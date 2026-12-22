@@ -23,7 +23,6 @@
         }
       ],
       "./plugins/withAndroidSplashStatusBar",
-      "./plugins/withIosSceneLifecycle",
       "./plugins/withIosFmtCompatibility",
       "expo-secure-store"
     ],
