@@ -13,10 +13,14 @@ export default function TabLayout() {
   return (
     <NativeTabs minimizeBehavior="never">
       {primaryTabs.map(({ name, title, sf }) => (
-        <NativeTabs.Trigger key={name} name={name} options={{
-          title,
-          icon: Platform.select({ ios: { sf }, android: { src: androidTabIcons[name] }, default: { sf } }),
-        }} />
+        <NativeTabs.Trigger key={name} name={name}>
+          <NativeTabs.Trigger.Icon
+            {...(Platform.OS === "android"
+              ? { src: androidTabIcons[name] }
+              : { sf })}
+          />
+          <NativeTabs.Trigger.Label>{title}</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
       ))}
     </NativeTabs>
   );

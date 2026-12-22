@@ -16,9 +16,13 @@ const context = require('expo-router/build/testing-library/require-context-ponyf
 const routeFiles = context.keys().sort();
 context.keys = () => routeFiles;
 
-const declarations = require('expo-router/build/typed-routes/generate').getTypedRoutesDeclarationFile(
-  context
+const expoRouterPackage = path.dirname(require.resolve('expo-router/package.json'));
+const routeTypesGenerator = require(
+  require.resolve('@expo/router-server/build/typed-routes/generate', {
+    paths: [expoRouterPackage],
+  })
 );
+const declarations = routeTypesGenerator.getTypedRoutesDeclarationFile(context);
 
 if (!declarations) {
   throw new Error('Expo Router did not generate typed route declarations');

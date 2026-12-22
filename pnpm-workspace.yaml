@@ -1,7 +1,8 @@
-minimumReleaseAgeExclude:
-  - '@react-navigation/core@7.25.2'
-  - '@react-navigation/elements@2.9.48'
-onlyBuiltDependencies:
-  - esbuild
 allowBuilds:
   esbuild: true
+  '@parcel/watcher': true
+overrides:
+  minimatch: '>=11.0.8'
+  glob: '>=14.0.6'
+  plist: '>=5.0.1'
+  parse5: '>=8.1.1'

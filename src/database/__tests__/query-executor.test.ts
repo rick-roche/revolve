@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { executeMusicQuery } from "../query-executor";
 import { NodeSqliteDatabase } from "../node-driver";

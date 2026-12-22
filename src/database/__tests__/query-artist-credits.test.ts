@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { publishCatalogue } from "../catalogue-publisher";
 import { migrate } from "../migrations";
 import { NodeSqliteDatabase } from "../node-driver";

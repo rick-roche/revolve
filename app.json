@@ -24,7 +24,8 @@
       ],
       "./plugins/withAndroidSplashStatusBar",
       "./plugins/withIosSceneLifecycle",
-      "./plugins/withIosFmtCompatibility"
+      "./plugins/withIosFmtCompatibility",
+      "expo-secure-store"
     ],
     "ios": {
       "bundleIdentifier": "com.rickroche.revolve",

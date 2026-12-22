@@ -69,7 +69,7 @@ export default function Settings() {
     if (appearanceLoaded && loadedAppearance) {
       setAppearance(loadedAppearance);
       try {
-        Appearance.setColorScheme(loadedAppearance === "system" ? null : loadedAppearance);
+        Appearance.setColorScheme(loadedAppearance === "system" ? "unspecified" : loadedAppearance);
         setAppearanceMessage(appearanceCloseFailed ? "Appearance applied, but could not be finalized." : null);
       } catch {
         setAppearanceMessage("Appearance could not be applied.");
@@ -97,7 +97,7 @@ export default function Settings() {
     }
     if (!persisted) return;
     try {
-      Appearance.setColorScheme(preference === "system" ? null : preference);
+      Appearance.setColorScheme(preference === "system" ? "unspecified" : preference);
       setAppearanceMessage(closeFailed ? "Appearance applied, but could not be finalized." : "Appearance saved.");
     } catch {
       setAppearanceMessage("Appearance saved, but could not be applied.");

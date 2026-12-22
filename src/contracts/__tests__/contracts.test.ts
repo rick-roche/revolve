@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import example from "../../../contracts/example-query.json";
 import { MusicQuerySchema } from "../query";
 import { PlaybackCommandSchema, QueueSnapshotSchema, TargetSchema, PlaybackStateSchema } from "../providers";
