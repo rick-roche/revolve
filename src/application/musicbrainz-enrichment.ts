@@ -1,0 +1,61 @@
+import { getPendingEnrichmentCount, runAlbumEnrichment, type EnrichmentProgress } from "../database/enrichment";
+import type { SqlDatabase } from "../database/driver";
+import { createMusicBrainzClient } from "../providers/musicbrainz/musicbrainz-client";
+
+export function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error("Aborted"));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); reject(signal?.reason ?? new Error("Aborted")); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+export function buildMusicBrainzUserAgent(version?: string): string {
+  return `Revolve/${version?.trim() || "0.1.0"} ( https://github.com/rick-roche/revolve )`;
+}
+
+type MusicBrainzClient = Parameters<typeof runAlbumEnrichment>[1];
+let sharedClient: MusicBrainzClient | undefined;
+export function getSharedMusicBrainzClient(options: { fetchFn: typeof fetch; version?: string; minIntervalMs?: number }): MusicBrainzClient {
+  sharedClient ??= createMusicBrainzClient({
+    fetchFn: options.fetchFn,
+    userAgent: buildMusicBrainzUserAgent(options.version),
+    clock: { now: () => Date.now() },
+    sleep: sleepWithSignal,
+    minIntervalMs: options.minIntervalMs ?? 1000,
+  });
+  return sharedClient;
+}
+
+export type MusicBrainzEnrichmentResult =
+  | { status: "completed"; processed: number; matched: number; negative: number; ambiguous: number; remaining: number }
+  | { status: "cancelled"; processed: number; matched: number; negative: number; ambiguous: number; remaining: number }
+  | { status: "skipped"; reason: "opt_in_required" }
+  | { status: "failed"; remaining: number; message: string };
+
+export async function runOptInAlbumEnrichment(db: SqlDatabase, client: MusicBrainzClient, deps: { clock: { now(): Date }; idGenerator: () => string }, options: { optIn: boolean; maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }): Promise<MusicBrainzEnrichmentResult> {
+  if (!options.optIn) return { status: "skipped", reason: "opt_in_required" };
+  try {
+    const result = await runAlbumEnrichment(db, client, deps, {
+      optIn: true,
+      maxItems: options.maxItems ?? 25,
+      ...(options.signal ? { signal: options.signal } : {}),
+      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+    });
+    const remaining = getPendingEnrichmentCount(db, deps.clock.now());
+    const counts = { processed: result.processed, matched: result.matched, negative: result.negative, ambiguous: result.ambiguous, remaining };
+    return options.signal?.aborted ? { status: "cancelled", ...counts } : { status: "completed", ...counts };
+  } catch (error) {
+    if (options.signal?.aborted) {
+      return { status: "cancelled", processed: 0, matched: 0, negative: 0, ambiguous: 0, remaining: getPendingEnrichmentCount(db, deps.clock.now()) };
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    const message = /429|Retry-After/i.test(detail)
+      ? "MusicBrainz rate limit reached. Wait a moment and try again."
+      : /503/.test(detail)
+        ? "MusicBrainz is temporarily unavailable. Try again later."
+        : "Could not enrich release dates from MusicBrainz. Check your connection and try again.";
+    return { status: "failed", remaining: getPendingEnrichmentCount(db, deps.clock.now()), message };
+  }
+}

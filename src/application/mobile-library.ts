@@ -13,6 +13,9 @@ import { secureCredentialStore } from "../providers/secure-store/expo-secure-cre
 import { createLastFmCredentialManager, type LastFmCredentials } from "./lastfm-credentials";
 import type { LastFmWindowContinuation } from "../providers/lastfm/sync-window";
 import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
+import Constants from "expo-constants";
+import { getSharedMusicBrainzClient } from "./musicbrainz-enrichment";
+import type { EnrichmentProgress } from "../database/enrichment";
 
 export type LibraryMode = "demo" | "sonos";
 const backfilledModes = new Set<LibraryMode>();
@@ -71,6 +74,14 @@ export function openMobileLibrary(mode: LibraryMode) {
     return {
       queries: library.queries,
       getLastFmSyncStatus: library.getLastFmSyncStatus,
+      getPendingEnrichmentCount: library.getPendingEnrichmentCount,
+      enrichAlbumReleaseDates: (options?: { maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }) => {
+        if (demo) throw new Error("Live MusicBrainz enrichment is disabled in demo mode.");
+        const fetchFn: typeof fetch = input => expoFetch(input instanceof Request ? input.url : String(input));
+        const version = Constants.expoConfig?.version;
+        const client = getSharedMusicBrainzClient({ fetchFn, ...(version ? { version } : {}) });
+        return library.enrichAlbumReleaseDates(client, options);
+      },
       loadLastFmCredentials: () => demo ? Promise.resolve(null) : lastFmCredentials.load(),
       saveLastFmCredentials: async (credentials: LastFmCredentials) => { if (demo) throw new Error("Last.fm credentials are disabled in demo mode."); return lastFmCredentials.save(credentials); },
       clearLastFmCredentials: async () => { if (demo) return; return lastFmCredentials.clear(); },

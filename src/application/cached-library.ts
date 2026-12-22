@@ -11,7 +11,7 @@ import { createPlaylistStore } from "../database/playlists";
 import { executeMusicQuery } from "../database/query-executor";
 import { hashQueryIdentity } from "../domain/query/ranking";
 import { getListeningWindowStats, rebuildListeningStats, recordObservedPlay } from "../database/listening-stats";
-import { getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride } from "../database/enrichment";
+import { getPendingEnrichmentCount, getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride, type EnrichmentProgress } from "../database/enrichment";
 import { getLastFmSyncStatus, importHistoryBatches } from "../database/history-import";
 import { parsePortableHistoryCsv, parsePortableHistoryJson } from "../providers/lastfm/lastfm-client";
 import { createListeningSessionsStore } from "../database/listening-sessions";
@@ -21,6 +21,7 @@ import { syncLastFmHistory as runLastFmSync } from "./lastfm-sync";
 import type { LastFmCredentials } from "./lastfm-credentials";
 import type { LastFmWindowContinuation } from "../providers/lastfm/sync-window";
 import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
+import { runOptInAlbumEnrichment } from "./musicbrainz-enrichment";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies, portableHistorySha256?: Sha256) {
@@ -58,6 +59,9 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
     reconcileListeningSession: sessions.reconcileSession,
     recordObservedPlay: (input: Parameters<typeof recordObservedPlay>[1]) => recordObservedPlay(db, input, deps),
     runAlbumEnrichment: (client: Parameters<typeof runAlbumEnrichment>[1], options: Parameters<typeof runAlbumEnrichment>[3]) => runAlbumEnrichment(db, client, deps, options),
+    getPendingEnrichmentCount: () => getPendingEnrichmentCount(db, deps.clock.now()),
+    enrichAlbumReleaseDates: (client: Parameters<typeof runAlbumEnrichment>[1], options?: { maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }) =>
+      runOptInAlbumEnrichment(db, client, deps, { optIn: repositories.getIntegrationPreferences().musicBrainzEnabled, ...options }),
     setManualReleaseDateOverride: (albumId: string, rawDate: string) => setManualReleaseDateOverride(db, albumId, rawDate, deps),
     getReleaseDateCoverage: () => getReleaseDateCoverage(db),
     rebuildListeningStats: () => rebuildListeningStats(db),

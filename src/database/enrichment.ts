@@ -4,7 +4,8 @@ import { parsePartialReleaseDate, type MusicBrainzMatch } from "../providers/mus
 const POSITIVE_TTL_DAYS = 180;
 const NEGATIVE_TTL_DAYS = 30;
 type Deps = { clock: { now(): Date }; idGenerator: () => string };
-export async function runAlbumEnrichment(db: SqlDatabase, client: { lookupAlbum(query: { artist: string; album: string }, signal?: AbortSignal): Promise<MusicBrainzMatch> }, deps: Deps, options: { optIn: boolean; maxItems?: number; signal?: AbortSignal }) {
+export type EnrichmentProgress = { processed: number; total: number; matched: number; negative: number; ambiguous: number; currentAlbum: string };
+export async function runAlbumEnrichment(db: SqlDatabase, client: { lookupAlbum(query: { artist: string; album: string }, signal?: AbortSignal): Promise<MusicBrainzMatch> }, deps: Deps, options: { optIn: boolean; maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }) {
   const counts = { processed: 0, matched: 0, negative: 0, ambiguous: 0 };
   if (!options.optIn) return { skippedReason: "opt_in_required" as const, ...counts };
   const albums = db.prepare(`SELECT a.identity_id, a.title, COALESCE(ar.name, '') AS artist FROM albums a
@@ -35,6 +36,7 @@ export async function runAlbumEnrichment(db: SqlDatabase, client: { lookupAlbum(
         }
       });
       counts.processed++; counts[result.status]++;
+      options.onProgress?.({ ...counts, total: albums.length, currentAlbum: title });
     } catch (error) {
       db.prepare("UPDATE enrichment_jobs SET status=?,last_error=?,updated_at=? WHERE entity_id=? AND provider='musicbrainz'").run(options.signal?.aborted ? "cancelled" : "failed", error instanceof Error ? error.message : String(error), deps.clock.now().toISOString(), id);
       if (options.signal?.aborted) break;
@@ -42,6 +44,12 @@ export async function runAlbumEnrichment(db: SqlDatabase, client: { lookupAlbum(
     }
   }
   return counts;
+}
+export function getPendingEnrichmentCount(db: SqlDatabase, now: Date): number {
+  const row = db.prepare(`SELECT count(*) AS count FROM albums a JOIN identities i ON i.identity_id=a.identity_id
+    WHERE i.tombstoned_at IS NULL AND NOT EXISTS(SELECT 1 FROM metadata_overrides o WHERE o.entity_id=a.identity_id AND o.field='original_release_date')
+    AND NOT EXISTS(SELECT 1 FROM enrichment_cache c WHERE c.entity_id=a.identity_id AND c.field='original_release_date' AND c.provider='musicbrainz' AND c.expires_at>?)`).get(now.toISOString());
+  return Number(row?.count ?? 0);
 }
 export function setManualReleaseDateOverride(db: SqlDatabase, albumId: string, rawDate: string, deps: Deps): void {
   const date = parsePartialReleaseDate(rawDate);
