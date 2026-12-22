@@ -259,4 +259,48 @@ describe("Integrations route coverage hydration", () => {
     expect(client.close).toHaveBeenCalledTimes(1);
     addListener.mockRestore();
   });
+
+  it("runs Last.fm sync and MusicBrainz enrichment simultaneously with independent cancellation", async () => {
+    let resolveLastFm!: (value: { status: "cancelled" }) => void;
+    let resolveMusicBrainz!: (value: { status: "completed"; processed: number; remaining: number }) => void;
+    let lastFmSignal: AbortSignal | undefined;
+    let musicBrainzSignal: AbortSignal | undefined;
+
+    const client = library({
+      getIntegrationPreferences: jest.fn(() => ({ lastFmEnabled: true, musicBrainzEnabled: true, observationEnabled: false })),
+      syncLastFmHistory: jest.fn(({ signal }: { signal: AbortSignal }) => {
+        lastFmSignal = signal;
+        return new Promise<{ status: "cancelled" }>(resolve => { resolveLastFm = resolve; });
+      }),
+      enrichAlbumReleaseDates: jest.fn(({ signal, onProgress }: { signal: AbortSignal; onProgress: (v: { processed: number; total: number; currentAlbum: string }) => void }) => {
+        musicBrainzSignal = signal;
+        onProgress({ processed: 1, total: 4, currentAlbum: "Kind of Blue" });
+        return new Promise<{ status: "completed"; processed: number; remaining: number }>(resolve => { resolveMusicBrainz = resolve; });
+      }),
+    });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+    render(<Integrations />);
+    await act(async () => {});
+
+    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+
+    expect(screen.getByRole("button", { name: "Cancel Last.fm sync" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel enrichment" })).toBeTruthy();
+    expect(screen.getByText("Enriching 1: Kind of Blue…")).toBeTruthy();
+    expect(lastFmSignal?.aborted).toBe(false);
+    expect(musicBrainzSignal?.aborted).toBe(false);
+
+    fireEvent.press(screen.getByRole("button", { name: "Cancel Last.fm sync" }));
+    expect(lastFmSignal?.aborted).toBe(true);
+    expect(musicBrainzSignal?.aborted).toBe(false);
+
+    await act(async () => resolveLastFm({ status: "cancelled" }));
+    await screen.findByText("Last.fm sync cancelled.");
+    expect(screen.getByRole("button", { name: "Cancel enrichment" })).toBeTruthy();
+    expect(musicBrainzSignal?.aborted).toBe(false);
+
+    await act(async () => resolveMusicBrainz({ status: "completed", processed: 4, remaining: 0 }));
+    await screen.findByText("MusicBrainz enrichment complete.");
+  });
 });
