@@ -29,6 +29,15 @@ jest.mock("../../src/application/mobile-library", () => ({
     listBuiltinQueries: jest.fn(() => []),
     queries: { listAlbums: jest.fn(() => ({ items: [] })) },
     getReleaseDateCoverage: jest.fn(),
+    getIntegrationPreferences: jest.fn(() => ({ lastFmEnabled: false, musicBrainzEnabled: false, observationEnabled: false })),
+    setIntegrationPreferences: jest.fn(),
+    getLastFmSyncStatus: jest.fn(() => ({ lastSyncedAt: null, status: null, matchedCount: 0, unmatchedCount: 0, totalObservations: 0, updatedAt: null })),
+    getPendingEnrichmentCount: jest.fn(() => 0),
+    loadLastFmCredentials: jest.fn(async () => null),
+    saveLastFmCredentials: jest.fn(async () => undefined),
+    clearLastFmCredentials: jest.fn(async () => undefined),
+    syncLastFmHistory: jest.fn(async () => ({ status: "complete", imported: 0, matched: 0, unmatched: 0, lastSyncedAt: "" })),
+    enrichAlbumReleaseDates: jest.fn(async () => ({ status: "completed", enriched: 0, pending: 0 })),
   })),
 }));
 jest.mock("../../src/application/mobile-artwork", () => ({ createMobileArtwork: jest.fn(() => jest.fn()) }));

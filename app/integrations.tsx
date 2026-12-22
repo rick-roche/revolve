@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, useColorScheme, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AppState, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { openMobileLibrary } from "../src/application/mobile-library";
 import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
@@ -9,6 +9,8 @@ import { radius, resolveColorScheme, spacing, theme, typography } from "../src/c
 type Mode = "cached" | "demo";
 type Library = ReturnType<typeof openMobileLibrary>;
 type LibrarySession = { library: Library; active: boolean; pending: number; closeRequested: boolean };
+type Continuation = NonNullable<Parameters<Library["syncLastFmHistory"]>[0]>["continuation"];
+type PriorRecords = NonNullable<Parameters<Library["syncLastFmHistory"]>[0]>["priorRecords"];
 
 function closeSession(session: LibrarySession) {
   session.closeRequested = true;
@@ -36,6 +38,15 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
   const [result, setResult] = useState("");
   const [coverage, setCoverage] = useState<ReturnType<Library["getReleaseDateCoverage"]>>();
   const [lastFm, setLastFm] = useState(false), [observation, setObservation] = useState(false), [musicBrainz, setMusicBrainz] = useState(false);
+  const [username, setUsername] = useState(""), [apiKey, setApiKey] = useState(""), [savedUsername, setSavedUsername] = useState("");
+  const [syncStatus, setSyncStatus] = useState<ReturnType<Library["getLastFmSyncStatus"]>>();
+  const [pendingEnrichment, setPendingEnrichment] = useState<number>();
+  const [syncing, setSyncing] = useState(false), [enriching, setEnriching] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [continuation, setContinuation] = useState<Continuation | undefined>(undefined);
+  const [priorRecords, setPriorRecords] = useState<PriorRecords | undefined>(undefined);
+  const abortRef = useRef<AbortController | undefined>(undefined);
+  const abortActiveJobs = () => { abortRef.current?.abort(); };
   useEffect(() => {
     let lib: Library | undefined;
     let current: LibrarySession | undefined;
@@ -51,10 +62,21 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       const loadedAlbums = lib.queries.listAlbums(0, 500).items;
       const loadedCoverage = lib.getReleaseDateCoverage();
       current = { library: lib, active: true, pending: 0, closeRequested: false };
+      const preferences = lib.getIntegrationPreferences();
+      setLastFm(preferences.lastFmEnabled); setMusicBrainz(preferences.musicBrainzEnabled); setObservation(preferences.observationEnabled);
+      setSyncStatus(lib.getLastFmSyncStatus()); setPendingEnrichment(lib.getPendingEnrichmentCount());
       setSession(current);
       setAlbums(loadedAlbums);
       setCoverage(loadedCoverage);
       setLoading(false);
+      current.pending += 1;
+      void lib.loadLastFmCredentials().then(credentials => {
+        if (current?.active && credentials) { setSavedUsername(credentials.username); setUsername(credentials.username); }
+      }).catch(() => { if (current?.active) setError("Could not load saved Last.fm credentials."); }).finally(() => {
+        if (!current) return;
+        current.pending -= 1;
+        if (current.closeRequested && current.pending === 0) current.library.close();
+      });
     } catch {
       lib?.close();
       lib = undefined;
@@ -62,16 +84,54 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       setLoading(false);
     }
     return () => {
+      abortActiveJobs();
       if (current) { current.active = false; closeSession(current); }
       else lib?.close();
     };
   }, [mode, retry]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", nextState => { if (nextState !== "active") abortActiveJobs(); });
+    return () => subscription.remove();
+  }, []);
   const colors = theme[resolveColorScheme("system", useColorScheme())];
   const themedButton = { minHeight: 48, justifyContent: "center" as const, padding: spacing.lg, backgroundColor: colors.surface, borderRadius: radius.sheet };
   const body = { color: colors.textPrimary };
   const input = { ...body, backgroundColor: colors.elevated, padding: 10 };
   const action = (label: string, fn: () => void) => <Pressable key={label} accessibilityRole="button" accessibilityLabel={label} onPress={fn} style={themedButton}><Text style={{ color: colors.textPrimary }}>{label}</Text></Pressable>;
   const toggle = (label: string, value: boolean, update: (v: boolean) => void) => <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: value }} onPress={() => update(!value)} style={themedButton}><Text style={{ color: colors.textPrimary }}>{label}: {value ? "On" : "Off"}</Text></Pressable>;
+  const setPreference = (key: "lastFmEnabled" | "musicBrainzEnabled" | "observationEnabled", value: boolean) => {
+    const owner = session; if (!owner?.active) return;
+    const next = { lastFmEnabled: lastFm, musicBrainzEnabled: musicBrainz, observationEnabled: observation, [key]: value };
+    try { owner.library.setIntegrationPreferences(next); if (key === "lastFmEnabled") setLastFm(value); else if (key === "musicBrainzEnabled") setMusicBrainz(value); else setObservation(value); setError(""); }
+    catch { setError("Could not save integration preferences."); }
+  };
+  const tracked = async <T,>(owner: LibrarySession, task: () => Promise<T>, done: (value: T) => void) => {
+    owner.pending += 1;
+    try { const value = await task(); if (owner.active) done(value); }
+    catch { if (owner.active) setError("The integration request failed. Please try again."); }
+    finally { owner.pending -= 1; if (owner.closeRequested && owner.pending === 0) owner.library.close(); }
+  };
+  const saveCredentials = () => { const owner = session; if (!owner?.active) return; void tracked(owner, () => owner.library.saveLastFmCredentials({ username: username.trim(), apiKey }), () => { setSavedUsername(username.trim()); setApiKey(""); setResult(`Credentials saved for ${username.trim()}.`); }); };
+  const clearCredentials = () => { const owner = session; if (!owner?.active) return; void tracked(owner, () => owner.library.clearLastFmCredentials(), () => { setSavedUsername(""); setUsername(""); setApiKey(""); setResult("Last.fm credentials cleared."); }); };
+  const sync = (resume: boolean) => {
+    const owner = session; if (!owner?.active) return;
+    const controller = new AbortController(); abortRef.current = controller; setSyncing(true);
+    void tracked(owner, () => owner.library.syncLastFmHistory({ signal: controller.signal, ...(resume && continuation ? { continuation, ...(priorRecords ? { priorRecords } : {}) } : {}) }), response => {
+      setSyncStatus(owner.library.getLastFmSyncStatus());
+      if (response.status === "incomplete") { setContinuation(response.continuation); setPriorRecords(response.priorRecords); setResult(`Last.fm sync paused after batch: imported ${response.imported}; tap Continue Last.fm sync for more.`); }
+      else { setContinuation(undefined); setPriorRecords(undefined); setResult(response.status === "complete" ? `Last.fm sync complete: imported ${response.imported}; matched ${response.matched}; unmatched ${response.unmatched}.` : response.status === "cancelled" ? "Last.fm sync cancelled." : response.status === "skipped" ? response.reason === "opt_in_required" ? "Enable Last.fm read-only history first." : "Save your Last.fm username and API key first." : response.status === "failed" ? response.message : "Last.fm sync finished."); }
+      setSyncing(false); abortRef.current = undefined;
+    }).then(() => { if (owner.active) setSyncing(false); });
+  };
+  const enrich = () => {
+    const owner = session; if (!owner?.active) return;
+    const controller = new AbortController(); abortRef.current = controller; setEnriching(true);
+    void tracked(owner, () => owner.library.enrichAlbumReleaseDates({ maxItems: 25, signal: controller.signal, onProgress: value => setProgress(`Enriching ${value.processed} / ${value.total}: ${value.currentAlbum}…`) }), response => {
+      setCoverage(owner.library.getReleaseDateCoverage()); setPendingEnrichment(owner.library.getPendingEnrichmentCount());
+      setResult(response.status === "cancelled" ? "MusicBrainz enrichment cancelled." : response.status === "skipped" ? "MusicBrainz enrichment skipped." : response.status === "failed" ? "MusicBrainz enrichment failed." : "MusicBrainz enrichment complete.");
+      setEnriching(false); abortRef.current = undefined;
+    }).then(() => { if (owner.active) setEnriching(false); });
+  };
   const importFile = async (format: "json" | "csv") => {
     const owner = session;
     if (!owner?.active) {
@@ -103,13 +163,23 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     {action("Back", () => router.canGoBack() ? router.back() : router.replace("/settings"))}
     <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.page, fontWeight: "700" }}>History & enrichment</Text>
     <Text style={{ color: colors.textPrimary }}>All integrations are off until you opt in. Imported history and overrides stay in this local library; no credentials or secrets are stored in SQLite.</Text>
-    {toggle("Last.fm read-only history", lastFm, setLastFm)}
-    {lastFm && <><Text style={body}>Paste a portable export. This import makes no Last.fm network request and stores no credentials.</Text>
+    {toggle("Last.fm read-only history", lastFm, value => setPreference("lastFmEnabled", value))}
+    {lastFm && <><Text style={body}>Opt-in read-only user.getRecentTracks requests use your username and API key. Credentials are stored in OS Secure Storage, never SQLite or backups.</Text>
+      {mode === "demo" ? <Text style={body}>Live Last.fm sync and credential storage are disabled in demo mode.</Text> : <>
+      <TextInput accessibilityLabel="Last.fm username" autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} style={input} />
+      <TextInput accessibilityLabel="Last.fm API key" secureTextEntry autoCapitalize="none" autoCorrect={false} value={apiKey} onChangeText={setApiKey} style={input} />
+      {action("Save Last.fm credentials", saveCredentials)}{!!savedUsername && <><Text style={body}>Credentials saved for {savedUsername}.</Text>{action("Clear Last.fm credentials", clearCredentials)}</>}
+      {!!syncStatus && (syncStatus.lastSyncedAt || syncStatus.totalObservations > 0) && <Text style={body}>Last synced {syncStatus.lastSyncedAt ?? "never"} · matched {syncStatus.matchedCount} · unmatched {syncStatus.unmatchedCount} · total {syncStatus.totalObservations}</Text>}
+      {syncing ? action("Cancel Last.fm sync", abortActiveJobs) : <>{continuation && action("Continue Last.fm sync", () => sync(true))}{action("Sync Last.fm now", () => sync(false))}</>}</>}
+      <Text style={body}>Paste a portable export. This import makes no Last.fm network request.</Text>
       <TextInput accessibilityLabel="Portable history JSON or CSV" multiline value={text} onChangeText={setText} style={[input, { minHeight: 120 }]} />
       {action("Import JSON", () => void importFile("json"))}{action("Import CSV", () => void importFile("csv"))}</>}
-    {toggle("Foreground playback observation", observation, setObservation)}
+    {toggle("Foreground playback observation", observation, value => setPreference("observationEnabled", value))}
     <Text style={body}>Foreground only; explicit room attribution required; no background service.</Text>
-    {toggle("MusicBrainz release dates", musicBrainz, setMusicBrainz)}
+    {toggle("MusicBrainz release dates", musicBrainz, value => setPreference("musicBrainzEnabled", value))}
+    {musicBrainz && <><Text style={body}>Opt-in lookup sends only artist and album titles to MusicBrainz, at no more than one request per second. No file paths, credentials, or listening history are sent.</Text>
+      {pendingEnrichment !== undefined && <Text style={body}>{pendingEnrichment} albums pending lookup.</Text>}
+      {mode === "demo" ? <Text style={body}>Live MusicBrainz enrichment is disabled in demo mode.</Text> : enriching ? <>{!!progress && <Text accessibilityLiveRegion="polite" style={body}>{progress}</Text>}{action("Cancel enrichment", abortActiveJobs)}</> : action("Enrich release dates", enrich)}</>}
     <Text accessibilityRole="header" style={body}>Release date coverage</Text>
     <Text style={body}>{loading ? "Loading coverage…" : coverageError ? "Release date coverage unavailable. Try again when the local library is available." : coverage ? `${coverage.knownOriginalDate} / ${coverage.totalAlbums} known original dates · ${coverage.unknownOriginalDate} unknown · ${coverage.overriddenCount} overridden · ${coverage.cachedNegativeOrAmbiguous} cached negative or ambiguous` : "No local album coverage available."}</Text>
     {coverageError && action("Retry coverage", () => setRetry(value => value + 1))}
