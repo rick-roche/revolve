@@ -303,4 +303,29 @@ describe("Integrations route coverage hydration", () => {
     await act(async () => resolveMusicBrainz({ status: "completed", processed: 4, remaining: 0 }));
     await screen.findByText("MusicBrainz enrichment complete.");
   });
+
+  it("preserves Last.fm continuation when rate-limited mid-sync so the user can resume", async () => {
+    const continuation = { from: 0, to: 1000, nextPage: 6, totalPages: 10, pageSize: 200, total: 2000 };
+    const syncLastFmHistory = jest.fn()
+      .mockResolvedValueOnce({ status: "incomplete", imported: 1000, matched: 500, unmatched: 500, continuation, priorRecords: [] })
+      .mockResolvedValueOnce({ status: "failed", code: "rate-limited", message: "Last.fm rate limit reached. Wait a moment and try again." })
+      .mockResolvedValueOnce({ status: "complete", imported: 1000, matched: 500, unmatched: 500, lastSyncedAt: "now" });
+    const client = library({
+      getIntegrationPreferences: jest.fn(() => ({ lastFmEnabled: true, musicBrainzEnabled: false, observationEnabled: false })),
+      syncLastFmHistory,
+    });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+    render(<Integrations />);
+    await act(async () => {});
+
+    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    await screen.findByText("Last.fm rate limit reached. Wait a moment and try again.");
+    const resumeButton = screen.getByRole("button", { name: "Continue Last.fm sync" });
+    expect(resumeButton).toBeTruthy();
+
+    fireEvent.press(resumeButton);
+    await screen.findByText(/Last.fm sync complete/);
+    expect(syncLastFmHistory).toHaveBeenCalledTimes(3);
+    expect(syncLastFmHistory.mock.calls[2]?.[0]).toMatchObject({ continuation });
+  });
 });

@@ -1,15 +1,9 @@
 import { getPendingEnrichmentCount, runAlbumEnrichment, type EnrichmentProgress } from "../database/enrichment";
 import type { SqlDatabase } from "../database/driver";
 import { createMusicBrainzClient } from "../providers/musicbrainz/musicbrainz-client";
+import { sleepWithSignal } from "../providers/rate-limit";
 
-export function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error("Aborted"));
-  return new Promise((resolve, reject) => {
-    const onAbort = () => { clearTimeout(timer); signal?.removeEventListener("abort", onAbort); reject(signal?.reason ?? new Error("Aborted")); };
-    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
+export { sleepWithSignal };
 
 export function buildMusicBrainzUserAgent(version?: string): string {
   return `Revolve/${version?.trim() || "0.1.0"} ( https://github.com/rick-roche/revolve )`;

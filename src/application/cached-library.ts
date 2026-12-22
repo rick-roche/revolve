@@ -21,6 +21,7 @@ import { syncLastFmHistory as runLastFmSync } from "./lastfm-sync";
 import type { LastFmCredentials } from "./lastfm-credentials";
 import type { LastFmWindowContinuation } from "../providers/lastfm/sync-window";
 import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
+import type { RequestPacer } from "../providers/rate-limit";
 import { runOptInAlbumEnrichment } from "./musicbrainz-enrichment";
 
 /** One local database per library. Opening it never contacts a provider. */
@@ -53,7 +54,7 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
   return {
     getLastFmSyncStatus: () => getLastFmSyncStatus(db),
     listUnmatchedLastFmTracks: (limit = 15) => listUnmatchedLastFmTracks(db, limit),
-    syncLastFmHistory: (options: { credentials: LastFmCredentials | null; fetchFn?: typeof fetch; maxPages?: number; pageSize?: number; signal?: AbortSignal; wait?: () => Promise<void>; continuation?: LastFmWindowContinuation; priorRecords?: HistoryRecord[] }) =>
+    syncLastFmHistory: (options: { credentials: LastFmCredentials | null; fetchFn?: typeof fetch; maxPages?: number; pageSize?: number; signal?: AbortSignal; wait?: () => Promise<void>; pacer?: RequestPacer; continuation?: LastFmWindowContinuation; priorRecords?: HistoryRecord[] }) =>
       runLastFmSync(db, deps, { ...options, optIn: repositories.getIntegrationPreferences().lastFmEnabled }),
     startListeningSession: sessions.startSession,
     getActiveListeningSession: sessions.getActiveSession,

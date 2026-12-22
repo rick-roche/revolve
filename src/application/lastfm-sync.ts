@@ -2,6 +2,7 @@ import type { SqlDatabase } from "../database/driver";
 import { commitLastFmWindow, getLastFmSyncStatus } from "../database/history-import";
 import { createLastFmClient, type HistoryRecord } from "../providers/lastfm/lastfm-client";
 import { coordinateLastFmFetchWindow, type LastFmWindowContinuation, type SyncWindowFailure } from "../providers/lastfm/sync-window";
+import type { RequestPacer } from "../providers/rate-limit";
 import type { LastFmCredentials } from "./lastfm-credentials";
 
 export type LastFmSyncResult =
@@ -14,15 +15,22 @@ export type LastFmSyncResult =
 const messages: Record<SyncWindowFailure["code"], string> = {
   network: "Could not reach Last.fm. Check your network connection and try again.",
   http: "Last.fm rejected the request. Check your username and API key.",
+  "rate-limited": "Last.fm rate limit reached. Wait a moment and try again.",
+  "temporary-unavailable": "Last.fm is temporarily unavailable. Try again later.",
   "invalid-response": "Last.fm returned an unexpected response.",
   "invalid-pagination": "Last.fm history changed while syncing. Try syncing again.",
   provider: "Last.fm sync failed.",
 };
 
-export async function syncLastFmHistory(db: SqlDatabase, deps: { idGenerator: () => string; clock: { now(): Date } }, options: { optIn: boolean; credentials: LastFmCredentials | null; fetchFn?: typeof fetch; maxPages?: number; pageSize?: number; signal?: AbortSignal; wait?: () => Promise<void>; continuation?: LastFmWindowContinuation; priorRecords?: HistoryRecord[] }): Promise<LastFmSyncResult> {
+export async function syncLastFmHistory(db: SqlDatabase, deps: { idGenerator: () => string; clock: { now(): Date } }, options: { optIn: boolean; credentials: LastFmCredentials | null; fetchFn?: typeof fetch; maxPages?: number; pageSize?: number; signal?: AbortSignal; wait?: () => Promise<void>; pacer?: RequestPacer; continuation?: LastFmWindowContinuation; priorRecords?: HistoryRecord[] }): Promise<LastFmSyncResult> {
   if (!options.optIn) return { status: "skipped", reason: "opt_in_required" };
   if (!options.credentials) return { status: "skipped", reason: "credentials_missing" };
-  const fetchPage = createLastFmClient({ username: options.credentials.username, apiKey: options.credentials.apiKey, ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}) });
+  const fetchPage = createLastFmClient({
+    username: options.credentials.username,
+    apiKey: options.credentials.apiKey,
+    ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
+    ...(options.pacer ? { pacer: options.pacer } : {}),
+  });
   const result = await coordinateLastFmFetchWindow(fetchPage, {
     now: () => deps.clock.now(), lastSyncedAt: getLastFmSyncStatus(db).lastSyncedAt,
     maxPages: options.maxPages ?? 5, pageSize: options.pageSize ?? 200,

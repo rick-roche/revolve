@@ -15,10 +15,12 @@ import type { LastFmWindowContinuation } from "../providers/lastfm/sync-window";
 import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
 import Constants from "expo-constants";
 import { getSharedMusicBrainzClient } from "./musicbrainz-enrichment";
+import { createRequestPacer } from "../providers/rate-limit";
 import type { EnrichmentProgress } from "../database/enrichment";
 
 export type LibraryMode = "demo" | "sonos";
 const backfilledModes = new Set<LibraryMode>();
+const sharedLastFmPacer = createRequestPacer({ minIntervalMs: 250 });
 
 export function openMobileLibrary(mode: LibraryMode) {
   const demo = mode === "demo";
@@ -78,7 +80,13 @@ export function openMobileLibrary(mode: LibraryMode) {
       getPendingEnrichmentCount: library.getPendingEnrichmentCount,
       enrichAlbumReleaseDates: (options?: { maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }) => {
         if (demo) throw new Error("Live MusicBrainz enrichment is disabled in demo mode.");
-        const fetchFn: typeof fetch = input => expoFetch(input instanceof Request ? input.url : String(input));
+        const fetchFn: typeof fetch = (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          const requestInit: NonNullable<Parameters<typeof expoFetch>[1]> = {};
+          if (init?.headers) requestInit.headers = init.headers;
+          if (init?.signal) requestInit.signal = init.signal;
+          return expoFetch(url, requestInit);
+        };
         const version = Constants.expoConfig?.version;
         const client = getSharedMusicBrainzClient({ fetchFn, ...(version ? { version } : {}) });
         return library.enrichAlbumReleaseDates(client, options);
@@ -89,7 +97,7 @@ export function openMobileLibrary(mode: LibraryMode) {
       syncLastFmHistory: async (options?: { maxPages?: number; pageSize?: number; signal?: AbortSignal; continuation?: LastFmWindowContinuation; priorRecords?: HistoryRecord[] }) => {
         if (demo) throw new Error("Live Last.fm sync is disabled in demo mode.");
         const credentials = await lastFmCredentials.load();
-        return library.syncLastFmHistory({ credentials, fetchFn: (input, init) => expoFetch(String(input), init?.signal ? { signal: init.signal } : {}), ...options });
+        return library.syncLastFmHistory({ credentials, pacer: sharedLastFmPacer, fetchFn: (input, init) => expoFetch(String(input), init?.signal ? { signal: init.signal } : {}), ...options });
       },
       getAppearancePreference: library.getAppearancePreference,
       setAppearancePreference: library.setAppearancePreference,

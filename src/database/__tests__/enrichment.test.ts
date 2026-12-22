@@ -68,6 +68,7 @@ it("spaces concurrently started requests and retries on the same client", async 
 
   expect(requestTimes).toHaveLength(4);
   expect(requestTimes.slice(1).every((time, index) => time - requestTimes[index]! >= 1000)).toBe(true);
+  expect(requestTimes[1]! - requestTimes[0]!).toBeGreaterThanOrEqual(3000);
 });
 
 it("honors a future HTTP-date Retry-After within the retry wait limit", async () => {

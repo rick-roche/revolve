@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeQueryText } from "../../domain/query/normalize-text";
+import { createRequestPacer, parseRetryAfterMs, type RequestPacer } from "../rate-limit";
 
 const recentResponse = z.object({
   recenttracks: z.object({
@@ -15,55 +16,136 @@ const recentResponse = z.object({
   }),
 });
 
+const lastFmErrorResponse = z.object({ error: z.number(), message: z.string().optional() }).passthrough();
+
 export type HistoryRecord = { sourceEventKey: string; artist: string; album: string | null; track: string; mbid: string | null; startedAt: string };
 const text = (value: string | { "#text": string } | undefined): string => typeof value === "string" ? value : value?.["#text"] ?? "";
 
+export type LastFmClientErrorCode = "network" | "http" | "invalid-response" | "rate-limited" | "temporary-unavailable";
+
 export class LastFmClientError extends Error {
-  constructor(readonly code: "network" | "http" | "invalid-response", readonly status?: number) {
-    super(code === "http" ? `Last.fm request failed (${status})` : `Last.fm ${code.replace("-", " ")}`);
+  constructor(readonly code: LastFmClientErrorCode, readonly status?: number) {
+    super(
+      code === "http"
+        ? `Last.fm request failed (${status})`
+        : code === "rate-limited"
+          ? "Last.fm rate limit exceeded"
+          : code === "temporary-unavailable"
+            ? "Last.fm temporarily unavailable"
+            : `Last.fm ${code.replace("-", " ")}`,
+    );
     this.name = "LastFmClientError";
   }
 }
 
-export function createLastFmClient({ username, apiKey, fetchFn = fetch }: { username: string; apiKey: string; fetchFn?: typeof fetch }) {
+const defaultMinIntervalMs = 250;
+const defaultMaxRetries = 2;
+const defaultMaxRetryWaitMs = 8000;
+
+function classifyRetryableError(status: number, body: unknown): "rate-limited" | "temporary-unavailable" | null {
+  const parsedError = lastFmErrorResponse.safeParse(body);
+  if (parsedError.success) {
+    if (parsedError.data.error === 29) return "rate-limited";
+    if (parsedError.data.error === 11 || parsedError.data.error === 16) return "temporary-unavailable";
+  }
+  if (status === 429) return "rate-limited";
+  if (status === 502 || status === 503 || status === 504) return "temporary-unavailable";
+  return null;
+}
+
+export function createLastFmClient({
+  username,
+  apiKey,
+  fetchFn = fetch,
+  clock,
+  sleep,
+  minIntervalMs = defaultMinIntervalMs,
+  maxRetries = defaultMaxRetries,
+  maxRetryWaitMs = defaultMaxRetryWaitMs,
+  pacer: suppliedPacer,
+}: {
+  username: string;
+  apiKey: string;
+  fetchFn?: typeof fetch;
+  clock?: { now(): number };
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  minIntervalMs?: number;
+  maxRetries?: number;
+  maxRetryWaitMs?: number;
+  pacer?: RequestPacer;
+}) {
+  const pacer = suppliedPacer ?? createRequestPacer({
+    minIntervalMs,
+    ...(clock ? { clock } : {}),
+    ...(sleep ? { sleep } : {}),
+  });
   return async (options: { from: number; to?: number; page: number; limit: number; signal?: AbortSignal }): Promise<{
     records: HistoryRecord[]; page: number; totalPages: number; pageSize: number; total: number;
     rawTrackCount: number; nowPlayingCount: number;
   }> => {
     const url = new URL("https://ws.audioscrobbler.com/2.0/");
     for (const [key, value] of Object.entries({ method: "user.getRecentTracks", user: username, api_key: apiKey, format: "json", from: String(options.from), page: String(options.page), limit: String(options.limit), ...(options.to === undefined ? {} : { to: String(options.to) }) })) url.searchParams.set(key, value);
-    let response: Response;
-    try {
-      response = await fetchFn(url, options.signal ? { signal: options.signal } : {});
-    } catch {
-      throw new LastFmClientError("network");
+
+    for (let attempt = 0; ; attempt++) {
+      await pacer.waitForSlot(options.signal);
+      let response: Response;
+      try {
+        response = await fetchFn(url, options.signal ? { signal: options.signal } : {});
+      } catch (error) {
+        if (options.signal?.aborted) throw error;
+        throw new LastFmClientError("network");
+      }
+
+      let body: unknown = undefined;
+      let jsonParsed = false;
+      try {
+        body = await response.json();
+        jsonParsed = true;
+      } catch {
+        jsonParsed = false;
+      }
+
+      const retryable = classifyRetryableError(response.status, jsonParsed ? body : undefined);
+      if (retryable) {
+        if (attempt < maxRetries) {
+          const requestedWait = parseRetryAfterMs(response.headers?.get?.("Retry-After") ?? null, pacer.now());
+          const retryWait = requestedWait ?? Math.min(1000 * 2 ** attempt, maxRetryWaitMs);
+          if (retryWait > maxRetryWaitMs) throw new LastFmClientError(retryable, response.status);
+          await pacer.backoff(retryWait, options.signal);
+          continue;
+        }
+        throw new LastFmClientError(retryable, response.status);
+      }
+
+      if (!response.ok) throw new LastFmClientError("http", response.status);
+      if (!jsonParsed) throw new LastFmClientError("invalid-response");
+
+      let parsed: z.infer<typeof recentResponse>;
+      try {
+        parsed = recentResponse.parse(body);
+      } catch {
+        throw new LastFmClientError("invalid-response");
+      }
+      const counts = new Map<string, number>();
+      const records = parsed.recenttracks.track.flatMap(item => {
+        if (item["@attr"]?.nowplaying === "true" || !item.date) return [];
+        const artist = text(item.artist), track = item.name, uts = item.date.uts;
+        const key = `${uts}:${normalizeQueryText(artist)}:${normalizeQueryText(track)}`;
+        const occurrence = counts.get(key) ?? 0;
+        counts.set(key, occurrence + 1);
+        return [{ sourceEventKey: `${uts}:${occurrence}:${normalizeQueryText(artist)}:${normalizeQueryText(track)}`, artist, album: text(item.album) || null, track, mbid: item.mbid || null, startedAt: new Date(Number(uts) * 1000).toISOString() }];
+      });
+      const metadata = parsed.recenttracks["@attr"];
+      return {
+        records,
+        page: Number(metadata.page),
+        totalPages: Number(metadata.totalPages),
+        pageSize: Number(metadata.perPage),
+        total: Number(metadata.total),
+        rawTrackCount: parsed.recenttracks.track.length,
+        nowPlayingCount: parsed.recenttracks.track.filter(item => item["@attr"]?.nowplaying === "true").length,
+      };
     }
-    if (!response.ok) throw new LastFmClientError("http", response.status);
-    let parsed: z.infer<typeof recentResponse>;
-    try {
-      parsed = recentResponse.parse(await response.json());
-    } catch {
-      throw new LastFmClientError("invalid-response");
-    }
-    const counts = new Map<string, number>();
-    const records = parsed.recenttracks.track.flatMap(item => {
-      if (item["@attr"]?.nowplaying === "true" || !item.date) return [];
-      const artist = text(item.artist), track = item.name, uts = item.date.uts;
-      const key = `${uts}:${normalizeQueryText(artist)}:${normalizeQueryText(track)}`;
-      const occurrence = counts.get(key) ?? 0;
-      counts.set(key, occurrence + 1);
-      return [{ sourceEventKey: `${uts}:${occurrence}:${normalizeQueryText(artist)}:${normalizeQueryText(track)}`, artist, album: text(item.album) || null, track, mbid: item.mbid || null, startedAt: new Date(Number(uts) * 1000).toISOString() }];
-    });
-    const metadata = parsed.recenttracks["@attr"];
-    return {
-      records,
-      page: Number(metadata.page),
-      totalPages: Number(metadata.totalPages),
-      pageSize: Number(metadata.perPage),
-      total: Number(metadata.total),
-      rawTrackCount: parsed.recenttracks.track.length,
-      nowPlayingCount: parsed.recenttracks.track.filter(item => item["@attr"]?.nowplaying === "true").length,
-    };
   };
 }
 

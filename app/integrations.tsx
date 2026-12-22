@@ -423,8 +423,10 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
         } else if (response.status === "cancelled") {
           setLastFmMessage("Last.fm sync cancelled.");
         } else if (response.status === "failed") {
-          setContinuation(undefined);
-          setPriorRecords(undefined);
+          if (response.code !== "rate-limited" && response.code !== "temporary-unavailable") {
+            setContinuation(undefined);
+            setPriorRecords(undefined);
+          }
           setLastFmError(response.message);
         } else {
           setContinuation(undefined);
