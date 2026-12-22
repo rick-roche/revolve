@@ -6,11 +6,20 @@ DEVICE_ID="${IOS_DEVICE_ID:-}"
 DEVELOPMENT_TEAM="${IOS_DEVELOPMENT_TEAM:-}"
 
 usage() {
-  echo "Usage: $0 [--device <id>] [--launch]" >&2
+  echo "Usage: $0 [--team <id>] [--device <id>] [--launch]" >&2
 }
 
 while (($#)); do
   case "$1" in
+    --team)
+      if (($# < 2)) || [[ -z "$2" ]]; then
+        echo "Error: --team requires an Apple Developer Team ID." >&2
+        usage
+        exit 2
+      fi
+      DEVELOPMENT_TEAM="$2"
+      shift 2
+      ;;
     --device)
       if (($# < 2)) || [[ -z "$2" ]]; then
         echo "Error: --device requires a device ID." >&2
@@ -33,8 +42,23 @@ while (($#)); do
 done
 
 if [[ -z "$DEVELOPMENT_TEAM" ]]; then
-  echo "Error: set IOS_DEVELOPMENT_TEAM to the Apple Developer Team ID used for signing." >&2
-  exit 2
+  IDENTITIES="$(security find-identity -v -p codesigning)"
+  TEAMS=()
+  while IFS= read -r COMMON_NAME; do
+    [[ -n "$COMMON_NAME" ]] || continue
+    SUBJECT="$(security find-certificate -c "$COMMON_NAME" -p | openssl x509 -noout -subject -nameopt RFC2253)"
+    TEAM_ID="$(sed -nE 's/.*(^|,)OU=([^,]+).*/\2/p' <<<"$SUBJECT")"
+    [[ -n "$TEAM_ID" ]] || continue
+    if [[ ! " ${TEAMS[*]} " == *" $TEAM_ID "* ]]; then
+      TEAMS+=("$TEAM_ID")
+    fi
+  done < <(sed -nE 's/^[[:space:]]*[0-9]+\) [[:xdigit:]]+ "(Apple Development:.*)"/\1/p' <<<"$IDENTITIES")
+
+  if ((${#TEAMS[@]} != 1)); then
+    echo "Error: expected exactly one Apple Developer Team ID from valid Apple Development signing identities; found ${#TEAMS[@]}. Set IOS_DEVELOPMENT_TEAM or pass --team <id>." >&2
+    exit 2
+  fi
+  DEVELOPMENT_TEAM="${TEAMS[0]}"
 fi
 
 CI=1 EXPO_NO_TELEMETRY=1 pnpm exec expo prebuild --platform ios
