@@ -41,9 +41,13 @@ function PlaybackDemoScreen() {
   const commandController = useRef<AbortController | null>(null);
   useEffect(() => {
     let opened: ReturnType<typeof openMobileLibrary> | undefined;
-    try { opened = openMobileLibrary("demo"); setLibrary(opened); }
-    catch { setQueueMessage("Could not open the local demo library."); }
-    return () => { opened?.close(); };
+    let live = true;
+    void Promise.resolve().then(() => {
+      if (!live) return;
+      try { opened = openMobileLibrary("demo"); setLibrary(opened); }
+      catch { setQueueMessage("Could not open the local demo library."); }
+    });
+    return () => { live = false; opened?.close(); };
   }, []);
   const [demoAlbum] = useState(() => {
     const album = provider.catalogue.albums[0];

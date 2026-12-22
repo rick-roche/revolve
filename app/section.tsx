@@ -41,7 +41,11 @@ function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }
     } catch { setError(true); }
     finally { setLoading(false); }
   }, [mode, railId]);
-  useEffect(() => { loadFirst(); }, [loadFirst]);
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve().then(() => { if (live) loadFirst(); });
+    return () => { live = false; };
+  }, [loadFirst]);
   const loadMore = () => {
     if (!railId || !cursor || !page) return;
     try {

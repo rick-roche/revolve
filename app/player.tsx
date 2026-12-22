@@ -30,27 +30,30 @@ export default function Player() {
   const canSeek = Boolean(activeTarget && state && state.source !== "external" && typeof state.durationSeconds === "number" && state.durationSeconds > 0);
   useEffect(() => {
     let live = true;
-    setMatchedTrack(null);
-    setFavourited(false);
-    if (state?.source === "local" && state.title) {
-      let library: ReturnType<typeof openMobileLibrary> | undefined;
-      try {
-        library = openMobileLibrary("sonos");
-        const tracks = library.queries.search(state.title, 100).tracks;
-        const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().trim();
-        const matches = tracks.filter(track => normalize(track.title) === normalize(state.title!)
-          && (!state.artist || normalize(track.albumArtistName ?? "") === normalize(state.artist))
-          && (!state.album || normalize(track.albumTitle) === normalize(state.album)));
-        if (live && matches.length === 1) {
-          setMatchedTrack(matches[0]!);
-          setFavourited(library.isFavourite(matches[0]!.id));
+    void Promise.resolve().then(() => {
+      if (!live) return;
+      setMatchedTrack(null);
+      setFavourited(false);
+      if (state?.source === "local" && state.title) {
+        let library: ReturnType<typeof openMobileLibrary> | undefined;
+        try {
+          library = openMobileLibrary("sonos");
+          const tracks = library.queries.search(state.title, 100).tracks;
+          const normalize = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase().trim();
+          const matches = tracks.filter(track => normalize(track.title) === normalize(state.title!)
+            && (!state.artist || normalize(track.albumArtistName ?? "") === normalize(state.artist))
+            && (!state.album || normalize(track.albumTitle) === normalize(state.album)));
+          if (live && matches.length === 1) {
+            setMatchedTrack(matches[0]!);
+            setFavourited(library.isFavourite(matches[0]!.id));
+          }
+        } catch (cause) {
+          if (live) setError(cause instanceof Error ? cause.message : "Could not look up this track.");
+        } finally {
+          library?.close();
         }
-      } catch (cause) {
-        if (live) setError(cause instanceof Error ? cause.message : "Could not look up this track.");
-      } finally {
-        library?.close();
       }
-    }
+    });
     return () => { live = false; };
   }, [state?.source, state?.title, state?.artist, state?.album]);
   const activeGroup = session.topology?.groups.find(group => group.members.some(member => member.uuid === session.activeRoom?.uuid));
