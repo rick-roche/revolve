@@ -166,13 +166,15 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     {toggle("Last.fm read-only history", lastFm, value => setPreference("lastFmEnabled", value))}
     {lastFm && <><Text style={body}>Opt-in read-only user.getRecentTracks requests use your username and API key. Credentials are stored in OS Secure Storage, never SQLite or backups.</Text>
       {mode === "demo" ? <Text style={body}>Live Last.fm sync and credential storage are disabled in demo mode.</Text> : <>
-      <TextInput accessibilityLabel="Last.fm username" autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} style={input} />
-      <TextInput accessibilityLabel="Last.fm API key" secureTextEntry autoCapitalize="none" autoCorrect={false} value={apiKey} onChangeText={setApiKey} style={input} />
+      <Text style={body}>Last.fm username</Text>
+      <TextInput accessibilityLabel="Last.fm username" placeholder="Enter your Last.fm username" placeholderTextColor={colors.textSecondary} autoCapitalize="none" autoCorrect={false} value={username} onChangeText={setUsername} style={[input, { minHeight: 44 }]} />
+      <Text style={body}>Last.fm API key</Text>
+      <TextInput accessibilityLabel="Last.fm API key" placeholder="Enter your Last.fm API key" placeholderTextColor={colors.textSecondary} secureTextEntry autoCapitalize="none" autoCorrect={false} value={apiKey} onChangeText={setApiKey} style={[input, { minHeight: 44 }]} />
       {action("Save Last.fm credentials", saveCredentials)}{!!savedUsername && <><Text style={body}>Credentials saved for {savedUsername}.</Text>{action("Clear Last.fm credentials", clearCredentials)}</>}
       {!!syncStatus && (syncStatus.lastSyncedAt || syncStatus.totalObservations > 0) && <Text style={body}>Last synced {syncStatus.lastSyncedAt ?? "never"} · matched {syncStatus.matchedCount} · unmatched {syncStatus.unmatchedCount} · total {syncStatus.totalObservations}</Text>}
       {syncing ? action("Cancel Last.fm sync", abortActiveJobs) : <>{continuation && action("Continue Last.fm sync", () => sync(true))}{action("Sync Last.fm now", () => sync(false))}</>}</>}
       <Text style={body}>Paste a portable export. This import makes no Last.fm network request.</Text>
-      <TextInput accessibilityLabel="Portable history JSON or CSV" multiline value={text} onChangeText={setText} style={[input, { minHeight: 120 }]} />
+      <TextInput accessibilityLabel="Portable history JSON or CSV" placeholder="Paste portable JSON or CSV history here" placeholderTextColor={colors.textSecondary} multiline value={text} onChangeText={setText} style={[input, { minHeight: 120 }]} />
       {action("Import JSON", () => void importFile("json"))}{action("Import CSV", () => void importFile("csv"))}</>}
     {toggle("Foreground playback observation", observation, value => setPreference("observationEnabled", value))}
     <Text style={body}>Foreground only; explicit room attribution required; no background service.</Text>
