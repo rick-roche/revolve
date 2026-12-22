@@ -328,4 +328,26 @@ describe("Integrations route coverage hydration", () => {
     expect(syncLastFmHistory).toHaveBeenCalledTimes(3);
     expect(syncLastFmHistory.mock.calls[2]?.[0]).toMatchObject({ continuation });
   });
+
+  it("hydrates a persisted Last.fm continuation checkpoint on mount so sync resumes after leaving the screen", async () => {
+    const continuation = { from: 0, to: 1000, nextPage: 6, totalPages: 10, pageSize: 200, total: 2000 };
+    const syncLastFmHistory = jest.fn().mockResolvedValueOnce({
+      status: "complete", imported: 1000, matched: 500, unmatched: 500, lastSyncedAt: "now",
+    });
+    const client = library({
+      getIntegrationPreferences: jest.fn(() => ({ lastFmEnabled: true, musicBrainzEnabled: false, observationEnabled: false })),
+      getLastFmSyncStatus: jest.fn(() => ({
+        lastSyncedAt: null, status: "incomplete", matchedCount: 500, unmatchedCount: 500, totalObservations: 1000, updatedAt: "now", continuation,
+      })),
+      syncLastFmHistory,
+    });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+    render(<Integrations />);
+    await act(async () => {});
+
+    expect(screen.getByText(/Sync paused at page 5 of 10/)).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Continue Last.fm sync" }));
+    await screen.findByText(/Last.fm sync complete/);
+    expect(syncLastFmHistory).toHaveBeenCalledWith(expect.objectContaining({ continuation }));
+  });
 });

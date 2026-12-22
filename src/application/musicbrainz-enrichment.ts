@@ -11,13 +11,14 @@ export function buildMusicBrainzUserAgent(version?: string): string {
 
 type MusicBrainzClient = Parameters<typeof runAlbumEnrichment>[1];
 let sharedClient: MusicBrainzClient | undefined;
-export function getSharedMusicBrainzClient(options: { fetchFn: typeof fetch; version?: string; minIntervalMs?: number }): MusicBrainzClient {
+export function getSharedMusicBrainzClient(options: { fetchFn: typeof fetch; version?: string; minIntervalMs?: number; maxRetries?: number }): MusicBrainzClient {
   sharedClient ??= createMusicBrainzClient({
     fetchFn: options.fetchFn,
     userAgent: buildMusicBrainzUserAgent(options.version),
     clock: { now: () => Date.now() },
     sleep: sleepWithSignal,
-    minIntervalMs: options.minIntervalMs ?? 1000,
+    minIntervalMs: options.minIntervalMs ?? 1200,
+    maxRetries: options.maxRetries ?? 4,
   });
   return sharedClient;
 }

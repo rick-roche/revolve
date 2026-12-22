@@ -89,6 +89,31 @@ describe("Last.fm durable sync", () => {
     db.close();
   });
 
+  it("persists continuation checkpoint and resumes without in-memory priorRecords after restart", async () => {
+    const db = openDb();
+    const { getLastFmSyncStatus } = await import("../../database/history-import");
+    const first = await sync(db, { maxPages: 1, fetchFn: async () => page([track("Known")], 1, 2) });
+    expect(first.status).toBe("incomplete");
+    const status = getLastFmSyncStatus(db);
+    expect(status.lastSyncedAt).toBeNull();
+    expect(status.continuation).toMatchObject({ nextPage: 2, totalPages: 2, pageSize: 1, total: 2 });
+
+    const requestedPages: number[] = [];
+    const resumed = await sync(db, {
+      continuation: status.continuation!,
+      fetchFn: async input => {
+        const requested = Number(new URL(String(input)).searchParams.get("page"));
+        requestedPages.push(requested);
+        return page([track("Unknown")], requested, 2);
+      },
+    });
+    expect(requestedPages).toEqual([2]);
+    expect(resumed).toMatchObject({ status: "complete", imported: 1, unmatched: 2 });
+    expect(getLastFmSyncStatus(db).continuation).toBeNull();
+    expect(getLastFmSyncStatus(db).lastSyncedAt).toBe("2026-01-02T00:00:00.000Z");
+    db.close();
+  });
+
   it("sanitizes HTTP and network failures without advancing", async () => {
     const db = openDb();
     for (const fetchFn of [

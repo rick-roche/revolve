@@ -1,7 +1,28 @@
+import { z } from "zod";
 import type { SqlDatabase } from "./driver";
 import { normalizeQueryText } from "../domain/query/normalize-text";
 import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
+import type { LastFmWindowContinuation } from "../providers/lastfm/sync-window";
 import { rebuildListeningStats } from "./listening-stats";
+
+const continuationSchema = z.object({
+  from: z.number().int().nonnegative(),
+  to: z.number().int().nonnegative(),
+  nextPage: z.number().int().min(2),
+  totalPages: z.number().int().min(2),
+  pageSize: z.number().int().positive(),
+  total: z.number().int().nonnegative(),
+});
+
+function parseStoredContinuation(raw: unknown): LastFmWindowContinuation | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  try {
+    const parsed = continuationSchema.safeParse(JSON.parse(raw));
+    return parsed.success && parsed.data.totalPages >= parsed.data.nextPage ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
 
 function matchObservationToTrack(db: SqlDatabase, obs: { artist: string; album?: string | null; track: string }): { status: "matched" | "unresolved"; trackId: string | null; evidence: string } {
   const artist = normalizeQueryText(obs.artist), album = obs.album ? normalizeQueryText(obs.album) : null, track = normalizeQueryText(obs.track);
@@ -65,7 +86,15 @@ function insertObservationRecords(db: SqlDatabase, source: string, providerName:
   return counts;
 }
 
-export type LastFmSyncStatus = { lastSyncedAt: string | null; status: string | null; matchedCount: number; unmatchedCount: number; totalObservations: number; updatedAt: string | null };
+export type LastFmSyncStatus = {
+  lastSyncedAt: string | null;
+  status: string | null;
+  matchedCount: number;
+  unmatchedCount: number;
+  totalObservations: number;
+  updatedAt: string | null;
+  continuation?: LastFmWindowContinuation | null;
+};
 
 export type UnmatchedLastFmTrack = { artist: string; album: string | null; track: string; plays: number };
 
@@ -81,14 +110,43 @@ export function listUnmatchedLastFmTracks(db: SqlDatabase, limit = 15): Unmatche
     }));
 }
 
-export function getLastFmSyncStatus(db: SqlDatabase): LastFmSyncStatus {
-  const row = db.prepare("SELECT last_synced_at,status,matched_count,unmatched_count,updated_at FROM sync_state WHERE provider='lastfm'").get();
-  const total = db.prepare("SELECT COUNT(*) AS total FROM listening_observations WHERE source='lastfm'").get();
-  return { lastSyncedAt: typeof row?.last_synced_at === "string" ? row.last_synced_at : null, status: typeof row?.status === "string" ? row.status : null, matchedCount: Number(row?.matched_count ?? 0), unmatchedCount: Number(row?.unmatched_count ?? 0), totalObservations: Number(total?.total ?? 0), updatedAt: typeof row?.updated_at === "string" ? row.updated_at : null };
+export function listLastFmObservationsInWindow(db: SqlDatabase, fromSec: number, toSec: number): HistoryRecord[] {
+  const fromIso = new Date(fromSec * 1000).toISOString();
+  const toIso = new Date(toSec * 1000).toISOString();
+  return db.prepare(`SELECT source_event_key, artist_name, album_name, track_name, mbid, started_at
+    FROM listening_observations
+    WHERE source = 'lastfm' AND started_at >= ? AND started_at <= ?
+    ORDER BY started_at DESC, source_event_key ASC`).all(fromIso, toIso).map(row => ({
+      sourceEventKey: String(row.source_event_key),
+      artist: String(row.artist_name),
+      album: typeof row.album_name === "string" ? row.album_name : null,
+      track: String(row.track_name),
+      mbid: typeof row.mbid === "string" ? row.mbid : null,
+      startedAt: String(row.started_at),
+    }));
 }
 
-export function commitLastFmWindow(db: SqlDatabase, records: readonly HistoryRecord[], options: { advancementTimestampIso: string | null; status: "complete" | "incomplete" }, deps: { idGenerator: () => string; clock: { now(): Date } }): { imported: number; matched: number; unmatched: number } {
+export function clearLastFmCheckpoint(db: SqlDatabase): void {
+  db.prepare("UPDATE sync_state SET checkpoint = NULL WHERE provider = 'lastfm'").run();
+}
+
+export function getLastFmSyncStatus(db: SqlDatabase): LastFmSyncStatus {
+  const row = db.prepare("SELECT checkpoint,last_synced_at,status,matched_count,unmatched_count,updated_at FROM sync_state WHERE provider='lastfm'").get();
+  const total = db.prepare("SELECT COUNT(*) AS total FROM listening_observations WHERE source='lastfm'").get();
+  return {
+    lastSyncedAt: typeof row?.last_synced_at === "string" ? row.last_synced_at : null,
+    status: typeof row?.status === "string" ? row.status : null,
+    matchedCount: Number(row?.matched_count ?? 0),
+    unmatchedCount: Number(row?.unmatched_count ?? 0),
+    totalObservations: Number(total?.total ?? 0),
+    updatedAt: typeof row?.updated_at === "string" ? row.updated_at : null,
+    continuation: parseStoredContinuation(row?.checkpoint),
+  };
+}
+
+export function commitLastFmWindow(db: SqlDatabase, records: readonly HistoryRecord[], options: { advancementTimestampIso: string | null; status: "complete" | "incomplete"; checkpoint?: string | null }, deps: { idGenerator: () => string; clock: { now(): Date } }): { imported: number; matched: number; unmatched: number } {
   const now = deps.clock.now().toISOString();
+  const checkpoint = options.status === "incomplete" ? (options.checkpoint ?? null) : null;
   const counts = db.transaction(() => {
     const imported = insertObservationRecords(db, "lastfm", "lastfm", records, now, deps.idGenerator);
     const totals = db.prepare(`SELECT COUNT(DISTINCT CASE WHEN e.status='matched' THEN o.id END) AS matched,
@@ -96,10 +154,10 @@ export function commitLastFmWindow(db: SqlDatabase, records: readonly HistoryRec
       FROM listening_observations o JOIN event_observations eo ON eo.observation_id=o.id
       JOIN listening_events e ON e.id=eo.event_id WHERE o.source='lastfm'`).get();
     db.prepare(`INSERT INTO sync_state(provider,checkpoint,last_synced_at,status,matched_count,unmatched_count,updated_at)
-      VALUES('lastfm',NULL,?,?,?, ?,?) ON CONFLICT(provider) DO UPDATE SET checkpoint=NULL,
+      VALUES('lastfm',?,?,?,?,?,?) ON CONFLICT(provider) DO UPDATE SET checkpoint=excluded.checkpoint,
       last_synced_at=CASE WHEN excluded.last_synced_at IS NULL THEN sync_state.last_synced_at ELSE excluded.last_synced_at END,
       status=excluded.status,matched_count=excluded.matched_count,unmatched_count=excluded.unmatched_count,updated_at=excluded.updated_at`)
-      .run(options.advancementTimestampIso, options.status, Number(totals?.matched ?? 0), Number(totals?.unmatched ?? 0), now);
+      .run(checkpoint, options.advancementTimestampIso, options.status, Number(totals?.matched ?? 0), Number(totals?.unmatched ?? 0), now);
     return { ...imported, matched: Number(totals?.matched ?? 0), unmatched: Number(totals?.unmatched ?? 0) };
   });
   if (counts.imported > 0) rebuildListeningStats(db);

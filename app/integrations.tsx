@@ -107,7 +107,10 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       setLastFm(preferences.lastFmEnabled);
       setMusicBrainz(preferences.musicBrainzEnabled);
       setObservation(preferences.observationEnabled);
-      setSyncStatus(lib.getLastFmSyncStatus());
+      const loadedSyncStatus = lib.getLastFmSyncStatus();
+      setSyncStatus(loadedSyncStatus);
+      setContinuation(loadedSyncStatus.continuation ?? undefined);
+      setPriorRecords(undefined);
       setPendingEnrichment(lib.getPendingEnrichmentCount());
       setSession(current);
       setAlbums(loadedAlbums);
@@ -633,7 +636,9 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
                       <Text style={captionText}>
                         {syncStatus.lastSyncedAt
                           ? `Last full sync: ${syncStatus.lastSyncedAt} · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} total)`
-                          : `Sync incomplete · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} imported so far)`}
+                          : continuation
+                            ? `Sync paused at page ${continuation.nextPage - 1} of ${continuation.totalPages} · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} imported so far)`
+                            : `Sync incomplete · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} imported so far)`}
                       </Text>
                     </View>
                   )}

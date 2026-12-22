@@ -1,5 +1,5 @@
 import type { SqlDatabase } from "../database/driver";
-import { commitLastFmWindow, getLastFmSyncStatus } from "../database/history-import";
+import { clearLastFmCheckpoint, commitLastFmWindow, getLastFmSyncStatus, listLastFmObservationsInWindow } from "../database/history-import";
 import { createLastFmClient, type HistoryRecord } from "../providers/lastfm/lastfm-client";
 import { coordinateLastFmFetchWindow, type LastFmWindowContinuation, type SyncWindowFailure } from "../providers/lastfm/sync-window";
 import type { RequestPacer } from "../providers/rate-limit";
@@ -31,21 +31,25 @@ export async function syncLastFmHistory(db: SqlDatabase, deps: { idGenerator: ()
     ...(options.fetchFn ? { fetchFn: options.fetchFn } : {}),
     ...(options.pacer ? { pacer: options.pacer } : {}),
   });
+  const priorRecords = options.continuation
+    ? (options.priorRecords ?? listLastFmObservationsInWindow(db, options.continuation.from, options.continuation.to))
+    : options.priorRecords;
   const result = await coordinateLastFmFetchWindow(fetchPage, {
     now: () => deps.clock.now(), lastSyncedAt: getLastFmSyncStatus(db).lastSyncedAt,
     maxPages: options.maxPages ?? 5, pageSize: options.pageSize ?? 200,
     ...(options.signal ? { signal: options.signal } : {}), ...(options.wait ? { wait: options.wait } : {}),
-    ...(options.continuation ? { continuation: options.continuation } : {}), ...(options.priorRecords ? { priorRecords: options.priorRecords } : {}),
+    ...(options.continuation ? { continuation: options.continuation } : {}), ...(priorRecords ? { priorRecords } : {}),
   });
   if (result.status === "complete") {
     const lastSyncedAt = new Date(result.advancementTimestamp * 1000).toISOString();
-    const counts = commitLastFmWindow(db, result.records.slice(options.priorRecords?.length ?? 0), { advancementTimestampIso: lastSyncedAt, status: "complete" }, deps);
+    const counts = commitLastFmWindow(db, result.records.slice(priorRecords?.length ?? 0), { advancementTimestampIso: lastSyncedAt, status: "complete", checkpoint: null }, deps);
     return { status: "complete", ...counts, lastSyncedAt };
   }
   if (result.status === "incomplete") {
-    const counts = commitLastFmWindow(db, result.records.slice(options.priorRecords?.length ?? 0), { advancementTimestampIso: null, status: "incomplete" }, deps);
+    const counts = commitLastFmWindow(db, result.records.slice(priorRecords?.length ?? 0), { advancementTimestampIso: null, status: "incomplete", checkpoint: JSON.stringify(result.continuation) }, deps);
     return { status: "incomplete", ...counts, continuation: result.continuation, priorRecords: result.records };
   }
   if (result.status === "cancelled") return { status: "cancelled", imported: 0, matched: 0, unmatched: 0 };
+  if (result.error.code === "invalid-pagination") clearLastFmCheckpoint(db);
   return { status: "failed", code: result.error.code, message: messages[result.error.code] };
 }
