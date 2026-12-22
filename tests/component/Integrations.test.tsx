@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { useLocalSearchParams } from "expo-router";
+import { AppState } from "react-native";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import Integrations from "../../app/integrations";
 
@@ -150,5 +151,94 @@ describe("Integrations route coverage hydration", () => {
     await screen.findByText("MusicBrainz enrichment complete.");
     expect(client.syncLastFmHistory).toHaveBeenCalledTimes(1);
     expect(client.enrichAlbumReleaseDates).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves and clears Last.fm credentials without rendering the API key", async () => {
+    const client = library();
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+    render(<Integrations />);
+    await act(async () => {});
+    fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
+    fireEvent.changeText(screen.getByLabelText("Last.fm username"), "listener");
+    fireEvent.changeText(screen.getByLabelText("Last.fm API key"), "private-api-key");
+    fireEvent.press(screen.getByRole("button", { name: "Save Last.fm credentials" }));
+    await waitFor(() => expect(screen.getAllByText(/Credentials saved for listener\./).length).toBeGreaterThan(0));
+    expect(client.saveLastFmCredentials).toHaveBeenCalledWith({ username: "listener", apiKey: "private-api-key" });
+    expect(screen.queryByText(/private-api-key/)).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "Clear Last.fm credentials" }));
+    await screen.findByText("Last.fm credentials cleared.");
+    expect(client.clearLastFmCredentials).toHaveBeenCalledTimes(1);
+  });
+
+  it("continues an incomplete Last.fm sync and sanitizes failures", async () => {
+    const continuation = { page: 2 } as never;
+    const syncLastFmHistory = jest.fn()
+      .mockResolvedValueOnce({ status: "incomplete", imported: 2, continuation, priorRecords: [] })
+      .mockResolvedValueOnce({ status: "complete", imported: 3, matched: 2, unmatched: 1, lastSyncedAt: "now" });
+    const client = library({ syncLastFmHistory });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+    render(<Integrations />);
+    await act(async () => {});
+    fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
+    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    await screen.findByRole("button", { name: "Continue Last.fm sync" });
+    fireEvent.press(screen.getByRole("button", { name: "Continue Last.fm sync" }));
+    await screen.findByText(/Last.fm sync complete: imported 3/);
+    expect(syncLastFmHistory.mock.calls[1]?.[0]).toMatchObject({ continuation });
+
+    syncLastFmHistory.mockRejectedValueOnce(new Error("PRIVATE /secret/provider response"));
+    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    await screen.findByText("The integration request failed. Please try again.");
+    expect(screen.queryByText(/PRIVATE|provider response|\/secret\//)).toBeNull();
+    expect(screen.getByText("The integration request failed. Please try again.")).toBeTruthy();
+  });
+
+  it("shows enrichment progress and refreshes coverage and pending count", async () => {
+    const getReleaseDateCoverage = jest.fn()
+      .mockReturnValueOnce({ knownOriginalDate: 1, totalAlbums: 1, unknownOriginalDate: 0, overriddenCount: 0, cachedNegativeOrAmbiguous: 0 })
+      .mockReturnValue({ knownOriginalDate: 2, totalAlbums: 3, unknownOriginalDate: 1, overriddenCount: 0, cachedNegativeOrAmbiguous: 0 });
+    let finishEnrichment!: () => void;
+    const enrichAlbumReleaseDates = jest.fn(({ onProgress }: { onProgress: (value: { processed: number; total: number; currentAlbum: string }) => void }) => {
+      onProgress({ processed: 1, total: 2, currentAlbum: "A record" });
+      return new Promise(resolve => { finishEnrichment = () => resolve({ status: "completed", enriched: 1, pending: 4 }); });
+    });
+    const client = library({ getReleaseDateCoverage, getPendingEnrichmentCount: jest.fn().mockReturnValueOnce(5).mockReturnValue(4), enrichAlbumReleaseDates });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+    render(<Integrations />);
+    await act(async () => {});
+    fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
+    fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+    expect(screen.getByText("Enriching 1 / 2: A record…")).toBeTruthy();
+    await act(async () => finishEnrichment());
+    await screen.findByText("MusicBrainz enrichment complete.");
+    expect(screen.getByText("2 / 3 known original dates · 1 unknown · 0 overridden · 0 cached negative or ambiguous")).toBeTruthy();
+    expect(screen.getByText("4 albums pending lookup.")).toBeTruthy();
+  });
+
+  it("aborts an in-flight sync on background and defers closing until settlement", async () => {
+    let onChange: ((state: string) => void) | undefined;
+    const addListener = jest.spyOn(AppState, "addEventListener").mockImplementation(((_type: string, listener: (state: string) => void) => {
+      onChange = listener;
+      return { remove: jest.fn() };
+    }) as typeof AppState.addEventListener);
+    let settle!: () => void;
+    let signal: AbortSignal | undefined;
+    const client = library({ syncLastFmHistory: jest.fn(({ signal: incoming }: { signal: AbortSignal }) => {
+      signal = incoming;
+      return new Promise(resolve => { settle = () => resolve({ status: "cancelled" }); });
+    }) });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+    const view = render(<Integrations />);
+    await act(async () => {});
+    fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
+    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    view.unmount();
+    expect(client.close).not.toHaveBeenCalled();
+    act(() => onChange?.("background"));
+    expect(signal?.aborted).toBe(true);
+    expect(client.close).not.toHaveBeenCalled();
+    await act(async () => settle());
+    expect(client.close).toHaveBeenCalledTimes(1);
+    addListener.mockRestore();
   });
 });

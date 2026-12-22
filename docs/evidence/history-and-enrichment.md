@@ -20,4 +20,4 @@ Last.fm window coordination at `a34eba8`: **PASS — 14 focused tests** (`pnpm e
 
 MusicBrainz pacing and retry behavior is covered by `src/database/__tests__/enrichment.test.ts` (consecutive and concurrent request spacing, 429/Retry-After handling, bounded retries and abort behavior using synthetic responses and a controlled clock). This establishes client behavior under test, not service acceptance, live provider availability, or foreground UI acceptance. Live MusicBrainz run: **NOT RUN**.
 
-Integrated verification for this wiring: `env -u REVOLVE_BENCHMARK pnpm verify` — see this task's recorded run for exact suite counts. Live personal Last.fm/MusicBrainz runs and physical-device hardware verification remain **NOT RUN**; local tests are not provider or hardware evidence.
+Integrated verification for this wiring: `env -u REVOLVE_BENCHMARK pnpm verify` — **PASS** (lint, typecheck, route type generation, 16 Vitest files / 103 tests, 17 component suites / 178 tests; contracts and database checks passed). Live personal Last.fm/MusicBrainz runs and physical-device hardware verification remain **NOT RUN**; local tests are not provider or hardware evidence.

@@ -8,6 +8,8 @@ afterEach(() => {
   vi.doUnmock("../../application/cached-library");
   vi.doUnmock("expo-crypto");
   vi.doUnmock("expo/fetch");
+  vi.doUnmock("expo-constants");
+  vi.doUnmock("../../providers/secure-store/expo-secure-credential-store");
   vi.doUnmock("../../providers/simulator/catalogue-source");
   vi.doUnmock("../sonos-catalogue");
   vi.doUnmock("../portable-backup-crypto");
@@ -34,6 +36,10 @@ describe("standalone demo boundaries", () => {
     vi.doMock("../../database/expo-driver", () => ({ openDemoDatabase, openAppDatabase }));
     vi.doMock("expo-crypto", () => ({ randomUUID: vi.fn() }));
     vi.doMock("expo/fetch", () => ({ fetch: vi.fn() }));
+    vi.doMock("expo-constants", () => ({ default: { expoConfig: { version: "0.1.0" } } }));
+    vi.doMock("../../providers/secure-store/expo-secure-credential-store", () => ({
+      secureCredentialStore: { get: vi.fn(), set: vi.fn(), remove: vi.fn() },
+    }));
     vi.doMock("../../providers/simulator/catalogue-source", () => ({ createDemoCatalogueSource: vi.fn() }));
     vi.doMock("../sonos-catalogue", () => ({ createSonosCatalogueSource: vi.fn() }));
     vi.doMock("../portable-backup-crypto", () => ({ sha256: vi.fn() }));
@@ -54,6 +60,10 @@ describe("standalone demo boundaries", () => {
     vi.doMock("../../database/expo-driver", () => ({ openDemoDatabase, openAppDatabase }));
     vi.doMock("expo-crypto", () => ({ randomUUID: vi.fn() }));
     vi.doMock("expo/fetch", () => ({ fetch: vi.fn() }));
+    vi.doMock("expo-constants", () => ({ default: { expoConfig: { version: "0.1.0" } } }));
+    vi.doMock("../../providers/secure-store/expo-secure-credential-store", () => ({
+      secureCredentialStore: { get: vi.fn(), set: vi.fn(), remove: vi.fn() },
+    }));
     vi.doMock("../../providers/simulator/catalogue-source", () => ({ createDemoCatalogueSource: vi.fn() }));
     vi.doMock("../sonos-catalogue", () => ({ createSonosCatalogueSource: vi.fn() }));
     vi.doMock("../portable-backup-crypto", () => ({ sha256: vi.fn() }));
@@ -79,6 +89,10 @@ describe("standalone demo boundaries", () => {
     vi.doMock("../../database/expo-driver", () => ({ openDemoDatabase, openAppDatabase }));
     vi.doMock("expo-crypto", () => ({ randomUUID: vi.fn() }));
     vi.doMock("expo/fetch", () => ({ fetch: vi.fn() }));
+    vi.doMock("expo-constants", () => ({ default: { expoConfig: { version: "0.1.0" } } }));
+    vi.doMock("../../providers/secure-store/expo-secure-credential-store", () => ({
+      secureCredentialStore: { get: vi.fn(), set: vi.fn(), remove: vi.fn() },
+    }));
     vi.doMock("../../providers/simulator/catalogue-source", () => ({ createDemoCatalogueSource: vi.fn() }));
     vi.doMock("../sonos-catalogue", () => ({ createSonosCatalogueSource: vi.fn() }));
     vi.doMock("../portable-backup-crypto", () => ({ sha256: vi.fn() }));
@@ -116,6 +130,10 @@ describe("standalone demo boundaries", () => {
     vi.doMock("../cached-library", () => ({ createCachedLibrary }));
     vi.doMock("expo-crypto", () => ({ randomUUID: vi.fn() }));
     vi.doMock("expo/fetch", () => ({ fetch: vi.fn() }));
+    vi.doMock("expo-constants", () => ({ default: { expoConfig: { version: "0.1.0" } } }));
+    vi.doMock("../../providers/secure-store/expo-secure-credential-store", () => ({
+      secureCredentialStore: { get: vi.fn(), set: vi.fn(), remove: vi.fn() },
+    }));
     vi.doMock("../../providers/simulator/catalogue-source", () => ({ createDemoCatalogueSource: vi.fn() }));
     vi.doMock("../sonos-catalogue", () => ({ createSonosCatalogueSource: vi.fn() }));
     vi.doMock("../portable-backup-crypto", () => ({ sha256: vi.fn() }));
