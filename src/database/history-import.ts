@@ -30,26 +30,7 @@ export async function importHistoryBatches(db: SqlDatabase, providerName: string
     const batch = await fetchBatch(page, checkpoint());
     const counts = db.transaction(() => {
       const now = deps.clock.now().toISOString();
-      const counts = { imported: 0, matched: 0, unmatched: 0 };
-      const insert = db.prepare(`INSERT INTO listening_observations
-        (id,source,source_event_key,artist_name,album_name,track_name,mbid,started_at,provenance_json,imported_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,source_event_key) DO NOTHING`);
-      for (const record of batch.records) {
-        const inserted = insert.run(deps.idGenerator(), providerName === "lastfm" ? "lastfm" : "file_import", record.sourceEventKey, record.artist, record.album, record.track, record.mbid, record.startedAt, JSON.stringify({ provider: providerName }), now).changes;
-        const found = db.prepare("SELECT id FROM listening_observations WHERE source=? AND source_event_key=?").get(providerName === "lastfm" ? "lastfm" : "file_import", record.sourceEventKey);
-        if (typeof found?.id !== "string") throw new Error("Inserted listening observation could not be retrieved");
-        const observation = found.id;
-        if (db.prepare("SELECT 1 FROM event_observations WHERE observation_id=?").get(observation)) continue;
-        const match = matchObservationToTrack(db, record);
-        const eventId = deps.idGenerator();
-        db.prepare("INSERT INTO listening_events(id,matched_track_id,status,started_at,match_evidence,created_at) VALUES(?,?,?,?,?,?)").run(eventId, match.trackId, match.status, record.startedAt, match.evidence, now);
-        db.prepare("INSERT INTO event_observations(observation_id,event_id) VALUES(?,?)").run(observation, eventId);
-        if (Number(inserted) > 0) {
-          counts.imported++;
-          if (match.status === "matched") counts.matched++;
-          else counts.unmatched++;
-        }
-      }
+      const counts = insertObservationRecords(db, providerName === "lastfm" ? "lastfm" : "file_import", providerName, batch.records, now, deps.idGenerator);
       db.prepare(`INSERT INTO sync_state(provider,checkpoint,last_synced_at,status,updated_at) VALUES(?,?,?,'complete',?)
         ON CONFLICT(provider) DO UPDATE SET checkpoint=excluded.checkpoint,last_synced_at=excluded.last_synced_at,status=excluded.status,updated_at=excluded.updated_at`).run(providerName, batch.nextCheckpoint, now, now);
       return counts;
@@ -63,4 +44,50 @@ export async function importHistoryBatches(db: SqlDatabase, providerName: string
   } finally {
     if (totals.imported > 0) rebuildListeningStats(db);
   }
+}
+
+function insertObservationRecords(db: SqlDatabase, source: string, providerName: string, records: readonly HistoryRecord[], now: string, idGenerator: () => string): { imported: number; matched: number; unmatched: number } {
+  const counts = { imported: 0, matched: 0, unmatched: 0 };
+  const insert = db.prepare(`INSERT INTO listening_observations
+    (id,source,source_event_key,artist_name,album_name,track_name,mbid,started_at,provenance_json,imported_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(source,source_event_key) DO NOTHING`);
+  for (const record of records) {
+    const inserted = insert.run(idGenerator(), source, record.sourceEventKey, record.artist, record.album, record.track, record.mbid, record.startedAt, JSON.stringify({ provider: providerName }), now).changes;
+    const found = db.prepare("SELECT id FROM listening_observations WHERE source=? AND source_event_key=?").get(source, record.sourceEventKey);
+    if (typeof found?.id !== "string") throw new Error("Inserted listening observation could not be retrieved");
+    if (db.prepare("SELECT 1 FROM event_observations WHERE observation_id=?").get(found.id)) continue;
+    const match = matchObservationToTrack(db, record);
+    const eventId = idGenerator();
+    db.prepare("INSERT INTO listening_events(id,matched_track_id,status,started_at,match_evidence,created_at) VALUES(?,?,?,?,?,?)").run(eventId, match.trackId, match.status, record.startedAt, match.evidence, now);
+    db.prepare("INSERT INTO event_observations(observation_id,event_id) VALUES(?,?)").run(found.id, eventId);
+    if (Number(inserted) > 0) { counts.imported++; if (match.status === "matched") counts.matched++; else counts.unmatched++; }
+  }
+  return counts;
+}
+
+export type LastFmSyncStatus = { lastSyncedAt: string | null; status: string | null; matchedCount: number; unmatchedCount: number; totalObservations: number; updatedAt: string | null };
+
+export function getLastFmSyncStatus(db: SqlDatabase): LastFmSyncStatus {
+  const row = db.prepare("SELECT last_synced_at,status,matched_count,unmatched_count,updated_at FROM sync_state WHERE provider='lastfm'").get();
+  const total = db.prepare("SELECT COUNT(*) AS total FROM listening_observations WHERE source='lastfm'").get();
+  return { lastSyncedAt: typeof row?.last_synced_at === "string" ? row.last_synced_at : null, status: typeof row?.status === "string" ? row.status : null, matchedCount: Number(row?.matched_count ?? 0), unmatchedCount: Number(row?.unmatched_count ?? 0), totalObservations: Number(total?.total ?? 0), updatedAt: typeof row?.updated_at === "string" ? row.updated_at : null };
+}
+
+export function commitLastFmWindow(db: SqlDatabase, records: readonly HistoryRecord[], options: { advancementTimestampIso: string | null; status: "complete" | "incomplete" }, deps: { idGenerator: () => string; clock: { now(): Date } }): { imported: number; matched: number; unmatched: number } {
+  const now = deps.clock.now().toISOString();
+  const counts = db.transaction(() => {
+    const imported = insertObservationRecords(db, "lastfm", "lastfm", records, now, deps.idGenerator);
+    const totals = db.prepare(`SELECT COUNT(DISTINCT CASE WHEN e.status='matched' THEN o.id END) AS matched,
+      COUNT(DISTINCT CASE WHEN e.status!='matched' THEN o.id END) AS unmatched
+      FROM listening_observations o JOIN event_observations eo ON eo.observation_id=o.id
+      JOIN listening_events e ON e.id=eo.event_id WHERE o.source='lastfm'`).get();
+    db.prepare(`INSERT INTO sync_state(provider,checkpoint,last_synced_at,status,matched_count,unmatched_count,updated_at)
+      VALUES('lastfm',NULL,?,?,?, ?,?) ON CONFLICT(provider) DO UPDATE SET checkpoint=NULL,
+      last_synced_at=CASE WHEN excluded.last_synced_at IS NULL THEN sync_state.last_synced_at ELSE excluded.last_synced_at END,
+      status=excluded.status,matched_count=excluded.matched_count,unmatched_count=excluded.unmatched_count,updated_at=excluded.updated_at`)
+      .run(options.advancementTimestampIso, options.status, Number(totals?.matched ?? 0), Number(totals?.unmatched ?? 0), now);
+    return { ...imported, matched: Number(totals?.matched ?? 0), unmatched: Number(totals?.unmatched ?? 0) };
+  });
+  if (counts.imported > 0) rebuildListeningStats(db);
+  return counts;
 }

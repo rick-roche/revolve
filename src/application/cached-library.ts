@@ -12,11 +12,15 @@ import { executeMusicQuery } from "../database/query-executor";
 import { hashQueryIdentity } from "../domain/query/ranking";
 import { getListeningWindowStats, rebuildListeningStats, recordObservedPlay } from "../database/listening-stats";
 import { getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride } from "../database/enrichment";
-import { importHistoryBatches } from "../database/history-import";
+import { getLastFmSyncStatus, importHistoryBatches } from "../database/history-import";
 import { parsePortableHistoryCsv, parsePortableHistoryJson } from "../providers/lastfm/lastfm-client";
 import { createListeningSessionsStore } from "../database/listening-sessions";
 import type { Sha256 } from "../database/portable-backup";
 import type { IntegrationPreferences } from "../database/repositories";
+import { syncLastFmHistory as runLastFmSync } from "./lastfm-sync";
+import type { LastFmCredentials } from "./lastfm-credentials";
+import type { LastFmWindowContinuation } from "../providers/lastfm/sync-window";
+import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies, portableHistorySha256?: Sha256) {
@@ -46,6 +50,9 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
   function localDate(now: Date): string { return [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-"); }
   const today = () => localDate(deps.clock.now());
   return {
+    getLastFmSyncStatus: () => getLastFmSyncStatus(db),
+    syncLastFmHistory: (options: { credentials: LastFmCredentials | null; fetchFn?: typeof fetch; maxPages?: number; pageSize?: number; signal?: AbortSignal; wait?: () => Promise<void>; continuation?: LastFmWindowContinuation; priorRecords?: HistoryRecord[] }) =>
+      runLastFmSync(db, deps, { ...options, optIn: repositories.getIntegrationPreferences().lastFmEnabled }),
     startListeningSession: sessions.startSession,
     getActiveListeningSession: sessions.getActiveSession,
     reconcileListeningSession: sessions.reconcileSession,

@@ -9,6 +9,10 @@ import { sha256 } from "./portable-backup-crypto";
 import { readSonosConnection, writeSonosConnection } from "./sonos-connection-store";
 import { discoverSonosHousehold } from "./sonos-discovery";
 import { backfillCatalogueAddedAt, backfillMissingReleaseYears } from "../database/catalogue-publisher";
+import { secureCredentialStore } from "../providers/secure-store/expo-secure-credential-store";
+import { createLastFmCredentialManager, type LastFmCredentials } from "./lastfm-credentials";
+import type { LastFmWindowContinuation } from "../providers/lastfm/sync-window";
+import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
 
 export type LibraryMode = "demo" | "sonos";
 const backfilledModes = new Set<LibraryMode>();
@@ -29,6 +33,7 @@ export function openMobileLibrary(mode: LibraryMode) {
       clock: { now: () => new Date() },
       idGenerator: randomUUID,
     }, sha256);
+    const lastFmCredentials = createLastFmCredentialManager(secureCredentialStore);
     const saved = demo ? null : readSonosConnection(db);
     let activeSonosHost: string | null = saved?.selectedHost ?? null;
 
@@ -65,6 +70,15 @@ export function openMobileLibrary(mode: LibraryMode) {
 
     return {
       queries: library.queries,
+      getLastFmSyncStatus: library.getLastFmSyncStatus,
+      loadLastFmCredentials: () => demo ? Promise.resolve(null) : lastFmCredentials.load(),
+      saveLastFmCredentials: async (credentials: LastFmCredentials) => { if (demo) throw new Error("Last.fm credentials are disabled in demo mode."); return lastFmCredentials.save(credentials); },
+      clearLastFmCredentials: async () => { if (demo) return; return lastFmCredentials.clear(); },
+      syncLastFmHistory: async (options?: { maxPages?: number; pageSize?: number; signal?: AbortSignal; continuation?: LastFmWindowContinuation; priorRecords?: HistoryRecord[] }) => {
+        if (demo) throw new Error("Live Last.fm sync is disabled in demo mode.");
+        const credentials = await lastFmCredentials.load();
+        return library.syncLastFmHistory({ credentials, fetchFn: (input, init) => expoFetch(String(input), init?.signal ? { signal: init.signal } : {}), ...options });
+      },
       getAppearancePreference: library.getAppearancePreference,
       setAppearancePreference: library.setAppearancePreference,
       getIntegrationPreferences: library.getIntegrationPreferences,
