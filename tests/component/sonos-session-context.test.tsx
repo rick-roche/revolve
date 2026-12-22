@@ -36,7 +36,8 @@ function setup() {
   const createProvider = jest.fn(() => provider);
   let session: ReturnType<typeof useSonosSession> | undefined;
   function Capture() {
-    session = useSonosSession();
+    const currentSession = useSonosSession();
+    React.useEffect(() => { session = currentSession; }, [currentSession]);
     return <Harness />;
   }
   const view = render(<SonosSessionProvider autoConnect={false} discover={discover} createProvider={createProvider} loadConnection={loadConnection} saveConnection={saveConnection}><Capture /></SonosSessionProvider>);
@@ -83,7 +84,8 @@ describe("SonosSessionProvider", () => {
     const discover = jest.fn(async () => ({ seedHost: room.host, topology }));
     let session: ReturnType<typeof useSonosSession> | undefined;
     function CaptureAutoConnect() {
-      session = useSonosSession();
+      const currentSession = useSonosSession();
+      React.useEffect(() => { session = currentSession; }, [currentSession]);
       return <Harness />;
     }
     const view = render(<SonosSessionProvider discover={discover} createProvider={() => provider} loadConnection={() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })} saveConnection={jest.fn()}><CaptureAutoConnect /></SonosSessionProvider>);
@@ -97,7 +99,8 @@ describe("SonosSessionProvider", () => {
   it("handles an automatic connection failure without an unhandled rejection", async () => {
     let session: ReturnType<typeof useSonosSession> | undefined;
     function CaptureAutoConnect() {
-      session = useSonosSession();
+      const currentSession = useSonosSession();
+      React.useEffect(() => { session = currentSession; }, [currentSession]);
       return <Harness />;
     }
     const discover = jest.fn(async () => { throw new Error("offline"); });

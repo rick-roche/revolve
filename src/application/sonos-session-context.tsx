@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import type { PlaybackCommand, PlaybackProvider, PlaybackState, QueueSnapshot, Target } from "../contracts/providers";
 import type { SavedSonosConnection } from "./sonos-connection-store";
@@ -31,9 +31,7 @@ const Context = createContext<SonosSession | null>(null);
 const CoordinatorContext = createContext<ReturnType<typeof createSonosSessionCoordinator> | null>(null);
 const defaultFetch = fetch as unknown as SonosFetch;
 export function SonosSessionProvider({ children, autoConnect = true, discover, createProvider, fetchFn = defaultFetch, loadConnection, saveConnection: persist }: React.PropsWithChildren<Dependencies>) {
-  const coordinatorRef = useRef<ReturnType<typeof createSonosSessionCoordinator> | null>(null);
-  if (!coordinatorRef.current) coordinatorRef.current = createSonosSessionCoordinator({ ...(discover ? { discover } : {}), ...(createProvider ? { createProvider } : {}), fetch: fetchFn, loadConnection: loadConnection ?? loadSavedSonosConnection, saveConnection: persist ?? saveSonosConnection });
-  const coordinator = coordinatorRef.current;
+  const [coordinator] = useState(() => createSonosSessionCoordinator({ ...(discover ? { discover } : {}), ...(createProvider ? { createProvider } : {}), fetch: fetchFn, loadConnection: loadConnection ?? loadSavedSonosConnection, saveConnection: persist ?? saveSonosConnection }));
   const snapshot = useSyncExternalStore(coordinator.subscribe, coordinator.getSnapshot, coordinator.getSnapshot);
   useEffect(() => {
     coordinator.setForeground(AppState.currentState === "active");
