@@ -134,6 +134,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     playbackBusy.current = true;
     setPlaying(true);
     setMessage(undefined);
+    let startedPlayback = false;
     try {
       const source = library.getPlaybackSource(albumId, trackId);
       const connection = demo ? null : library.getSelectedSonosConnection();
@@ -160,6 +161,8 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       };
       if (demo || (sonosStatus === "connected" &&
           (playbackStatus === "stopped" || playbackSource === "local"))) {
+        startedPlayback = true;
+        playbackBusy.current = false;
         beginPlayback();
         return;
       }
@@ -173,8 +176,10 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
     } catch (error) {
       if (alive.current) setMessage(error instanceof Error ? error.message : "Could not prepare playback.");
     } finally {
-      playbackBusy.current = false;
-      if (alive.current) setPlaying(false);
+      if (!startedPlayback) {
+        playbackBusy.current = false;
+        if (alive.current) setPlaying(false);
+      }
     }
   }, [library, playbackBusy, demo, mode, activeRoomHost, sonosActions, alive, sonosStatus, playbackStatus, playbackSource]);
   const playlistCount = (() => {
@@ -187,8 +192,9 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           ), [demo, artworkHost, loadArtwork]);
   const onPlayAlbum = useCallback((id: string) => { void play(id); }, [play]);
   const onPlayTrack = useCallback((id: string, selectedAlbumId: string) => { void play(selectedAlbumId, id); }, [play]);
+  const hasLibraryView = Boolean(library && revision);
   return (
-    <>
+    <View style={styles.screen}>
       <View style={[styles.controls, { backgroundColor: palette.canvas, paddingHorizontal: 20, paddingTop: 6, paddingBottom: 2, gap: 6 }]}>
         <BottomSheet visible={optionsOpen} title="Library options" onRequestClose={() => setOptionsOpen(false)}>
           <View style={{ gap: 10 }}>
@@ -226,11 +232,11 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
             </Pressable>
           </View>
         )}
-        {message && <Text accessibilityRole="alert" style={[styles.copy, { color: palette.textPrimary }]}>{message}</Text>}
-        {(opening || syncing || playing) && (
+        {message && !hasLibraryView && <Text accessibilityRole="alert" style={[styles.copy, { color: palette.textPrimary }]}>{message}</Text>}
+        {(opening || syncing) && (
           <View accessibilityLiveRegion="polite" style={styles.progress}>
             <ActivityIndicator />
-            <Text style={[styles.copy, { color: palette.textSecondary }]}>{opening ? "Opening library…" : syncing ? "Importing library…" : "Preparing playback…"}</Text>
+            <Text style={[styles.copy, { color: palette.textSecondary }]}>{opening ? "Opening library…" : "Importing library…"}</Text>
           </View>
         )}
         {!demo && syncing && <LibraryButton title="Cancel import" onPress={cancel} palette={palette} />}
@@ -253,7 +259,24 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           renderArtwork={renderArtwork} />
         </View>
       )}
-    </>
+      {hasLibraryView && (playing || message) && (
+        <View pointerEvents="none" style={styles.statusOverlay}>
+          <View
+            accessibilityLiveRegion="polite"
+            style={[styles.statusPill, { backgroundColor: palette.elevated, borderColor: palette.hairline }]}
+          >
+            {playing && <ActivityIndicator size="small" color={palette.textSecondary} />}
+            <Text
+              accessibilityRole={playing ? undefined : "alert"}
+              numberOfLines={2}
+              style={[styles.statusText, { color: playing ? palette.textSecondary : palette.textPrimary }]}
+            >
+              {playing ? "Preparing playback…" : message}
+            </Text>
+          </View>
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -325,6 +348,9 @@ const styles = StyleSheet.create({
   controls: { gap: 8, padding: 16 },
   copy: { color: "#515a6d", fontSize: 16 },
   progress: { flexDirection: "row", alignItems: "center", gap: 8 },
+  statusOverlay: { position: "absolute", top: 52, left: 20, right: 20, alignItems: "center", zIndex: 10 },
+  statusPill: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1 },
+  statusText: { fontSize: 13, fontWeight: "500" },
   button: { minHeight: 48, justifyContent: "center", backgroundColor: "#eef0f5", paddingHorizontal: 16, borderRadius: 10 },
   buttonText: { color: "#202b45", fontSize: 16, fontWeight: "600" },
   disabled: { opacity: 0.55 },

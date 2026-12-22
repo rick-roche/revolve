@@ -11,6 +11,15 @@ import { theme } from "../../src/components/theme";
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockRefresh = jest.fn(async () => {});
+let mockSonosSnapshot: {
+  status: string;
+  error: string | null;
+  topology: unknown;
+  activeRoom: { host: string } | null;
+  playbackState: { status: string; source: string } | null;
+  queue: unknown;
+  provider: unknown;
+} = { status: "disconnected", error: null, topology: null, activeRoom: null, playbackState: null, queue: null, provider: null };
 jest.mock("expo-router", () => ({
   useLocalSearchParams: jest.fn(),
   useFocusEffect: (callback: () => void) => mockReact.useEffect(callback, [callback]),
@@ -20,8 +29,13 @@ jest.mock("expo-router", () => ({
 jest.mock("../../src/application/sonos-session-context", () => ({
   useOptionalSonosSession: () => ({ refresh: mockRefresh, selectRoom: jest.fn(async () => {}) }),
   useOptionalSonosSelector: (selector: (snapshot: unknown) => unknown, fallback: unknown) => {
-    const snapshot = { status: "disconnected", error: null, topology: null, activeRoom: null, playbackState: null, queue: null, provider: null };
-    return selector ? selector(snapshot) : fallback;
+    if (!selector) return fallback;
+    const first = selector(mockSonosSnapshot);
+    const second = selector(mockSonosSnapshot);
+    if (!Object.is(first, second)) {
+      throw new Error("useOptionalSonosSelector selector must return a referentially stable value for the same snapshot.");
+    }
+    return first;
   },
   useOptionalSonosActions: () => ({ connect: jest.fn(), disconnect: jest.fn(), selectRoom: jest.fn(async () => {}), refresh: mockRefresh, executeCommand: jest.fn(async () => {}) }),
 }));
@@ -73,6 +87,7 @@ describe("library route demo-mode boundary", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockSonosSnapshot = { status: "disconnected", error: null, topology: null, activeRoom: null, playbackState: null, queue: null, provider: null };
     params.mockReturnValue({});
     setDevMode(false);
     openLibrary.mockReturnValue({
@@ -175,6 +190,47 @@ describe("library route demo-mode boundary", () => {
     expect(play).not.toHaveBeenCalled();
     await act(async () => { alert.mock.calls[1]?.[2]?.[1]?.onPress?.(); });
     expect(play).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Sonos confirmed playback.")).toBeTruthy();
+  });
+
+  it("starts playback immediately without confirmation when connected and stopped or playing local content", async () => {
+    mockSonosSnapshot = {
+      status: "connected",
+      error: null,
+      topology: null,
+      activeRoom: { host: "192.168.1.20" },
+      playbackState: { status: "stopped", source: "local" },
+      queue: null,
+      provider: null,
+    };
+    const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null, artistId: "artist-1", trackCount: 1 };
+    const source = { albumKey: "sonos:album:blue" };
+    const play = jest.fn(async () => {});
+    const alert = jest.spyOn(ReactNative.Alert, "alert").mockImplementation(() => {});
+    const prepare = jest.mocked(prepareLibraryPlayback);
+    prepare.mockResolvedValue({ album: { id: "blue", title: "Blue", artist: "Artist", tracks: [] }, rooms: ["Living Room"], play });
+    params.mockReturnValue({ mode: "cached", albumId: album.id });
+    openLibrary.mockReturnValue({
+      ...openLibrary(),
+      isFavourite: jest.fn(() => false),
+      getPlaybackSource: jest.fn(() => source),
+      getSelectedSonosConnection: jest.fn(() => ({ selectedHost: "192.168.1.20" })),
+      queries: {
+        ...makeQueries(),
+        getAlbum: jest.fn(() => album),
+        listTracks: jest.fn(() => ({
+          items: [{ id: "track-1", title: "Blue Song", albumTitle: "Blue", albumId: album.id, trackNumber: 1, discNumber: 1 }],
+          offset: 0, limit: 50,
+        })),
+      },
+    } as ReturnType<typeof openMobileLibrary>);
+
+    render(<LibraryScreen />);
+    fireEvent.press(screen.getByRole("button", { name: "Play album Blue" }));
+
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+    expect(alert).not.toHaveBeenCalled();
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
     expect(screen.getByText("Sonos confirmed playback.")).toBeTruthy();
   });
