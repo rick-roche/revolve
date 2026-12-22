@@ -107,36 +107,36 @@ describe("library route demo-mode boundary", () => {
   afterEach(() => jest.restoreAllMocks());
   afterAll(() => setDevMode(originalDev ?? true));
 
-  it.each(["demo", ["cached", "demo"]])("shows a safe unavailable state for release demo request %p before opening a library", mode => {
+  it.each(["demo", ["cached", "demo"]])("shows a safe unavailable state for release demo request %p before opening a library", async (mode) => {
     params.mockReturnValue({ mode } as ReturnType<typeof useLocalSearchParams>);
 
-    render(<LibraryScreen />);
+    await render(<LibraryScreen />);
 
     expect(screen.getByText("Demo mode is unavailable in this build")).toBeTruthy();
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Open cached library" })).toBeTruthy();
-    fireEvent.press(screen.getByRole("button", { name: "Open cached library" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Open cached library" }));
     expect(mockReplace).toHaveBeenCalledWith("/(tabs)/library?mode=cached");
     expect(openLibrary).not.toHaveBeenCalled();
   });
 
-  it.each(["light", "dark"] as const)("uses the %s palette for rejected demo content", scheme => {
+  it.each(["light", "dark"] as const)("uses the %s palette for rejected demo content", async (scheme) => {
     jest.spyOn(ReactNative, "useColorScheme").mockReturnValue(scheme);
     params.mockReturnValue({ mode: "demo" });
 
-    const route = render(<LibraryScreen />);
+    await render(<LibraryScreen />);
 
     const palette = theme[scheme];
-    expect(StyleSheet.flatten(route.toJSON()?.props.style)).toEqual(expect.objectContaining({ backgroundColor: palette.canvas }));
+    expect(StyleSheet.flatten(screen.toJSON()?.props.style)).toEqual(expect.objectContaining({ backgroundColor: palette.canvas }));
     expect(StyleSheet.flatten(screen.getByText("Demo mode is unavailable in this build").props.style)).toEqual(expect.objectContaining({ color: palette.textPrimary }));
     expect(StyleSheet.flatten(screen.getByRole("button", { name: "Open cached library" }).props.style)).toEqual(expect.objectContaining({ backgroundColor: palette.elevated }));
   });
 
-  it("mounts the ordinary cached library route", () => {
+  it("mounts the ordinary cached library route", async () => {
     params.mockReturnValue({ mode: "cached" });
 
-    render(<LibraryScreen />);
+    await render(<LibraryScreen />);
 
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).toHaveBeenCalledWith("sonos");
@@ -144,10 +144,10 @@ describe("library route demo-mode boundary", () => {
     expect(screen.getByText("Now playing dock")).toBeTruthy();
   });
 
-  it("keeps speaker and room selection out of Library options", () => {
+  it("keeps speaker and room selection out of Library options", async () => {
     params.mockReturnValue({ mode: "cached" });
-    render(<LibraryScreen />);
-    fireEvent.press(screen.getByRole("button", { name: "Library options" }));
+    await render(<LibraryScreen />);
+    await fireEvent.press(screen.getByRole("button", { name: "Library options" }));
     expect(screen.queryByRole("button", { name: /^Speaker:/ })).toBeNull();
     expect(screen.queryByText("Choose a Sonos room")).toBeNull();
   });
@@ -175,8 +175,8 @@ describe("library route demo-mode boundary", () => {
       },
     } as ReturnType<typeof openMobileLibrary>);
 
-    render(<LibraryScreen />);
-    const pressPlay = () => fireEvent.press(screen.getByRole("button", { name: "Play album Blue" }));
+    await render(<LibraryScreen />);
+    const pressPlay = async () => await fireEvent.press(screen.getByRole("button", { name: "Play album Blue" }));
     pressPlay();
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     expect(prepare).toHaveBeenCalledWith("sonos", source, undefined);
@@ -226,8 +226,8 @@ describe("library route demo-mode boundary", () => {
       },
     } as ReturnType<typeof openMobileLibrary>);
 
-    render(<LibraryScreen />);
-    fireEvent.press(screen.getByRole("button", { name: "Play album Blue" }));
+    await render(<LibraryScreen />);
+    await fireEvent.press(screen.getByRole("button", { name: "Play album Blue" }));
 
     await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
     expect(alert).not.toHaveBeenCalled();
@@ -235,22 +235,22 @@ describe("library route demo-mode boundary", () => {
     expect(screen.getByText("Sonos confirmed playback.")).toBeTruthy();
   });
 
-  it("keeps cached browsing compact and puts maintenance behind labeled Library options", () => {
+  it("keeps cached browsing compact and puts maintenance behind labeled Library options", async () => {
     params.mockReturnValue({ mode: "cached" });
 
-    render(<LibraryScreen />);
+    await render(<LibraryScreen />);
 
     expect(screen.getByRole("button", { name: "Library options" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Refresh from Sonos" })).toBeNull();
-    fireEvent.press(screen.getByRole("button", { name: "Library options" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Library options" }));
     expect(screen.getByRole("button", { name: "Refresh from Sonos" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Load Sonos artwork over Wi-Fi" })).toBeTruthy();
   });
 
-  it("shows populated and zero local counts, omits an unavailable count, and leaves playlists unchanged", () => {
+  it("shows populated and zero local counts, omits an unavailable count, and leaves playlists unchanged", async () => {
     params.mockReturnValue({ mode: "cached" });
 
-    const route = render(<LibraryScreen />);
+    const route = await render(<LibraryScreen />);
 
     expect(screen.getByRole("button", { name: "Albums (3)" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Artists (0)" })).toBeTruthy();
@@ -261,7 +261,7 @@ describe("library route demo-mode boundary", () => {
 
     const queries = openLibrary.mock.results[0]?.value.queries as ReturnType<typeof makeQueries>;
     queries.countGenres.mockImplementation(() => { throw new Error("offline database"); });
-    route.rerender(<LibraryScreen />);
+    await route.rerender(<LibraryScreen />);
 
     expect(screen.getByRole("button", { name: "Albums (3)" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Artists (0)" })).toBeTruthy();
@@ -272,23 +272,23 @@ describe("library route demo-mode boundary", () => {
     expect(queries.countGenres).toHaveBeenCalledTimes(2);
   });
 
-  it("recovers to cached library after the route receives cached params", () => {
+  it("recovers to cached library after the route receives cached params", async () => {
     params.mockReturnValue({ mode: "demo", albumId: "unsafe-stale-selection" });
-    const route = render(<LibraryScreen />);
+    const route = await render(<LibraryScreen />);
     expect(openLibrary).not.toHaveBeenCalled();
-    fireEvent.press(screen.getByRole("button", { name: "Open cached library" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Open cached library" }));
     expect(openLibrary).not.toHaveBeenCalled();
 
     params.mockReturnValue({ mode: "cached" });
-    route.rerender(<LibraryScreen />);
+    await route.rerender(<LibraryScreen />);
     expect(openLibrary).toHaveBeenCalledWith("sonos");
   });
 
-  it("opens a truthful local playlist count and browses static and smart playlist titles read-only", () => {
+  it("opens a truthful local playlist count and browses static and smart playlist titles read-only", async () => {
     params.mockReturnValue({ mode: "cached" });
-    render(<LibraryScreen />);
+    await render(<LibraryScreen />);
     expect(screen.getByRole("button", { name: "Playlists (2)" })).toBeTruthy();
-    fireEvent.press(screen.getByRole("button", { name: "Playlists (2)" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Playlists (2)" }));
     expect(screen.getByText("Playlists (2)")).toBeTruthy();
     expect(screen.getByText("Road Trip")).toBeTruthy();
     expect(screen.getByText("Static playlist · 1 saved tracks")).toBeTruthy();
@@ -298,7 +298,7 @@ describe("library route demo-mode boundary", () => {
     expect(openLibrary.mock.results[0]?.value.saveStaticPlaylist).toBeUndefined();
   });
 
-  it("offers explicit empty and recoverable error states for local playlists", () => {
+  it("offers explicit empty and recoverable error states for local playlists", async () => {
     const library = {
       close: jest.fn(),
       getRevision: jest.fn(() => "cached-revision"),
@@ -310,10 +310,10 @@ describe("library route demo-mode boundary", () => {
     };
     openLibrary.mockReturnValue(library as unknown as ReturnType<typeof openMobileLibrary>);
     params.mockReturnValue({ mode: "cached" });
-    const route = render(<LibraryScreen />);
-    fireEvent.press(screen.getByRole("button", { name: "Playlists (0)" }));
+    const route = await render(<LibraryScreen />);
+    await fireEvent.press(screen.getByRole("button", { name: "Playlists (0)" }));
     expect(screen.getByText("No local playlists yet.")).toBeTruthy();
-    route.unmount();
+    await route.unmount();
 
     const failing = {
       ...library,
@@ -322,16 +322,16 @@ describe("library route demo-mode boundary", () => {
         .mockReturnValue([{ id: "static-1", kind: "static", name: "Recovered", trackIds: [], createdAt: "a", updatedAt: "a", pinned: false }]),
     };
     openLibrary.mockReturnValue(failing as unknown as ReturnType<typeof openMobileLibrary>);
-    const failedRoute = render(<LibraryScreen />);
-    fireEvent.press(screen.getByRole("button", { name: "Playlists (1)" }));
+    const failedRoute = await render(<LibraryScreen />);
+    await fireEvent.press(screen.getByRole("button", { name: "Playlists (1)" }));
     expect(screen.getByText("Couldn’t load local playlists.")).toBeTruthy();
     expect(screen.getByRole("header", { name: "Playlists (1)" })).toBeTruthy();
-    fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Retry playlists" }));
     expect(screen.getByText("Recovered")).toBeTruthy();
-    failedRoute.unmount();
+    await failedRoute.unmount();
   });
 
-  it("does not fabricate a playlist count when counting fails and retries to the true count", () => {
+  it("does not fabricate a playlist count when counting fails and retries to the true count", async () => {
     const library = {
       close: jest.fn(),
       getRevision: jest.fn(() => "cached-revision"),
@@ -346,19 +346,19 @@ describe("library route demo-mode boundary", () => {
     openLibrary.mockReturnValue(library as unknown as ReturnType<typeof openMobileLibrary>);
     params.mockReturnValue({ mode: "cached" });
 
-    render(<LibraryScreen />);
+    await render(<LibraryScreen />);
     library.countPlaylists.mockImplementationOnce(() => { throw new Error("offline database"); }).mockReturnValue(3);
-    fireEvent.press(screen.getByRole("button", { name: "Playlists (2)" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Playlists (2)" }));
     expect(screen.getByRole("header", { name: "Playlists" })).toBeTruthy();
     expect(screen.queryByRole("header", { name: "Playlists (0)" })).toBeNull();
     expect(screen.getByText("Couldn’t load local playlists.")).toBeTruthy();
 
-    fireEvent.press(screen.getByRole("button", { name: "Retry" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Retry playlists" }));
     expect(screen.getByRole("header", { name: "Playlists (3)" })).toBeTruthy();
     expect(screen.getByText("Recovered")).toBeTruthy();
   });
 
-  it("pages beyond 50 independently and sends the Mixes shortcut to its canonical cached route", () => {
+  it("pages beyond 50 independently and sends the Mixes shortcut to its canonical cached route", async () => {
     const items = Array.from({ length: 53 }, (_, index) => ({
       id: `playlist-${index}`, kind: "static" as const, name: `Playlist ${index}`, trackIds: [],
       createdAt: `${index}`, updatedAt: `${index}`, pinned: false,
@@ -371,15 +371,15 @@ describe("library route demo-mode boundary", () => {
     };
     openLibrary.mockReturnValue(library as unknown as ReturnType<typeof openMobileLibrary>);
     params.mockReturnValue({ mode: "cached" });
-    render(<LibraryScreen />);
-    fireEvent.press(screen.getByRole("button", { name: "Playlists (53)" }));
+    await render(<LibraryScreen />);
+    await fireEvent.press(screen.getByRole("button", { name: "Playlists (53)" }));
     expect(screen.getByText("Playlist 0")).toBeTruthy();
     expect(screen.queryByText("Playlist 50")).toBeNull();
-    fireEvent.press(screen.getByRole("button", { name: "More playlists" }));
+    await fireEvent.press(screen.getByRole("button", { name: "More playlists" }));
     expect(screen.getByText("Playlist 50")).toBeTruthy();
     expect(screen.queryByText("Playlist 0")).toBeNull();
     expect(library.listPlaylists).toHaveBeenLastCalledWith(50, 50);
-    fireEvent.press(screen.getByRole("button", { name: "Manage playlists in Mixes" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Manage playlists in Mixes" }));
     expect(mockPush).toHaveBeenCalledWith("/(tabs)/mixes?mode=cached");
     expect(openLibrary).toHaveBeenCalledTimes(1);
   });

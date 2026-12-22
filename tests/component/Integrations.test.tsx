@@ -43,14 +43,14 @@ describe("Integrations route coverage hydration", () => {
     openLibrary.mockReturnValue(library() as ReturnType<typeof openMobileLibrary>);
   });
 
-  it("reports zero albums as genuine zero coverage", () => {
+  it("reports zero albums as genuine zero coverage", async () => {
     openLibrary.mockReturnValue(library({
       getReleaseDateCoverage: jest.fn(() => ({
         knownOriginalDate: 0, totalAlbums: 0, unknownOriginalDate: 0, overriddenCount: 0, cachedNegativeOrAmbiguous: 0,
       })),
     }) as ReturnType<typeof openMobileLibrary>);
 
-    render(<Integrations />);
+    await render(<Integrations />);
 
     expect(screen.getByText("0 / 0 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous")).toBeTruthy();
   });
@@ -64,15 +64,15 @@ describe("Integrations route coverage hydration", () => {
     else openLibrary.mockReturnValueOnce(first as ReturnType<typeof openMobileLibrary>);
     openLibrary.mockReturnValue(replacement as ReturnType<typeof openMobileLibrary>);
 
-    const view = render(<Integrations />);
+    const view = await render(<Integrations />);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
     expect(screen.getByText("Release date coverage unavailable. Try again when the local library is available.")).toBeTruthy();
     expect(screen.queryAllByText(/SQLITE_FAIL|catalogue\.db|private-token/)).toHaveLength(0);
-    fireEvent.press(screen.getByRole("button", { name: "Retry coverage" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Retry coverage" }));
     expect(screen.getByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous")).toBeTruthy();
     expect(first.close).toHaveBeenCalledTimes(failure === "read" ? 1 : 0);
-    view.unmount();
+    await view.unmount();
     await waitFor(() => expect(replacement.close).toHaveBeenCalledTimes(1));
   });
 
@@ -81,15 +81,15 @@ describe("Integrations route coverage hydration", () => {
     const demo = library();
     openLibrary.mockReturnValueOnce(cached as ReturnType<typeof openMobileLibrary>)
       .mockReturnValueOnce(demo as ReturnType<typeof openMobileLibrary>);
-    const view = render(<Integrations mode="cached" />);
+    const view = await render(<Integrations mode="cached" />);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
-    view.rerender(<Integrations mode="demo" />);
+    await view.rerender(<Integrations mode="demo" />);
 
     expect(cached.close).toHaveBeenCalledTimes(1);
     expect(openLibrary).toHaveBeenNthCalledWith(2, "demo");
     expect(screen.getByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous")).toBeTruthy();
-    view.unmount();
+    await view.unmount();
     await waitFor(() => expect(demo.close).toHaveBeenCalledTimes(1));
   });
 
@@ -100,17 +100,17 @@ describe("Integrations route coverage hydration", () => {
     const demo = library();
     openLibrary.mockReturnValueOnce(cached as ReturnType<typeof openMobileLibrary>)
       .mockReturnValueOnce(demo as ReturnType<typeof openMobileLibrary>);
-    const view = render(<Integrations mode="cached" />);
-    fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
-    fireEvent.press(screen.getByRole("button", { name: "Import JSON" }));
+    const view = await render(<Integrations mode="cached" />);
+    await fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Import JSON" }));
 
-    view.rerender(<Integrations mode="demo" />);
+    await view.rerender(<Integrations mode="demo" />);
     expect(cached.close).not.toHaveBeenCalled();
     await act(async () => resolveImport({ imported: 1, matched: 1, unmatched: 0 }));
     await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
     expect(cached.close).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Imported 1; matched 1; unmatched 0.")).toBeNull();
-    view.unmount();
+    await view.unmount();
     expect(demo.close).toHaveBeenCalledTimes(1);
   });
 
@@ -119,12 +119,12 @@ describe("Integrations route coverage hydration", () => {
     const pendingImport = new Promise<{ imported: number; matched: number; unmatched: number }>(resolve => { resolveImport = resolve; });
     const cached = library({ importPortableHistory: jest.fn(() => pendingImport) });
     openLibrary.mockReturnValue(cached as ReturnType<typeof openMobileLibrary>);
-    const view = render(<Integrations />);
-    await act(async () => {});
-    fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
-    fireEvent.press(screen.getByRole("button", { name: "Import JSON" }));
+    const view = await render(<Integrations />);
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Import JSON" }));
 
-    view.unmount();
+    await view.unmount();
     expect(cached.close).not.toHaveBeenCalled();
     await act(async () => resolveImport({ imported: 1, matched: 1, unmatched: 0 }));
     expect(cached.close).toHaveBeenCalledTimes(1);
@@ -136,18 +136,19 @@ describe("Integrations route coverage hydration", () => {
       loadLastFmCredentials: jest.fn(async () => ({ username: "listener", apiKey: "never-render-this" })),
     });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
-    render(<Integrations />);
-    await act(async () => {});
+    await render(<Integrations />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
 
     expect(screen.getByDisplayValue("listener")).toBeTruthy();
     expect(screen.queryByText("never-render-this")).toBeNull();
-    fireEvent.press(screen.getByRole("switch", { name: "Foreground playback observation" }));
+    await fireEvent.press(screen.getByRole("switch", { name: "Foreground playback observation" }));
     expect(client.setIntegrationPreferences).toHaveBeenCalledWith({
       lastFmEnabled: true, musicBrainzEnabled: true, observationEnabled: true,
     });
-    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
     await screen.findByText(/Last.fm sync complete/);
-    fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
     await screen.findByText("MusicBrainz enrichment complete.");
     expect(client.syncLastFmHistory).toHaveBeenCalledTimes(1);
     expect(client.enrichAlbumReleaseDates).toHaveBeenCalledTimes(1);
@@ -156,16 +157,17 @@ describe("Integrations route coverage hydration", () => {
   it("saves and clears Last.fm credentials without rendering the API key", async () => {
     const client = library();
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
-    render(<Integrations />);
-    await act(async () => {});
-    fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
-    fireEvent.changeText(screen.getByLabelText("Last.fm username"), "listener");
-    fireEvent.changeText(screen.getByLabelText("Last.fm API key"), "private-api-key");
-    fireEvent.press(screen.getByRole("button", { name: "Save Last.fm credentials" }));
+    await render(<Integrations />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
+    await fireEvent.changeText(screen.getByLabelText("Last.fm username"), "listener");
+    await fireEvent.changeText(screen.getByLabelText("Last.fm API key"), "private-api-key");
+    await fireEvent.press(screen.getByRole("button", { name: "Save Last.fm credentials" }));
     await waitFor(() => expect(screen.getAllByText(/Credentials saved for listener\./).length).toBeGreaterThan(0));
     expect(client.saveLastFmCredentials).toHaveBeenCalledWith({ username: "listener", apiKey: "private-api-key" });
     expect(screen.queryByText(/private-api-key/)).toBeNull();
-    fireEvent.press(screen.getByRole("button", { name: "Clear Last.fm credentials" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Clear Last.fm credentials" }));
     await screen.findByText("Last.fm credentials cleared.");
     expect(client.clearLastFmCredentials).toHaveBeenCalledTimes(1);
   });
@@ -177,16 +179,16 @@ describe("Integrations route coverage hydration", () => {
       .mockResolvedValueOnce({ status: "complete", imported: 3, matched: 2, unmatched: 1, lastSyncedAt: "now" });
     const client = library({ syncLastFmHistory });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
-    render(<Integrations />);
-    await act(async () => {});
-    fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
-    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    await render(<Integrations />);
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
     await screen.findByText(/Last.fm sync complete: imported 3/);
     expect(syncLastFmHistory).toHaveBeenCalledTimes(2);
     expect(syncLastFmHistory.mock.calls[1]?.[0]).toMatchObject({ continuation });
 
     syncLastFmHistory.mockRejectedValueOnce(new Error("PRIVATE /secret/provider response"));
-    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
     await screen.findByText("The integration request failed. Please try again.");
     expect(screen.queryByText(/PRIVATE|provider response|\/secret\//)).toBeNull();
     expect(screen.getByText("The integration request failed. Please try again.")).toBeTruthy();
@@ -203,10 +205,10 @@ describe("Integrations route coverage hydration", () => {
     });
     const client = library({ getReleaseDateCoverage, getPendingEnrichmentCount: jest.fn().mockReturnValueOnce(5).mockReturnValue(4), enrichAlbumReleaseDates });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
-    render(<Integrations />);
-    await act(async () => {});
-    fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
-    fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+    await render(<Integrations />);
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
     expect(screen.getByText("Enriching 1: A record…")).toBeTruthy();
     await act(async () => finishEnrichment());
     await screen.findByText("MusicBrainz enrichment complete.");
@@ -221,10 +223,10 @@ describe("Integrations route coverage hydration", () => {
       .mockResolvedValueOnce({ status: "failed", processed: 0, remaining: 5, message: "Could not enrich release dates from MusicBrainz. Check your connection and try again." });
     const client = library({ enrichAlbumReleaseDates });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
-    render(<Integrations />);
-    await act(async () => {});
-    fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
-    fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+    await render(<Integrations />);
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
     await screen.findByText("Could not enrich release dates from MusicBrainz. Check your connection and try again.");
     expect(enrichAlbumReleaseDates).toHaveBeenCalledTimes(3);
     expect(enrichAlbumReleaseDates.mock.calls.every(([options]) => options.maxItems === 25)).toBe(true);
@@ -246,13 +248,13 @@ describe("Integrations route coverage hydration", () => {
       return new Promise(resolve => { settle = () => resolve({ status: "cancelled" }); });
     }) });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
-    const view = render(<Integrations />);
-    await act(async () => {});
-    fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
-    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
-    view.unmount();
+    const view = await render(<Integrations />);
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    await view.unmount();
     expect(client.close).not.toHaveBeenCalled();
-    act(() => onChange?.("background"));
+    await act(async () => onChange?.("background"));
     expect(signal?.aborted).toBe(true);
     expect(client.close).not.toHaveBeenCalled();
     await act(async () => settle());
@@ -279,11 +281,11 @@ describe("Integrations route coverage hydration", () => {
       }),
     });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
-    render(<Integrations />);
-    await act(async () => {});
+    await render(<Integrations />);
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
 
-    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
-    fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
 
     expect(screen.getByRole("button", { name: "Cancel Last.fm sync" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel enrichment" })).toBeTruthy();
@@ -291,7 +293,7 @@ describe("Integrations route coverage hydration", () => {
     expect(lastFmSignal?.aborted).toBe(false);
     expect(musicBrainzSignal?.aborted).toBe(false);
 
-    fireEvent.press(screen.getByRole("button", { name: "Cancel Last.fm sync" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel Last.fm sync" }));
     expect(lastFmSignal?.aborted).toBe(true);
     expect(musicBrainzSignal?.aborted).toBe(false);
 
@@ -315,15 +317,16 @@ describe("Integrations route coverage hydration", () => {
       syncLastFmHistory,
     });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
-    render(<Integrations />);
-    await act(async () => {});
+    await render(<Integrations />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    await screen.findByRole("button", { name: "Sync Last.fm now" });
 
-    fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
     await screen.findByText("Last.fm rate limit reached. Wait a moment and try again.");
     const resumeButton = screen.getByRole("button", { name: "Continue Last.fm sync" });
     expect(resumeButton).toBeTruthy();
 
-    fireEvent.press(resumeButton);
+    await fireEvent.press(resumeButton);
     await screen.findByText(/Last.fm sync complete/);
     expect(syncLastFmHistory).toHaveBeenCalledTimes(3);
     expect(syncLastFmHistory.mock.calls[2]?.[0]).toMatchObject({ continuation });
@@ -342,11 +345,9 @@ describe("Integrations route coverage hydration", () => {
       syncLastFmHistory,
     });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
-    render(<Integrations />);
-    await act(async () => {});
-
-    expect(screen.getByText(/Sync paused at page 5 of 10/)).toBeTruthy();
-    fireEvent.press(screen.getByRole("button", { name: "Continue Last.fm sync" }));
+    await render(<Integrations />);
+    expect(await screen.findByText(/Sync paused at page 5 of 10/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Continue Last.fm sync" }));
     await screen.findByText(/Last.fm sync complete/);
     expect(syncLastFmHistory).toHaveBeenCalledWith(expect.objectContaining({ continuation }));
   });

@@ -42,8 +42,8 @@ describe("root appearance restoration", () => {
     });
   });
 
-  it("restores the saved appearance preference after the app root mounts", () => {
-    render(<RootLayout />);
+  it("restores the saved appearance preference after the app root mounts", async () => {
+    await render(<RootLayout />);
 
     expect(openMobileLibrary).toHaveBeenCalledWith("sonos");
     expect(Appearance.setColorScheme).toHaveBeenCalledWith("dark");
@@ -53,31 +53,31 @@ describe("root appearance restoration", () => {
     expect(mockStackScreenNames).toContain("player");
   });
 
-  it("returns an unset system appearance to OS control", () => {
+  it("returns an unspecified system appearance to OS control", async () => {
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getAppearancePreference: jest.fn().mockReturnValue("system"),
       close,
     });
 
-    render(<RootLayout />);
+    await render(<RootLayout />);
 
-    expect(Appearance.setColorScheme).toHaveBeenCalledWith(null);
+    expect(Appearance.setColorScheme).toHaveBeenCalledWith("unspecified");
   });
 
-  it("still mounts routes when the saved preference cannot be read", () => {
+  it("still mounts routes when the saved preference cannot be read", async () => {
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getAppearancePreference: () => { throw new Error("private database detail"); },
       close,
     });
 
-    expect(() => render(<RootLayout />)).not.toThrow();
+    await render(<RootLayout />);
     expect(mockStackSawAppliedScheme).toBe(false);
     expect(screen.getByRole("alert")).toHaveTextContent(/Appearance settings could not be restored/);
   });
 
-  it("reports a failure to close the settings database", () => {
+  it("reports a failure to close the settings database", async () => {
     close.mockImplementationOnce(() => { throw new Error("private database detail"); });
-    render(<RootLayout />);
+    await render(<RootLayout />);
     expect(screen.getByRole("alert")).toHaveTextContent(/Settings could not be closed/);
   });
 });

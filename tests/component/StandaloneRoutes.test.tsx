@@ -67,10 +67,10 @@ describe("standalone route demo-mode boundary", () => {
     ["section", SectionScreen],
     ["Home editor", HomeEditor],
     ["integrations", Integrations],
-  ] as const)("redirects release %s requests containing demo before opening a library", (_name, Route) => {
+  ] as const)("redirects release %s requests containing demo before opening a library", async (_name, Route) => {
     params.mockReturnValue({ mode: ["cached", "demo"], railId: "recently-added" });
 
-    render(<Route />);
+    await render(<Route />);
 
     expect(screen.getByTestId("redirect")).toHaveTextContent("/");
     expect(openLibrary).not.toHaveBeenCalled();
@@ -79,29 +79,29 @@ describe("standalone route demo-mode boundary", () => {
   it.each([
     ["Home editor", HomeEditor],
     ["integrations", Integrations],
-  ] as const)("rejects an explicit demo prop for %s before opening a library", (_name, Route) => {
+  ] as const)("rejects an explicit demo prop for %s before opening a library", async (_name, Route) => {
     params.mockReturnValue({ mode: "cached" });
 
-    render(<Route mode="demo" />);
+    await render(<Route mode="demo" />);
 
     expect(screen.getByTestId("redirect")).toHaveTextContent("/");
     expect(openLibrary).not.toHaveBeenCalled();
   });
 
-  it("preserves supplied-mode precedence for other inputs", () => {
+  it("preserves supplied-mode precedence for other inputs", async () => {
     params.mockReturnValue({ mode: "demo" });
 
-    render(<HomeEditor mode="cached" />);
+    await render(<HomeEditor mode="cached" />);
 
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).toHaveBeenCalledWith("sonos");
   });
 
-  it("keeps demo journeys available in development", () => {
+  it("keeps demo journeys available in development", async () => {
     setDevMode(true);
     params.mockReturnValue({ mode: ["cached", "demo"], railId: "recently-added" });
 
-    render(<SectionScreen />);
+    await render(<SectionScreen />);
 
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).toHaveBeenCalledWith("demo");
@@ -111,10 +111,10 @@ describe("standalone route demo-mode boundary", () => {
     ["section", SectionScreen],
     ["Home editor", HomeEditor],
     ["integrations", Integrations],
-  ] as const)("keeps non-demo %s links functional in release", (_name, Route) => {
+  ] as const)("keeps non-demo %s links functional in release", async (_name, Route) => {
     params.mockReturnValue({ mode: "cached", railId: "recently-added" });
 
-    render(<Route />);
+    await render(<Route />);
 
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).toHaveBeenCalledWith("sonos");
@@ -122,19 +122,19 @@ describe("standalone route demo-mode boundary", () => {
 });
 
 describe("Settings child Back", () => {
-  it.each([Integrations, PersonalData])("uses history when available and otherwise opens Settings (%p)", Route => {
+  it.each([Integrations, PersonalData])("uses history when available and otherwise opens Settings (%p)", async Route => {
     mockBack.mockClear();
     mockReplace.mockClear();
     params.mockReturnValue({});
     mockCanGoBack.mockReturnValueOnce(true);
-    render(<Route />);
+    await render(<Route />);
 
     const back = screen.getByRole("button", { name: "Back" });
-    fireEvent.press(back);
+    await fireEvent.press(back);
     expect(mockBack).toHaveBeenCalledTimes(1);
     expect(mockReplace).not.toHaveBeenCalled();
 
-    fireEvent.press(back);
+    await fireEvent.press(back);
     expect(mockBack).toHaveBeenCalledTimes(1);
     expect(mockReplace).toHaveBeenCalledWith("/settings");
   });

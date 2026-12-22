@@ -20,7 +20,7 @@ function Harness() {
   return <Text>{session.status}|{session.activeRoom?.name ?? "-"}|{session.targets.length}|{session.playbackState?.status ?? "-"}|{session.queue?.revision ?? "-"}</Text>;
 }
 
-function setup() {
+async function setup() {
   const provider: PlaybackProvider = {
     getCapabilities: jest.fn(async () => ok({})),
     reconnect: jest.fn(async () => ok(undefined)),
@@ -40,7 +40,7 @@ function setup() {
     React.useEffect(() => { session = currentSession; }, [currentSession]);
     return <Harness />;
   }
-  const view = render(<SonosSessionProvider autoConnect={false} discover={discover} createProvider={createProvider} loadConnection={loadConnection} saveConnection={saveConnection}><Capture /></SonosSessionProvider>);
+  const view = await render(<SonosSessionProvider autoConnect={false} discover={discover} createProvider={createProvider} loadConnection={loadConnection} saveConnection={saveConnection}><Capture /></SonosSessionProvider>);
   return { view, provider, discover, saveConnection, loadConnection, createProvider, get session() { return session!; } };
 }
 
@@ -49,7 +49,7 @@ describe("SonosSessionProvider", () => {
     const previousAppState = AppState.currentState;
     jest.useFakeTimers();
     Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
-    const app = setup();
+    const app = await setup();
     const selectedRender = jest.fn();
     const actionRender = jest.fn();
     function Consumers() {
@@ -59,14 +59,14 @@ describe("SonosSessionProvider", () => {
       actionRender();
       return null;
     }
-    app.view.rerender(<SonosSessionProvider autoConnect={false} discover={app.discover} createProvider={() => app.provider} loadConnection={app.loadConnection} saveConnection={app.saveConnection}><Consumers /></SonosSessionProvider>);
+    await app.view.rerender(<SonosSessionProvider autoConnect={false} discover={app.discover} createProvider={() => app.provider} loadConnection={app.loadConnection} saveConnection={app.saveConnection}><Consumers /></SonosSessionProvider>);
     await act(() => app.session.connect());
     const selectedBeforeTick = selectedRender.mock.calls.length;
     const actionsBeforeTick = actionRender.mock.calls.length;
     await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
     expect(selectedRender).toHaveBeenCalledTimes(selectedBeforeTick);
     expect(actionRender).toHaveBeenCalledTimes(actionsBeforeTick);
-    app.view.unmount();
+    await app.view.unmount();
     jest.useRealTimers();
     Object.defineProperty(AppState, "currentState", { configurable: true, value: previousAppState });
   });
@@ -88,12 +88,12 @@ describe("SonosSessionProvider", () => {
       React.useEffect(() => { session = currentSession; }, [currentSession]);
       return <Harness />;
     }
-    const view = render(<SonosSessionProvider discover={discover} createProvider={() => provider} loadConnection={() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })} saveConnection={jest.fn()}><CaptureAutoConnect /></SonosSessionProvider>);
+    const view = await render(<SonosSessionProvider discover={discover} createProvider={() => provider} loadConnection={() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })} saveConnection={jest.fn()}><CaptureAutoConnect /></SonosSessionProvider>);
     await waitFor(() => expect(session?.status).toBe("connected"));
     expect(discover).toHaveBeenCalledTimes(1);
     expect(session?.activeRoom).toEqual(room);
     expect(session?.playbackState).toEqual(state);
-    view.unmount();
+    await view.unmount();
   });
 
   it("handles an automatic connection failure without an unhandled rejection", async () => {
@@ -104,20 +104,20 @@ describe("SonosSessionProvider", () => {
       return <Harness />;
     }
     const discover = jest.fn(async () => { throw new Error("offline"); });
-    const view = render(<SonosSessionProvider discover={discover} createProvider={() => { throw new Error("unreachable"); }} loadConnection={() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })} saveConnection={jest.fn()}><CaptureAutoConnect /></SonosSessionProvider>);
+    const view = await render(<SonosSessionProvider discover={discover} createProvider={() => { throw new Error("unreachable"); }} loadConnection={() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })} saveConnection={jest.fn()}><CaptureAutoConnect /></SonosSessionProvider>);
     await waitFor(() => expect(session?.status).toBe("error"));
     expect(session?.error).toBe("offline");
     expect(discover).toHaveBeenCalledTimes(1);
-    view.unmount();
+    await view.unmount();
   });
 
-  it("starts disconnected", () => {
-    const { view } = setup();
+  it("starts disconnected", async () => {
+    const { view } = await setup();
     expect(view.getByText("disconnected|-|0|-|-")).toBeTruthy();
   });
 
   it("connects and exposes the selected room and authoritative playback data", async () => {
-    const app = setup();
+    const app = await setup();
     await act(() => app.session.connect());
     expect(app.session.status).toBe("connected");
     expect(app.session.activeRoom).toEqual(room);
@@ -128,7 +128,7 @@ describe("SonosSessionProvider", () => {
 
   it("persists the selected room host rather than the discovery seed host", async () => {
     const otherRoom = { ...room, host: "192.168.1.3" };
-    const app = setup();
+    const app = await setup();
     app.discover.mockResolvedValue({ seedHost: room.host, topology: { groups: [], visibleRooms: [otherRoom] } });
 
     await act(() => app.session.connect());
@@ -141,7 +141,7 @@ describe("SonosSessionProvider", () => {
   });
 
   it("executes commands and refreshes playback data", async () => {
-    const app = setup();
+    const app = await setup();
     await act(() => app.session.connect());
     await act(() => app.session.executeCommand({ type: "pause", commandId: "cmd", targetId: room.uuid, expectedCoordinatorId: room.uuid }));
     expect(app.provider.execute).toHaveBeenCalledTimes(1);
@@ -150,7 +150,7 @@ describe("SonosSessionProvider", () => {
   });
 
   it("executes overlapping commands separately in order", async () => {
-    const app = setup();
+    const app = await setup();
     await act(() => app.session.connect());
     let release!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; });
@@ -166,7 +166,7 @@ describe("SonosSessionProvider", () => {
   });
 
   it("does not reconnect when discovery finishes after disconnect", async () => {
-    const app = setup();
+    const app = await setup();
     let release!: (value: { seedHost: string; topology: typeof topology }) => void;
     app.discover.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
     await act(async () => {
@@ -181,7 +181,7 @@ describe("SonosSessionProvider", () => {
   });
 
   it("does not run queued commands after disconnect", async () => {
-    const app = setup();
+    const app = await setup();
     await act(() => app.session.connect());
     let release!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; });
@@ -207,20 +207,20 @@ describe("SonosSessionProvider", () => {
       listener = callback;
       return { remove: jest.fn() };
     }) as typeof AppState.addEventListener);
-    const app = setup();
+    const app = await setup();
     await act(() => app.session.connect());
     await act(async () => listener?.("active"));
     await waitFor(() => expect(app.provider.getState).toHaveBeenCalledTimes(2));
-    act(() => app.session.disconnect());
+    await act(() => app.session.disconnect());
     await act(async () => listener?.("active"));
     expect(app.provider.getState).toHaveBeenCalledTimes(2);
     addListener.mockRestore();
   });
 
   it("disconnects and clears session data", async () => {
-    const app = setup();
+    const app = await setup();
     await act(() => app.session.connect());
-    act(() => app.session.disconnect());
+    await act(() => app.session.disconnect());
     expect(app.session.status).toBe("disconnected");
     expect(app.session.activeRoom).toBeNull();
     expect(app.session.targets).toEqual([]);
@@ -236,15 +236,15 @@ describe("SonosSessionProvider", () => {
       listener = callback;
       return { remove: jest.fn() };
     }) as typeof AppState.addEventListener);
-    const app = setup();
+    const app = await setup();
     await act(() => app.session.connect());
     await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
     expect(app.provider.getState).toHaveBeenCalledTimes(2);
     expect(app.session.busy).toBe(false);
-    act(() => listener?.("background"));
+    await act(() => listener?.("background"));
     await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
     expect(app.provider.getState).toHaveBeenCalledTimes(2);
-    app.view.unmount();
+    await app.view.unmount();
     addListener.mockRestore();
     jest.useRealTimers();
   });
@@ -252,7 +252,7 @@ describe("SonosSessionProvider", () => {
   it("does not let a delayed poll overwrite a newer command snapshot", async () => {
     jest.useFakeTimers();
     Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
-    const app = setup();
+    const app = await setup();
     await act(() => app.session.connect());
     let release!: (value: ReturnType<typeof ok<typeof state>>) => void;
     jest.mocked(app.provider.getState).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
@@ -261,14 +261,14 @@ describe("SonosSessionProvider", () => {
     await act(() => app.session.executeCommand({ type: "pause", commandId: "pause", targetId: room.uuid, expectedCoordinatorId: room.uuid }));
     await act(async () => { release(ok(state)); });
     expect(app.session.playbackState?.status).toBe("paused");
-    app.view.unmount();
+    await app.view.unmount();
     jest.useRealTimers();
   });
 
   it("backs off after a failed poll and resumes normal polling after recovery", async () => {
     jest.useFakeTimers();
     Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
-    const app = setup();
+    const app = await setup();
     await act(() => app.session.connect());
     jest.mocked(app.provider.getState).mockResolvedValueOnce({ ok: false, code: "SONOS_UNAVAILABLE", message: "offline", retryable: true });
     await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
@@ -279,27 +279,27 @@ describe("SonosSessionProvider", () => {
     expect(app.provider.getState).toHaveBeenCalledTimes(3);
     await act(async () => { await jest.advanceTimersByTimeAsync(3000); });
     expect(app.provider.getState).toHaveBeenCalledTimes(4);
-    app.view.unmount();
+    await app.view.unmount();
     jest.useRealTimers();
   });
 
   it("advances playback position while playing and clamps it to duration", async () => {
     jest.useFakeTimers();
     Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
-    const app = setup();
+    const app = await setup();
     app.provider.getState = jest.fn(async () => ok({ ...state, positionSeconds: 4, durationSeconds: 5 }));
     await act(() => app.session.connect());
     await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
     await act(async () => { await jest.advanceTimersByTimeAsync(1000); });
     expect(app.session.playbackState?.positionSeconds).toBe(5);
-    app.view.unmount();
+    await app.view.unmount();
     jest.useRealTimers();
   });
 
   it("preserves the connected session and playback state after a transient poll failure", async () => {
     jest.useFakeTimers();
     Object.defineProperty(AppState, "currentState", { configurable: true, value: "active" });
-    const app = setup();
+    const app = await setup();
     app.provider.getState = jest.fn(async () => ok({ ...state, status: "paused" }));
     await act(() => app.session.connect());
     const connectedState = app.session.playbackState;

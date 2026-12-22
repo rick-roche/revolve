@@ -79,7 +79,7 @@ describe("playback demo route", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { default: PlaybackDemoRoute } = require("../../app/playback-demo");
 
-    render(<PlaybackDemoRoute />);
+    await render(<PlaybackDemoRoute />);
 
     expect(screen.getByTestId("route-redirect")).toHaveTextContent("/");
     expect(mockRouteEffects.simulatorConstructions).toBe(0);
@@ -95,7 +95,7 @@ describe("playback demo route", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { default: PlaybackDemoRoute } = require("../../app/playback-demo");
 
-    render(<PlaybackDemoRoute />);
+    await render(<PlaybackDemoRoute />);
 
     expect(screen.getByText("Playback demo")).toBeTruthy();
     expect(mockRouteEffects.simulatorConstructions).toBe(1);

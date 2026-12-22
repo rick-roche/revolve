@@ -55,10 +55,10 @@ describe("Home rails appearance", () => {
   it("opens the selected cached Home rail", async () => {
     mockPush.mockClear();
 
-    render(<HomeRails allowDemo={false} />);
+    await render(<HomeRails allowDemo={false} />);
 
     await waitFor(() => expect(screen.getAllByRole("button", { name: "View all" })).toHaveLength(2));
-    fireEvent.press(screen.getAllByRole("button", { name: "View all" })[1]!);
+    await fireEvent.press(screen.getAllByRole("button", { name: "View all" })[1]!);
 
     expect(mockPush).toHaveBeenCalledWith({
       pathname: "/section",
@@ -67,7 +67,7 @@ describe("Home rails appearance", () => {
   });
 
   it("hides refresh for empty rails but keeps it for populated random rails", async () => {
-    render(<HomeRails allowDemo={false} />);
+    await render(<HomeRails allowDemo={false} />);
 
     await waitFor(() => expect(screen.getByText("Rediscover albums")).toBeTruthy());
     expect(screen.getAllByLabelText(/^Refresh /)).toHaveLength(1);
@@ -79,7 +79,7 @@ describe("Home rails appearance", () => {
   ] as const)("uses the system %s palette for text and surfaces", async (scheme, palette) => {
     jest.mocked(useColorScheme).mockReturnValue(scheme);
 
-    render(<HomeRails allowDemo />);
+    await render(<HomeRails allowDemo />);
 
     expect(screen.getByText("Show demo previews").props.style).toEqual(
       expect.objectContaining({ color: palette.textPrimary }),

@@ -4,7 +4,7 @@ import { StyleSheet } from "react-native";
 import { MixBuilder } from "../../src/components/mix-builder";
 import { theme } from "../../src/components/theme";
 
-it("shows built-in mixes as ready-to-play editorial rows and opens the builder on demand", () => {
+it("shows built-in mixes as ready-to-play editorial rows and opens the builder on demand", async () => {
   const library = {
     previewQuery: () => null, listPlaylists: () => [], saveSmartPlaylist: () => undefined,
     saveStaticPlaylist: () => undefined, deletePlaylist: () => undefined, getHomeRails: () => null,
@@ -14,20 +14,20 @@ it("shows built-in mixes as ready-to-play editorial rows and opens the builder o
       listArtists: () => ({ items: [] }), listGenres: () => ({ items: [] }),
     },
   };
-  render(<MixBuilder library={library} />);
+  await render(<MixBuilder library={library} />);
   expect(StyleSheet.flatten(screen.getByRole("button", { name: "New mix" }).props.style)).toEqual(
     expect.objectContaining({ backgroundColor: theme.light.accent, borderRadius: 999 }),
   );
   expect(screen.getByText("Ready to play")).toBeTruthy();
   expect(screen.getByText("Surprise me")).toBeTruthy();
   expect(screen.queryByLabelText("Mix name")).toBeNull();
-  fireEvent.press(screen.getByRole("button", { name: "New mix" }));
+  await fireEvent.press(screen.getByRole("button", { name: "New mix" }));
   expect(screen.queryByLabelText("Mix name")).toBeNull();
-  fireEvent.press(screen.getByText("Smart mix"));
+  await fireEvent.press(screen.getByText("Smart mix"));
   expect(screen.getByLabelText("Mix name")).toBeTruthy();
 });
 
-it("keeps Sonos tracks with missing disc and track numbers playable in every mix mode", () => {
+it("keeps Sonos tracks with missing disc and track numbers playable in every mix mode", async () => {
   const albums = [{ id: "album", title: "Album", trackCount: 2, artistId: "artist" }];
   const tracks = [
     { id: "track-numbered", title: "Numbered", albumId: "album", discNumber: null, trackNumber: 2, sourceOrder: 1, albumTitle: "Album" },
@@ -43,16 +43,16 @@ it("keeps Sonos tracks with missing disc and track numbers playable in every mix
     },
   };
   const playMix = jest.fn();
-  render(<MixBuilder library={library} onPlayMix={playMix} />);
+  await render(<MixBuilder library={library} onPlayMix={playMix} />);
   for (const title of ["Surprise me", "Track shuffle", "Album shuffle", "Balanced shuffle", "Rediscovery"]) {
-    fireEvent.press(screen.getByText(title));
+    await fireEvent.press(screen.getByText(title));
     expect(screen.getByText("Queued: 2")).toBeTruthy();
-    fireEvent.press(screen.getByText("Play mix"));
+    await fireEvent.press(screen.getByText("Play mix"));
   }
   expect(playMix).toHaveBeenCalledTimes(5);
 });
 
-it("shows saved mixes as editorial rows with separate play and actions controls", () => {
+it("shows saved mixes as editorial rows with separate play and actions controls", async () => {
   const playlist = { id: "smart-1", kind: "smart" as const, name: "Late-night jazz", query: { version: 1 as const, entity: "album" as const, filter: { all: [] }, orderBy: [{ field: "title" as const, direction: "asc" as const }] }, pinned: true };
   const library = {
     previewQuery: () => ({ ok: true as const, totalMatches: 0, items: [] }), listPlaylists: () => [playlist],
@@ -60,15 +60,15 @@ it("shows saved mixes as editorial rows with separate play and actions controls"
     getHomeRails: () => null, pinPlaylistToHome: jest.fn(), unpinPlaylistFromHome: jest.fn(),
     queries: { listAlbums: () => ({ items: [] }), listTracks: () => ({ items: [] }), listArtists: () => ({ items: [] }), listGenres: () => ({ items: [] }) },
   };
-  render(<MixBuilder library={library} />);
+  await render(<MixBuilder library={library} />);
   expect(screen.getByText("Albums · All albums · Pinned")).toBeTruthy();
-  fireEvent.press(screen.getByRole("button", { name: "Actions for Late-night jazz" }));
+  await fireEvent.press(screen.getByRole("button", { name: "Actions for Late-night jazz" }));
   expect(screen.getByText("Edit mix")).toBeTruthy();
   expect(screen.getByText("Unpin from Home")).toBeTruthy();
   expect(screen.getByText("Delete mix")).toBeTruthy();
 });
 
-it("includes eligible tracks and their albums beyond the first catalogue page", () => {
+it("includes eligible tracks and their albums beyond the first catalogue page", async () => {
   const albums = Array.from({ length: 500 }, (_, i) => ({
     id: `album-${i}`, title: `Album ${i}`, trackCount: 0, artistId: "artist",
   }));
@@ -95,10 +95,10 @@ it("includes eligible tracks and their albums beyond the first catalogue page", 
     },
   };
   const playMix = jest.fn();
-  render(<MixBuilder library={library} onPlayMix={playMix} />);
-  fireEvent.press(screen.getByText("Track shuffle"));
+  await render(<MixBuilder library={library} onPlayMix={playMix} />);
+  await fireEvent.press(screen.getByText("Track shuffle"));
   expect(screen.getByText("Queued: 250")).toBeTruthy();
-  fireEvent.press(screen.getByText("Play mix"));
+  await fireEvent.press(screen.getByText("Play mix"));
   expect(playMix).toHaveBeenCalledWith(expect.objectContaining({
     totalEligibleCount: 501,
     tracks: expect.arrayContaining([expect.objectContaining({ id: "last-track", albumId: "last-album" })]),

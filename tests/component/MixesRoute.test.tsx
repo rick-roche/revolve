@@ -103,41 +103,40 @@ describe("Mixes simulator boundary", () => {
   it.each([
     ["single demo mode", "demo"],
     ["repeated demo mode", ["cached", "demo"]],
-  ])("shows an unavailable state for a production %s link before opening fixtures", (_name, mode) => {
+  ])("shows an unavailable state for a production %s link before opening fixtures", async (_name, mode) => {
     params.mockReturnValue({ mode });
 
-    render(<MixesScreen />);
+    await render(<MixesScreen />);
 
     expect(screen.getByText("Demo mode is unavailable in this build")).toBeTruthy();
     expect(screen.queryByTestId("redirect")).toBeNull();
     expect(openLibrary).not.toHaveBeenCalled();
     expect(effects.simulatorConstructions).toBe(0);
-    fireEvent.press(screen.getByRole("button", { name: "Open cached mixes" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Open cached mixes" }));
     expect(mockReplace).toHaveBeenCalledWith("/(tabs)/mixes?mode=cached");
     expect(openLibrary).not.toHaveBeenCalled();
     expect(effects.simulatorConstructions).toBe(0);
   });
 
-  it.each(["light", "dark"] as const)("uses the %s palette for rejected demo content", scheme => {
+  it.each(["light", "dark"] as const)("uses the %s palette for rejected demo content", async (scheme) => {
     jest.spyOn(ReactNative, "useColorScheme").mockReturnValue(scheme);
     params.mockReturnValue({ mode: "demo" });
 
-    const route = render(<MixesScreen />);
+    await render(<MixesScreen />);
 
     const palette = theme[scheme];
-    expect(StyleSheet.flatten(route.toJSON()?.props.style)).toEqual(expect.objectContaining({ backgroundColor: palette.canvas }));
+    expect(StyleSheet.flatten(screen.toJSON()?.props.style)).toEqual(expect.objectContaining({ backgroundColor: palette.canvas }));
     expect(StyleSheet.flatten(screen.getByText("Demo mode is unavailable in this build").props.style)).toEqual(expect.objectContaining({ color: palette.textPrimary }));
     expect(StyleSheet.flatten(screen.getByRole("button", { name: "Open cached mixes" }).props.style)).toEqual(expect.objectContaining({ backgroundColor: palette.elevated }));
   });
 
   it("omits simulator construction and controls from an ordinary production Mixes screen", async () => {
-    const route = render(<MixesScreen />);
+    await render(<MixesScreen />);
 
     expect(openLibrary).toHaveBeenCalledWith("sonos");
-    expect(route.root.findByType(ReactNative.ScrollView).props.contentContainerStyle).toEqual(
-      expect.objectContaining({ paddingBottom: TAB_BAR_CLEARANCE + 84 }),
-    );
-    fireEvent.press(screen.getByText("Track shuffle"));
+    const scrollView = screen.toJSON();
+    expect(JSON.stringify(scrollView)).toContain(`"paddingBottom":${TAB_BAR_CLEARANCE + 84}`);
+    await fireEvent.press(screen.getByText("Track shuffle"));
     expect(await screen.findByText("Test track")).toBeTruthy();
     expect(screen.queryByText("Play mix in simulator")).toBeNull();
     expect(effects.simulatorConstructions).toBe(0);
@@ -145,10 +144,10 @@ describe("Mixes simulator boundary", () => {
 
   it("does not offer simulated playback for a real cached library in development", async () => {
     setDevMode(true);
-    render(<MixesScreen />);
+    await render(<MixesScreen />);
 
     expect(openLibrary).toHaveBeenCalledWith("sonos");
-    fireEvent.press(await screen.findByText("Surprise me"));
+    await fireEvent.press(await screen.findByText("Surprise me"));
     expect(screen.queryByText("Play mix in simulator")).toBeNull();
     expect(effects.simulatorConstructions).toBe(0);
   });
@@ -169,9 +168,9 @@ describe("Mixes simulator boundary", () => {
         listTracks: () => ({ items: [{ id: "t", title: "T", albumId: "a", albumTitle: "A", discNumber: 1, trackNumber: 1 }], offset: 0, limit: 500 }),
       },
     });
-    render(<MixesScreen />);
-    fireEvent.press(await screen.findByText("Track shuffle"));
-    fireEvent.press(screen.getByText("Play mix"));
+    await render(<MixesScreen />);
+    await fireEvent.press(await screen.findByText("Track shuffle"));
+    await fireEvent.press(screen.getByText("Play mix"));
     await waitFor(() => expect(mockPrepareTracks).toHaveBeenCalledWith([{ albumId: "A:ALBUM/a", trackId: "t" }]));
     expect(alert).toHaveBeenCalledWith(expect.stringContaining("Play"), expect.stringContaining("Kitchen"), expect.any(Array));
     expect(play).not.toHaveBeenCalled();
@@ -197,35 +196,35 @@ describe("Mixes simulator boundary", () => {
       },
     });
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
-    render(<MixesScreen />);
-    fireEvent.press(await screen.findByText("Track shuffle"));
-    fireEvent.press(screen.getByText("Play mix"));
+    await render(<MixesScreen />);
+    await fireEvent.press(await screen.findByText("Track shuffle"));
+    await fireEvent.press(screen.getByText("Play mix"));
     await waitFor(() => expect(mockPrepareTracks).toHaveBeenCalled());
     await waitFor(() => expect(play).toHaveBeenCalled());
     expect(alert).not.toHaveBeenCalled();
     await waitFor(() => expect(mockSonosSession.refresh).toHaveBeenCalled());
   });
 
-  it("keeps the unavailable catalogue message readable in dark mode", () => {
+  it("keeps the unavailable catalogue message readable in dark mode", async () => {
     jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("dark");
     openLibrary.mockImplementationOnce(() => { throw new Error("Library offline"); });
-    render(<MixesScreen />);
+    await render(<MixesScreen />);
 
     expect(screen.getByRole("header", { name: "Mixes & playlists" })).toHaveStyle({ color: theme.dark.textPrimary });
     expect(screen.getByText(/No catalogue has been published/)).toHaveStyle({ color: theme.dark.textSecondary });
   });
 
-  it("recovers to cached mixes after the route receives cached params", () => {
+  it("recovers to cached mixes after the route receives cached params", async () => {
     params.mockReturnValue({ mode: "demo" });
-    const route = render(<MixesScreen />);
+    const route = await render(<MixesScreen />);
     expect(openLibrary).not.toHaveBeenCalled();
     expect(effects.simulatorConstructions).toBe(0);
-    fireEvent.press(screen.getByRole("button", { name: "Open cached mixes" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Open cached mixes" }));
     expect(openLibrary).not.toHaveBeenCalled();
     expect(effects.simulatorConstructions).toBe(0);
 
     params.mockReturnValue({ mode: "cached" });
-    route.rerender(<MixesScreen />);
+    await route.rerender(<MixesScreen />);
     expect(openLibrary).toHaveBeenCalledWith("sonos");
     expect(effects.simulatorConstructions).toBe(0);
   });
@@ -234,10 +233,10 @@ describe("Mixes simulator boundary", () => {
     setDevMode(true);
     params.mockReturnValue({ mode: "demo" });
 
-    render(<MixesScreen />);
+    await render(<MixesScreen />);
 
     expect(openLibrary).toHaveBeenCalledWith("demo");
-    fireEvent.press(screen.getByText("Track shuffle"));
+    await fireEvent.press(screen.getByText("Track shuffle"));
     expect(await screen.findByText("Mix plan")).toBeTruthy();
     expect(screen.getByText("Play mix in simulator")).toBeTruthy();
     expect(effects.simulatorConstructions).toBe(1);

@@ -49,13 +49,13 @@ describe("Settings route", () => {
     });
   });
 
-  it("shows the configured app version", () => {
-    render(<Settings />);
+  it("shows the configured app version", async () => {
+    await render(<Settings />);
 
     expect(screen.getByText("Version: 2.3.4")).toBeTruthy();
   });
 
-  it("shows an accessible selected appearance and persists a new selection before applying it", () => {
+  it("shows an accessible selected appearance and persists a new selection before applying it", async () => {
     const setAppearancePreference = jest.fn();
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getAppearancePreference: jest.fn().mockReturnValue("system"),
@@ -64,10 +64,10 @@ describe("Settings route", () => {
       close: mockClose,
     });
 
-    render(<Settings />);
+    await render(<Settings />);
     expect(screen.getByRole("radio", { name: "System" }).props.accessibilityState.checked).toBe(true);
 
-    fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
 
     expect(setAppearancePreference).toHaveBeenCalledWith("dark");
     expect(mockSetColorScheme).toHaveBeenCalledWith("dark");
@@ -75,7 +75,7 @@ describe("Settings route", () => {
     expect(screen.getByText("Appearance saved.")).toBeTruthy();
   });
 
-  it("does not claim or apply an appearance choice when persistence fails", () => {
+  it("does not claim or apply an appearance choice when persistence fails", async () => {
     const setAppearancePreference = jest.fn(() => { throw new Error("private database detail"); });
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getAppearancePreference: jest.fn().mockReturnValue("system"),
@@ -84,9 +84,9 @@ describe("Settings route", () => {
       close: mockClose,
     });
 
-    render(<Settings />);
+    await render(<Settings />);
     mockSetColorScheme.mockClear();
-    fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
+    await fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
 
     expect(mockSetColorScheme).not.toHaveBeenCalled();
     expect(screen.getByRole("radio", { name: "System" }).props.accessibilityState.checked).toBe(true);
@@ -94,7 +94,7 @@ describe("Settings route", () => {
     expect(screen.queryByText(/private database detail/)).toBeNull();
   });
 
-  it("restores the native appearance when a later Settings read succeeds", () => {
+  it("restores the native appearance when a later Settings read succeeds", async () => {
     (openMobileLibrary as jest.Mock)
       .mockReturnValueOnce({
         getAppearancePreference: () => { throw new Error("launch read failure"); },
@@ -106,24 +106,24 @@ describe("Settings route", () => {
         close: mockClose,
       });
 
-    render(<RootLayout />);
+    await render(<RootLayout />);
     expect(mockSetColorScheme).not.toHaveBeenCalled();
 
-    render(<Settings />);
+    await render(<Settings />);
 
     expect(mockSetColorScheme).toHaveBeenCalledWith("dark");
     expect(screen.getByRole("radio", { name: "Dark" }).props.accessibilityState.checked).toBe(true);
     expect(screen.queryByText("Appearance could not be loaded.")).toBeNull();
   });
 
-  it("reports a sanitized cleanup warning after loading and applying a saved appearance", () => {
+  it("reports a sanitized cleanup warning after loading and applying a saved appearance", async () => {
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getAppearancePreference: jest.fn().mockReturnValue("dark"),
       getCatalogueRevision: jest.fn(),
       close: () => { throw new Error("private database detail"); },
     });
 
-    render(<Settings />);
+    await render(<Settings />);
 
     expect(mockSetColorScheme).toHaveBeenCalledWith("dark");
     expect(screen.getByRole("radio", { name: "Dark" }).props.accessibilityState.checked).toBe(true);
@@ -131,7 +131,7 @@ describe("Settings route", () => {
     expect(screen.queryByText(/private database detail/)).toBeNull();
   });
 
-  it("preserves the cleanup warning after a successful saved selection and application", () => {
+  it("preserves the cleanup warning after a successful saved selection and application", async () => {
     const setAppearancePreference = jest.fn();
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getAppearancePreference: jest.fn().mockReturnValue("system"),
@@ -140,8 +140,8 @@ describe("Settings route", () => {
       close: () => { throw new Error("private database detail"); },
     });
 
-    render(<Settings />);
-    fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
+    await render(<Settings />);
+    await fireEvent.press(screen.getByRole("radio", { name: "Dark" }));
 
     expect(setAppearancePreference).toHaveBeenCalledTimes(1);
     expect(mockSetColorScheme).toHaveBeenCalledWith("dark");
@@ -150,25 +150,25 @@ describe("Settings route", () => {
     expect(screen.queryByText(/private database detail/)).toBeNull();
   });
 
-  it("explicitly reports when version metadata is unavailable", () => {
+  it("explicitly reports when version metadata is unavailable", async () => {
     mockExpoConfig = null;
 
-    render(<Settings />);
+    await render(<Settings />);
 
     expect(screen.getByText("Version: Version unavailable")).toBeTruthy();
   });
 
-  it("navigates to the existing settings screens", () => {
-    render(<Settings />);
+  it("navigates to the existing settings screens", async () => {
+    await render(<Settings />);
 
-    fireEvent.press(screen.getByRole("link", { name: "History & enrichment" }));
-    fireEvent.press(screen.getByRole("link", { name: "Personal data" }));
+    await fireEvent.press(screen.getByRole("link", { name: "History & enrichment" }));
+    await fireEvent.press(screen.getByRole("link", { name: "Personal data" }));
 
     expect(push).toHaveBeenNthCalledWith(1, "/integrations");
     expect(push).toHaveBeenNthCalledWith(2, "/personal-data");
   });
 
-  it("opens the cached Library without refreshing or selecting demo", () => {
+  it("opens the cached Library without refreshing or selecting demo", async () => {
     const refresh = jest.fn();
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getAppearancePreference: () => "system",
@@ -177,16 +177,16 @@ describe("Settings route", () => {
       close: mockClose,
     });
 
-    render(<Settings />);
-    fireEvent.press(screen.getByRole("link", { name: "Open Library to import or refresh" }));
+    await render(<Settings />);
+    await fireEvent.press(screen.getByRole("link", { name: "Open Library to import or refresh" }));
 
     expect(push).toHaveBeenCalledWith("/library");
     expect(refresh).not.toHaveBeenCalled();
     expect(openMobileLibrary).toHaveBeenCalledWith("sonos");
   });
 
-  it("shows the last published catalogue timestamp and counts", () => {
-    render(<Settings />);
+  it("shows the last published catalogue timestamp and counts", async () => {
+    await render(<Settings />);
 
     expect(screen.getByText("Local diagnostics")).toBeTruthy();
     expect(screen.getByText("Last local catalogue")).toBeTruthy();
@@ -196,7 +196,7 @@ describe("Settings route", () => {
     expect(mockClose).toHaveBeenCalledTimes(1);
   });
 
-  it("omits malformed timestamps and only renders allowlisted local catalogue diagnostics", () => {
+  it("omits malformed timestamps and only renders allowlisted local catalogue diagnostics", async () => {
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getAppearancePreference: () => "system",
       getCatalogueRevision: () => ({
@@ -209,34 +209,34 @@ describe("Settings route", () => {
       close: mockClose,
     });
 
-    render(<Settings />);
+    await render(<Settings />);
 
     expect(screen.getByText("Local diagnostics")).toBeTruthy();
     expect(screen.queryByText(/yesterday|private-revision|provider-secret|private-id|speaker\.internal|catalogue\.db|private-token|sonos:|private-record/)).toBeNull();
     expect(screen.getByText("Catalogue status unavailable. Try again when the local library is available.")).toBeTruthy();
   });
 
-  it("shows an honest empty state when no catalogue has been published", () => {
+  it("shows an honest empty state when no catalogue has been published", async () => {
     const close = jest.fn();
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getCatalogueRevision: jest.fn().mockReturnValue(undefined),
       close,
     });
 
-    render(<Settings />);
+    await render(<Settings />);
 
     expect(screen.getByText("No local catalogue has been published yet.")).toBeTruthy();
     expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it("shows an error state when local catalogue metadata cannot be read", () => {
+  it("shows an error state when local catalogue metadata cannot be read", async () => {
     const close = jest.fn();
     (openMobileLibrary as jest.Mock).mockReturnValue({
       getCatalogueRevision: jest.fn(() => { throw new Error("SQLITE_FAIL /private/app/catalogue.db private-token speaker.internal sonos://host revision-123 provider-456 listening-record"); }),
       close,
     });
 
-    render(<Settings />);
+    await render(<Settings />);
 
     expect(screen.getByText("Catalogue status unavailable. Try again when the local library is available.")).toBeTruthy();
     expect(screen.queryByText(/SQLITE_FAIL|private-token|catalogue\.db|speaker\.internal|sonos:|revision-123|provider-456|listening-record/)).toBeNull();

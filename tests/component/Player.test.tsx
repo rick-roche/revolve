@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Alert, View } from "react-native";
+import { Alert } from "react-native";
 import NowPlayingBar from "../../src/components/NowPlayingBar";
 import { TAB_BAR_CLEARANCE } from "../../src/components/theme";
 import Player from "../../app/player";
@@ -58,31 +58,31 @@ describe("NowPlayingBar", () => {
 
   it("shows an honest disconnected state with a connect action", async () => {
     (useSonosSession as jest.Mock).mockReturnValue({ ...mockSession, status: "disconnected" });
-    render(<NowPlayingBar />);
+    await render(<NowPlayingBar />);
     expect(screen.getByText("Sonos · Not connected")).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByLabelText("Connect")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Connect")));
     expect(mockSession.connect).toHaveBeenCalled();
-    expect(screen.UNSAFE_getByType(View).props.style).toEqual(
+    expect(screen.root.props.style).toEqual(
       expect.objectContaining({ marginBottom: TAB_BAR_CLEARANCE }),
     );
   });
 
   it("shows the track, toggles playback, and opens the player", async () => {
-    render(<NowPlayingBar />);
+    await render(<NowPlayingBar />);
     expect(screen.getByText(/Track One/)).toBeTruthy();
     expect(screen.getByText("Artist One · Kitchen")).toBeTruthy();
     expect(screen.getByLabelText("Track One artwork unavailable")).toBeTruthy();
     expect((SonosArtwork as jest.Mock).mock.calls.some(([props]) => props.path === "/artwork.jpg")).toBe(true);
-    await act(async () => fireEvent.press(screen.getByLabelText("Pause")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Pause")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "pause" }));
-    fireEvent.press(screen.getByLabelText("Open player"));
+    await fireEvent.press(screen.getByLabelText("Open player"));
     expect(mockPush).toHaveBeenCalledWith("/player");
   });
 
   it("reports a failed mini-player command", async () => {
     mockSession.executeCommand.mockRejectedValueOnce(new Error("Speaker unavailable"));
-    render(<NowPlayingBar />);
-    await act(async () => fireEvent.press(screen.getByLabelText("Pause")));
+    await render(<NowPlayingBar />);
+    await act(async () => await fireEvent.press(screen.getByLabelText("Pause")));
     expect(screen.getByRole("alert")).toHaveTextContent("Speaker unavailable");
   });
 });
@@ -94,17 +94,17 @@ describe("Player", () => {
   });
 
   it("sends transport and volume/mute commands", async () => {
-    render(<Player />);
-    await act(async () => fireEvent.press(screen.getByLabelText("Next")));
+    await render(<Player />);
+    await act(async () => await fireEvent.press(screen.getByLabelText("Next")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "next" }));
-    await act(async () => fireEvent.press(screen.getByLabelText("Increase volume")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Increase volume")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setVolume", volume: 45 }));
-    await act(async () => fireEvent.press(screen.getByLabelText("Mute")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Mute")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setMute", muted: true }));
   });
 
   it("exposes an adjustable playback position with accessible seek actions", async () => {
-    render(<Player />);
+    await render(<Player />);
     const position = screen.getByLabelText("Playback position");
     expect(position.props.accessibilityValue).toEqual({ min: 0, max: 180, now: 15 });
     await act(async () => fireEvent(position, "accessibilityAction", { nativeEvent: { actionName: "increment" } }));
@@ -114,16 +114,16 @@ describe("Player", () => {
   });
 
   it("toggles favourite for a uniquely matched local track", async () => {
-    render(<Player />);
+    await render(<Player />);
     expect(await screen.findByLabelText("Favourite")).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByLabelText("Favourite")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Favourite")));
     expect(mockLibrary.setFavourite).toHaveBeenCalledWith("track-1", true);
     expect(screen.getByLabelText("Favourited")).toBeTruthy();
     expect(openMobileLibrary).toHaveBeenCalledWith("sonos");
   });
 
   it("shows artwork and truthful playback metadata with compact mode controls", async () => {
-    render(<Player />);
+    await render(<Player />);
     expect(screen.queryByRole("tab", { name: "Now Playing" })).toBeNull();
     expect(screen.getByRole("tab", { name: "Rooms" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Queue" })).toBeTruthy();
@@ -131,22 +131,22 @@ describe("Player", () => {
     expect(screen.getByText("Artist One · Album One")).toBeTruthy();
     expect((SonosArtwork as jest.Mock).mock.calls.some(([props]) => props.path === "/artwork.jpg")).toBe(true);
     expect(screen.getByText("Kitchen · Local library")).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByLabelText("Shuffle")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Shuffle")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setShuffle", enabled: true }));
-    await act(async () => fireEvent.press(screen.getByLabelText("Repeat: Off")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Repeat: Off")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "setRepeat", mode: "all" }));
   });
 
-  it("does not assume unknown repeat and shuffle settings", () => {
+  it("does not assume unknown repeat and shuffle settings", async () => {
     (useSonosSession as jest.Mock).mockReturnValue({ ...mockSession, playbackState: { ...mockSession.playbackState, repeat: undefined, shuffle: undefined } });
-    render(<Player />);
+    await render(<Player />);
     expect(screen.getByLabelText("Shuffle")).toBeDisabled();
     expect(screen.getByLabelText("Repeat: Unknown")).toBeDisabled();
   });
 
-  it("renders compact queue actions with descriptive accessible labels", () => {
-    render(<Player />);
-    fireEvent.press(screen.getByLabelText("Queue"));
+  it("renders compact queue actions with descriptive accessible labels", async () => {
+    await render(<Player />);
+    await fireEvent.press(screen.getByLabelText("Queue"));
     expect(screen.getAllByText("↑")).toHaveLength(1);
     expect(screen.getAllByText("↓")).toHaveLength(1);
     expect(screen.getAllByText("✕")).toHaveLength(2);
@@ -158,11 +158,11 @@ describe("Player", () => {
 
   it("removes queue entries and confirms clearing the queue", async () => {
     const alert = jest.spyOn(Alert, "alert");
-    render(<Player />);
-    fireEvent.press(screen.getByLabelText("Queue"));
-    await act(async () => fireEvent.press(screen.getByLabelText("Remove Track One")));
+    await render(<Player />);
+    await fireEvent.press(screen.getByLabelText("Queue"));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Remove Track One")));
     expect(mockSession.executeCommand).toHaveBeenCalledWith(expect.objectContaining({ type: "removeQueueItem", occurrenceId: "occ-1" }));
-    fireEvent.press(screen.getByLabelText("Clear queue"));
+    await fireEvent.press(screen.getByLabelText("Clear queue"));
     const confirm = alert.mock.calls[0]?.[2]?.[1]?.onPress;
     expect(confirm).toBeDefined();
     await act(async () => confirm?.());
@@ -172,12 +172,12 @@ describe("Player", () => {
 
   it("switches rooms and groups the selected room", async () => {
     const alert = jest.spyOn(Alert, "alert");
-    render(<Player />);
-    fireEvent.press(screen.getByLabelText("Rooms"));
-    await act(async () => fireEvent.press(screen.getByLabelText("Select Bedroom")));
+    await render(<Player />);
+    await fireEvent.press(screen.getByLabelText("Rooms"));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Select Bedroom")));
     expect(mockSession.selectRoom).toHaveBeenCalledWith("room-b");
-    await act(async () => fireEvent.press(screen.getByLabelText("Bedroom")));
-    await act(async () => fireEvent.press(screen.getByLabelText("Apply group")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Bedroom")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Apply group")));
     expect(mockSession.executeCommand).not.toHaveBeenCalled();
     const confirm = alert.mock.calls[0]?.[2]?.[1]?.onPress;
     expect(confirm).toBeDefined();
@@ -188,9 +188,9 @@ describe("Player", () => {
 
   it("offers an explicit connection action while disconnected", async () => {
     (useSonosSession as jest.Mock).mockReturnValue({ ...mockSession, status: "disconnected" });
-    render(<Player />);
+    await render(<Player />);
     expect(screen.getByText("Connect to Sonos")).toBeTruthy();
-    await act(async () => fireEvent.press(screen.getByLabelText("Connect to Sonos")));
+    await act(async () => await fireEvent.press(screen.getByLabelText("Connect to Sonos")));
     expect(mockSession.connect).toHaveBeenCalled();
   });
 });

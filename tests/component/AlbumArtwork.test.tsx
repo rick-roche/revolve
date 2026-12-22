@@ -9,33 +9,33 @@ jest.mock("../../src/application/sonos-session-context", () => ({
 jest.mock("../../src/application/mobile-artwork", () => ({ createMobileArtwork: () => jest.fn() }));
 
 describe("album artwork", () => {
-  it.each([2, 3, 4])("renders an accessible mosaic for %i artist artwork paths", (count) => {
-    render(<SonosArtwork path={null} paths={Array.from({ length: count }, (_, i) => `album-${i}`)} label="Artist" circular demo />);
+  it.each([2, 3, 4])("renders an accessible mosaic for %i artist artwork paths", async (count) => {
+    await render(<SonosArtwork path={null} paths={Array.from({ length: count }, (_, i) => `album-${i}`)} label="Artist" circular demo />);
     expect(screen.getByTestId("artist-artwork-mosaic")).toHaveProp("accessibilityLabel", "Artist artwork");
     expect(screen.getAllByLabelText("Artist artwork")).toHaveLength(1);
   });
 
-  it("uses single artwork for one path", () => {
-    render(<SonosArtwork path={null} paths={["album-1"]} label="Artist" circular demo />);
+  it("uses single artwork for one path", async () => {
+    await render(<SonosArtwork path={null} paths={["album-1"]} label="Artist" circular demo />);
     expect(screen.queryByTestId("artist-artwork-mosaic")).toBeNull();
     expect(screen.getByRole("image", { name: "Artist artwork unavailable" })).toBeTruthy();
   });
 
-  it("preserves the placeholder for zero paths", () => {
-    render(<SonosArtwork path={null} paths={[]} label="Artist" circular demo />);
+  it("preserves the placeholder for zero paths", async () => {
+    await render(<SonosArtwork path={null} paths={[]} label="Artist" circular demo />);
     expect(screen.queryByTestId("artist-artwork-mosaic")).toBeNull();
     expect(screen.getByRole("image", { name: "Artist artwork unavailable" })).toBeTruthy();
   });
 
-  it("announces unavailable artwork when no URI is supplied", () => {
-    render(<CachedAlbumArtwork path={null} label="Kind of Blue" resolve={jest.fn()} />);
+  it("announces unavailable artwork when no URI is supplied", async () => {
+    await render(<CachedAlbumArtwork path={null} label="Kind of Blue" resolve={jest.fn()} />);
 
     expect(screen.getByRole("image", { name: "Kind of Blue artwork unavailable" })).toBeTruthy();
   });
 
   it("renders a resolved local image URI", async () => {
     const resolve = jest.fn().mockResolvedValue("file:///synthetic/album-art.jpg");
-    render(<CachedAlbumArtwork path="synthetic/album-art.jpg" label="Kind of Blue" resolve={resolve} />);
+    await render(<CachedAlbumArtwork path="synthetic/album-art.jpg" label="Kind of Blue" resolve={resolve} />);
 
     expect(await screen.findByLabelText("Kind of Blue album artwork")).toHaveProp("source", {
       uri: "file:///synthetic/album-art.jpg",
@@ -45,7 +45,7 @@ describe("album artwork", () => {
 
   it("shows accessible fallback after resolving URI fails to load", async () => {
     const resolve = jest.fn().mockResolvedValue("file:///synthetic/broken-art.jpg");
-    render(<CachedAlbumArtwork path="synthetic/broken-art.jpg" label="Kind of Blue" resolve={resolve} />);
+    await render(<CachedAlbumArtwork path="synthetic/broken-art.jpg" label="Kind of Blue" resolve={resolve} />);
 
     const artwork = await screen.findByLabelText("Kind of Blue album artwork");
     fireEvent(artwork, "onError");
@@ -55,12 +55,12 @@ describe("album artwork", () => {
     });
   });
 
-  it("retries an image when its URI changes after a load failure", () => {
-    const { rerender } = render(<AlbumArtwork uri="file:///broken.jpg" label="Kind of Blue" />);
-    fireEvent(screen.getByLabelText("Kind of Blue album artwork"), "onError");
+  it("retries an image when its URI changes after a load failure", async () => {
+    const { rerender } = await render(<AlbumArtwork uri="file:///broken.jpg" label="Kind of Blue" />);
+    await fireEvent(screen.getByLabelText("Kind of Blue album artwork"), "onError");
     expect(screen.getByRole("image", { name: "Kind of Blue artwork unavailable" })).toBeTruthy();
 
-    rerender(<AlbumArtwork uri="file:///working.jpg" label="Kind of Blue" />);
+    await rerender(<AlbumArtwork uri="file:///working.jpg" label="Kind of Blue" />);
     expect(screen.getByLabelText("Kind of Blue album artwork")).toHaveProp("source", {
       uri: "file:///working.jpg",
     });
@@ -76,12 +76,12 @@ describe("album artwork", () => {
       }
       return Promise.resolve("file:///synthetic/current.jpg");
     });
-    const { rerender } = render(
+    const { rerender } = await render(
       <CachedAlbumArtwork path="synthetic/old.jpg" label="Kind of Blue" resolve={resolve} />,
     );
     const oldSignal = resolve.mock.calls[0]?.[1];
 
-    rerender(<CachedAlbumArtwork path="synthetic/current.jpg" label="Kind of Blue" resolve={resolve} />);
+    await rerender(<CachedAlbumArtwork path="synthetic/current.jpg" label="Kind of Blue" resolve={resolve} />);
 
     expect(oldSignal?.aborted).toBe(true);
     expect(await screen.findByLabelText("Kind of Blue album artwork")).toHaveProp("source", {
