@@ -3,6 +3,7 @@ set -euo pipefail
 
 LAUNCH=0
 DEVICE_ID="${IOS_DEVICE_ID:-}"
+DEVELOPMENT_TEAM="${IOS_DEVELOPMENT_TEAM:-}"
 
 usage() {
   echo "Usage: $0 [--device <id>] [--launch]" >&2
@@ -31,7 +32,12 @@ while (($#)); do
   esac
 done
 
-CI=1 EXPO_NO_TELEMETRY=1 pnpm exec expo prebuild --platform ios --no-install
+if [[ -z "$DEVELOPMENT_TEAM" ]]; then
+  echo "Error: set IOS_DEVELOPMENT_TEAM to the Apple Developer Team ID used for signing." >&2
+  exit 2
+fi
+
+CI=1 EXPO_NO_TELEMETRY=1 pnpm exec expo prebuild --platform ios
 
 DEVICE_JSON=""
 cleanup() {
@@ -86,6 +92,7 @@ xcodebuild \
   -derivedDataPath "$DERIVED_DATA" \
   -allowProvisioningUpdates \
   ENABLE_USER_SCRIPT_SANDBOXING=NO \
+  DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" \
   build
 
 APP_PATH="$DERIVED_DATA/Build/Products/Release-iphoneos/revolve.app"
