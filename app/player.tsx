@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, Text, useColorScheme, useWindowDimensions, View } from "react-native";
 import { useRouter } from "expo-router";
 import { useSonosSession } from "../src/application/sonos-session-context";
 import { SonosArtwork } from "../src/components/SonosArtwork";
@@ -91,7 +91,7 @@ export default function Player() {
     }
   };
 
-  return <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: 52 }}>
+  return <View style={{ flex: 1, backgroundColor: colors.canvas, paddingTop: Platform.OS === "ios" ? 12 : 48 }}>
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, gap: 8 }}>
       <IconButton accessibilityLabel={tab ? "Back to Now Playing" : "Close"} variant="ghost" onPress={() => tab ? setTab(null) : router.back()}>
         <ChevronIcon direction={tab ? "left" : "down"} color={colors.textPrimary} size={11} />
