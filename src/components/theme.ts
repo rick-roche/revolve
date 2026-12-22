@@ -45,4 +45,4 @@ export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as cons
 export const minimumTouchTarget = { ios: 44, android: 48 } as const;
 export const contentMargin = (width: number) => width < 375 ? 16 : width < 480 ? 20 : 24;
 export const railCardWidth = (width: number, gap = 12) => Math.max(124, Math.min(188, (width - 2 * contentMargin(width) - 2 * gap - 22) / 2));
-export const TAB_BAR_CLEARANCE = 88;
+export const TAB_BAR_CLEARANCE = 8;
