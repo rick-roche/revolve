@@ -143,7 +143,7 @@ describe("SonosSessionProvider", () => {
     await act(() => app.session.executeCommand({ type: "pause", commandId: "cmd", targetId: room.uuid, expectedCoordinatorId: room.uuid }));
     expect(app.provider.execute).toHaveBeenCalledTimes(1);
     expect(app.provider.getState).toHaveBeenCalledTimes(2);
-    expect(app.provider.getQueue).toHaveBeenCalledTimes(2);
+    expect(app.provider.getQueue).toHaveBeenCalledTimes(1);
   });
 
   it("executes overlapping commands separately in order", async () => {

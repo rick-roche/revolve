@@ -1,6 +1,6 @@
 import type { PlaybackCommand, PlaybackEvent, PlaybackProvider, PlaybackState, Target } from "../../contracts/providers";
 import type { SonosFetch } from "./upnp-soap";
-import { fetchSonosTopology, type SonosGroup } from "./upnp-topology";
+import { fetchSonosTopology, type SonosGroup, type SonosTopology } from "./upnp-topology";
 import { addSonosUriToQueue, browseSonosQueue, clearSonosQueue, removeSonosQueueItem, reorderSonosQueueItem } from "./upnp-queue";
 import { getSonosPlayMode, getSonosPositionInfo, getSonosTransportState, joinSonosGroup, seekSonosTime, sendSonosNext, sendSonosPrevious, sendSonosTransportCommand, setSonosPlayMode, type SonosPlayMode, ungroupSonosRoom } from "./upnp-transport";
 import { getSonosGroupMute, getSonosGroupVolume, setSonosGroupMute, setSonosGroupVolume } from "./upnp-rendering";
@@ -21,15 +21,22 @@ export function createSonosPlaybackProvider(options: Options & { seedHost: strin
     const title = item.title ?? item.trackId;
     return { uri: item.providerRef, metadata: `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="${xml(item.trackId)}" parentID="0" restricted="1"><dc:title>${xml(title)}</dc:title>${item.artist ? `<upnp:artist>${xml(item.artist)}</upnp:artist>` : ""}${item.album ? `<upnp:album>${xml(item.album)}</upnp:album>` : ""}<res>${xml(item.providerRef)}</res></item></DIDL-Lite>` };
   });
+  let pendingTopology: Promise<SonosTopology> | null = null;
+  const topology = () => {
+    if (!pendingTopology) {
+      pendingTopology = fetchSonosTopology(seedHost, fetchFn).finally(() => { pendingTopology = null; });
+    }
+    return pendingTopology;
+  };
   const groupFor = async (targetId: string): Promise<SonosGroup> => {
-    const topology = await fetchSonosTopology(seedHost, fetchFn);
-    const group = topology.groups.find(g => g.coordinatorUuid === targetId || g.members.some(m => m.uuid === targetId));
+    const current = await topology();
+    const group = current.groups.find(g => g.coordinatorUuid === targetId || g.members.some(m => m.uuid === targetId));
     if (!group) throw new Error("Sonos target is not in the current topology.");
     return group;
   };
   const targets = async () => {
-    const topology = await fetchSonosTopology(seedHost, fetchFn);
-    return topology.groups.map(g => ({ id: g.coordinatorUuid, name: g.coordinatorName, coordinatorId: g.coordinatorUuid, roomIds: g.members.map(m => m.uuid), capabilities: {} }));
+    const current = await topology();
+    return current.groups.map(g => ({ id: g.coordinatorUuid, name: g.coordinatorName, coordinatorId: g.coordinatorUuid, roomIds: g.members.map(m => m.uuid), capabilities: {} }));
   };
   return {
     async getCapabilities(targetId) { try { await groupFor(targetId); return { ok: true, value: {} }; } catch (e) { return failure(e); } },

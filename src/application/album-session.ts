@@ -7,6 +7,7 @@ export type AlbumSessionTrack = { id: string; title: string; disc: number; posit
 export interface AlbumSession {
   listAlbums(cursor: string | null): Promise<{ albums: AlbumSessionAlbum[]; nextCursor: string | null }>;
   getAlbum(id: string): Promise<{ id: string; title: string; artist: string; tracks: AlbumSessionTrack[] }>;
+  resolveAlbum?(id: string): Promise<{ id: string; title: string; artist: string; tracks: AlbumSessionTrack[] }>;
   getState(): Promise<{ status: string; title?: string; queueCount: number; playMode?: string; positionSeconds?: number; durationSeconds?: number }>;
   preparePlayAlbum(albumId: string, trackId?: string): Promise<{ rooms: string[]; play: () => Promise<void> }>;
   appendAlbum(albumId: string): Promise<void>;

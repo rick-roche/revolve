@@ -76,6 +76,13 @@ export function createSonosSessionCoordinator(options: SonosSessionCoordinatorOp
     if (disposed || token !== generation) return;
     patch({ targets: targets.value, playbackState: state.value, queue: queue.value, ...(topology ? { topology } : {}) });
   };
+  const readState = async (provider: PlaybackProvider, room: SonosMember) => {
+    const token = generation;
+    const targetId = snapshot.topology?.groups.find(group => group.members.some(member => member.uuid === room.uuid))?.coordinatorUuid ?? room.uuid;
+    const state = await provider.getState(targetId);
+    if (!state.ok) throw new Error(state.message);
+    if (!disposed && token === generation) patch({ playbackState: state.value });
+  };
   const guarded = (work: (token: number) => Promise<void>) => {
     observations++;
     const previous = operation;
@@ -156,7 +163,9 @@ export function createSonosSessionCoordinator(options: SonosSessionCoordinatorOp
       if (!result.ok) throw new Error(result.message);
       const room = snapshot.activeRoom;
       if (!room) throw new Error("No active Sonos room is selected.");
-      await read(provider, room);
+      const stateOnly = ["play", "pause", "stop", "next", "previous", "seek", "setVolume", "setMute", "setRepeat", "setShuffle"].includes(command.type);
+      if (stateOnly) await readState(provider, room);
+      else await read(provider, room);
     }),
     setForeground(active) { const changed = active !== foreground; foreground = active; if (changed && active && snapshot.status === "connected") void this.refresh().catch(() => undefined); syncTimers(); },
     dispose() { if (disposed) return; disposed = true; generation++; observations++; if (pollTimer) clearTimeout(pollTimer); if (tickTimer) clearInterval(tickTimer); pollTimer = undefined; tickTimer = undefined; listeners.clear(); operation = null; },

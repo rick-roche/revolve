@@ -84,6 +84,7 @@ function rememberSummary(summaries: Map<string, Summary>, album: Summary): void 
 export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
   if (!isValidSpeakerIPv4(host)) throw new Error("Speaker IP address must be a valid IPv4 address.");
   const summaries = new Map<string, Summary>();
+  const albumEntries = new Map<string, Element[]>();
   const soap = async (name: keyof typeof services, action: string, args: Record<string, string> = {}, targetHost = host) => {
     const service = `urn:schemas-upnp-org:service:${name}:1`;
     return readSoapResponse(await postSonosSoap(targetHost, services[name], service, action, args, fetchFn), service, action);
@@ -196,7 +197,7 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
     return { albums: snapshot, genres: [] as { id: string; name: string; albumIds: string[] }[], updateId: albumsPage.updateId };
   }
 
-  const queueController = createSonosAlbumQueueController({ summaries, browse, readAll, transport, resolvePlaybackGroup, required, readEntryId, localTrackUri });
+  const queueController = createSonosAlbumQueueController({ summaries, browse, readAll, trackEntries: albumEntries, transport, resolvePlaybackGroup, required, readEntryId, localTrackUri });
 
   return {
     async listAlbums(cursor: string | null) {
@@ -222,10 +223,22 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       return { albums, nextCursor: end < total ? String(end) : null };
     },
     async getAlbum(id: string) {
-      const album = summaries.get(id);
+      if (!id.startsWith("A:ALBUM/") || id.length === "A:ALBUM/".length) throw new Error("Invalid Sonos album ID.");
+      let album = summaries.get(id);
       if (!album) throw new Error("Browse the Sonos library before opening an album.");
+      let entries = albumEntries.get(id);
+      if (!entries) {
+        const result = await readAll(id, maxAlbumTracks);
+        entries = result.entries;
+        if (!album) {
+          const first = entries[0];
+          if (first) album = { id, title: field(first, "album") || required(first, "title"), artist: field(first, "albumArtist") || field(first, "artist") || "Unknown artist" };
+        }
+        if (!album) throw new Error("The Sonos album is missing or empty.");
+        albumEntries.set(id, entries);
+      }
+      if (!album) throw new Error("The Sonos album is missing or empty.");
       rememberSummary(summaries, album);
-      const { entries } = await readAll(id, maxAlbumTracks);
       const tracks = entries.map((entry, index) => {
         const disc = field(entry, "originalDiscNumber");
         const position = field(entry, "originalTrackNumber");
@@ -239,6 +252,27 @@ export function createSonosAlbums(host: string, fetchFn: SonosFetch) {
       if (new Set(tracks.map(track => track.id)).size !== tracks.length) {
         throw new Error("Sonos returned duplicate track IDs.");
       }
+      if (!tracks.length) throw new Error("The Sonos album is empty.");
+      return { ...album, tracks };
+    },
+    async resolveAlbum(id: string) {
+      if (!id.startsWith("A:ALBUM/") || id.length === "A:ALBUM/".length) throw new Error("Invalid Sonos album ID.");
+      const { entries } = await readAll(id, maxAlbumTracks);
+      const first = entries[0];
+      if (!first) throw new Error("The Sonos album is missing or empty.");
+      const album = summaries.get(id) ?? {
+        id,
+        title: field(first, "album") || required(first, "title"),
+        artist: field(first, "albumArtist") || field(first, "artist") || "Unknown artist",
+      };
+      albumEntries.set(id, entries);
+      rememberSummary(summaries, album);
+      const tracks = entries.map((entry, index) => {
+        const disc = field(entry, "originalDiscNumber");
+        const position = field(entry, "originalTrackNumber");
+        return { id: readEntryId(entry, "item"), title: required(entry, "title"), disc: disc && /^\d+$/.test(disc) ? Number(disc) : 1, position: position && /^\d+$/.test(position) ? Number(position) : index + 1 };
+      });
+      if (new Set(tracks.map(track => track.id)).size !== tracks.length) throw new Error("Sonos returned duplicate track IDs.");
       return { ...album, tracks };
     },
     getCompleteCatalogue,

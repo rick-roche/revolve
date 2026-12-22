@@ -43,6 +43,8 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined; onManageMixes: () => void;
 }) {
   const sonosStatus = useOptionalSonosSelector(snapshot => snapshot.status, "disconnected");
+  const playbackStatus = useOptionalSonosSelector(snapshot => snapshot.playbackState?.status ?? null, null);
+  const playbackSource = useOptionalSonosSelector(snapshot => snapshot.playbackState?.source ?? null, null);
   const activeRoomHost = useOptionalSonosSelector(snapshot => snapshot.activeRoom?.host ?? null, null);
   const sonosActions = useOptionalSonosActions();
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
@@ -136,25 +138,31 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
         : createAlbumSession(playbackHost!, expoFetch);
       const prepared = await prepareLibraryPlayback(mode, source, session);
       if (!alive.current) return;
+      const beginPlayback = () => {
+        if (!alive.current || playbackBusy.current) return;
+        playbackBusy.current = true;
+        setPlaying(true);
+        void prepared.play().then(() => {
+          if (!demo) void sonosActions?.refresh().catch(() => undefined);
+          if (alive.current) setMessage(demo ? "Playing in demo." : "Sonos confirmed playback.");
+        }).catch(error => {
+          if (alive.current) setMessage(error instanceof Error ? error.message : "Could not start playback.");
+        }).finally(() => {
+          playbackBusy.current = false;
+          if (alive.current) setPlaying(false);
+        });
+      };
+      if (demo || (sonosStatus === "connected" &&
+          (playbackStatus === "stopped" || playbackSource === "local"))) {
+        beginPlayback();
+        return;
+      }
       Alert.alert(trackId ? "Play from this track?" : "Play this album?",
         demo ? "This replaces the demo queue with the full album."
           : `This stops current playback in ${prepared.rooms.join(", ")}, replaces the Sonos queue with the full album, and turns off shuffle and repeat.`,
         [
           { text: "Cancel", style: "cancel" },
-          { text: "Play", style: "destructive", onPress: () => {
-            if (!alive.current || playbackBusy.current) return;
-            playbackBusy.current = true;
-            setPlaying(true);
-            void prepared.play().then(() => {
-              if (!demo) void sonosActions?.refresh().catch(() => undefined);
-              if (alive.current) setMessage(demo ? "Playing in demo." : "Sonos confirmed playback.");
-            }).catch(error => {
-              if (alive.current) setMessage(error instanceof Error ? error.message : "Could not start playback.");
-            }).finally(() => {
-              playbackBusy.current = false;
-              if (alive.current) setPlaying(false);
-            });
-          } },
+          { text: "Play", style: "destructive", onPress: beginPlayback },
         ]);
     } catch (error) {
       if (alive.current) setMessage(error instanceof Error ? error.message : "Could not prepare playback.");
@@ -162,7 +170,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       playbackBusy.current = false;
       if (alive.current) setPlaying(false);
     }
-  }, [library, playbackBusy, demo, mode, activeRoomHost, sonosActions, alive]);
+  }, [library, playbackBusy, demo, mode, activeRoomHost, sonosActions, alive, sonosStatus, playbackStatus, playbackSource]);
   const playlistCount = (() => {
     if (!library || !revision || playlistsMode) return undefined;
     try { return library.countPlaylists(); } catch { return undefined; }

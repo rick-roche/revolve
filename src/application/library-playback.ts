@@ -39,17 +39,29 @@ export async function prepareLibraryPlayback(
     albumId = resolved.albumId;
     trackId = resolved.trackId;
   }
-  let cursor: string | null = null;
-  const seen = new Set<string>();
-  for (;;) {
-    const page = await session.listAlbums(cursor);
-    if (page.albums.some(album => album.id === albumId)) break;
-    if (page.nextCursor === null) throw new Error("The album is no longer available from the playback source. Refresh the library.");
-    if (seen.has(page.nextCursor) || seen.size >= 5000) throw new Error("Could not browse the playback source safely.");
-    seen.add(page.nextCursor);
-    cursor = page.nextCursor;
+  let album: Awaited<ReturnType<AlbumSession["getAlbum"]>>;
+  try {
+    if (session.resolveAlbum) {
+      album = await session.resolveAlbum(albumId);
+    } else {
+      let cursor: string | null = null;
+      const seen = new Set<string>();
+      for (;;) {
+        const page = await session.listAlbums(cursor);
+        if (page.albums.some(candidate => candidate.id === albumId)) break;
+        if (page.nextCursor === null) throw new Error("The album is no longer available from the playback source. Refresh the library.");
+        if (seen.has(page.nextCursor) || seen.size >= 5000) throw new Error("Could not browse the playback source safely.");
+        seen.add(page.nextCursor);
+        cursor = page.nextCursor;
+      }
+      album = await session.getAlbum(albumId);
+    }
+  } catch (error) {
+    if (error instanceof Error && /album/i.test(error.message)) {
+      throw new Error("The album is no longer available from the playback source. Refresh the library.");
+    }
+    throw error;
   }
-  const album = await session.getAlbum(albumId);
   if (trackId !== undefined && !album.tracks.some(track => track.id === trackId)) {
     throw new Error("The selected track is no longer available in this album. Refresh the library.");
   }

@@ -16,9 +16,8 @@ type Queue = { uris: string[]; updateId: string };
 type Browse = (id: string, start: number, count: number, targetHost?: string) => Promise<{total: number; entries: Element[]; updateId: string}>;
 type ReadAll = (id: string, limit: number, signal?: AbortSignal, targetHost?: string) => Promise<{entries: Element[]; updateId: string; total: number}>;
 
-export function createSonosAlbumQueueController(deps: { summaries: Map<string, Summary>; browse: Browse; readAll: ReadAll; transport: (host: string) => Transport; resolvePlaybackGroup: () => Promise<SonosGroup>; required: (element: Element, name: string) => string; readEntryId: (entry: Element, kind: "container" | "item") => string; localTrackUri: (item: Element) => string }) {
-  const { summaries, browse, readAll, transport, resolvePlaybackGroup, required, readEntryId, localTrackUri } = deps;
-  const sameOrder = (left: readonly string[], right: readonly string[]) => left.length === right.length && left.every((uri, index) => uri === right[index]);
+export function createSonosAlbumQueueController(deps: { summaries: Map<string, Summary>; browse: Browse; readAll: ReadAll; trackEntries?: Map<string, Element[]>; transport: (host: string) => Transport; resolvePlaybackGroup: () => Promise<SonosGroup>; required: (element: Element, name: string) => string; readEntryId: (entry: Element, kind: "container" | "item") => string; localTrackUri: (item: Element) => string }) {
+  const { summaries, browse, readAll, trackEntries, transport, resolvePlaybackGroup, required, readEntryId, localTrackUri } = deps;
   async function transportState(av: Transport) {
     const response = await av("GetTransportInfo");
     const state = required(response, "CurrentTransportState");
@@ -109,7 +108,7 @@ export function createSonosAlbumQueueController(deps: { summaries: Map<string, S
       const albumIds = selection ? [...new Set(selection.map(item => item.albumId))] : [id];
       const albums = new Map<string, { id: string; uri: string; metadata: string }[]>();
       for (const albumId of albumIds) {
-        const { entries } = await readAll(albumId, maxAlbumTracks);
+        const entries = trackEntries?.get(albumId) ?? (await readAll(albumId, maxAlbumTracks)).entries;
         const entriesForAlbum = entries.map(entry => ({
           id: readEntryId(entry, "item"),
           uri: localTrackUri(entry),
@@ -139,8 +138,20 @@ export function createSonosAlbumQueueController(deps: { summaries: Map<string, S
         }
       };
       await guardGroup();
-      let queue = await readQueue(targetHost);
+      let queue: Queue;
+      if (replacement) {
+        const head = await browse("Q:0", 0, 1, targetHost);
+        if (head.total > maxExistingQueueTracks) {
+          throw new Error("The existing Sonos queue exceeds the bounded inspection limit.");
+        }
+        queue = { uris: Array.from({ length: head.total }, () => ""), updateId: head.updateId };
+      } else {
+        queue = await readQueue(targetHost);
+      }
       if (tracks.length + (replacement ? 0 : queue.uris.length) > maxQueueTracks) {
+        throw new Error("The result would exceed the Sonos queue editing limit.");
+      }
+      if (replacement && tracks.length > maxQueueTracks) {
         throw new Error("The result would exceed the Sonos queue editing limit.");
       }
 
@@ -150,42 +161,17 @@ export function createSonosAlbumQueueController(deps: { summaries: Map<string, S
           throw new Error("The Sonos queue changed before the next command.");
         }
       };
-      const guard = async () => {
-        await guardGroup();
-        if (await transportState(av) !== "stopped") throw new Error("Sonos must be stopped before editing the queue.");
-        await guardQueue();
-      };
       const guardPlaybackPreparation = async () => {
         await guardGroup();
         const status = await transportState(av);
         if (status !== "stopped" && status !== "paused") {
           throw new Error("Sonos started playing before album playback was ready.");
         }
-        await guardQueue();
       };
-      const confirmQueue = async (expected: string[]) => {
-        const observed = await readQueue(targetHost);
-        if (observed.updateId === queue.updateId || !sameOrder(observed.uris, expected)) {
-          throw new Error("Sonos did not confirm the expected queue order.");
-        }
-        queue = observed;
-      };
-      const confirmInsertedTrack = async (track: { uri: string }, position: number) => {
-        const observed = await browse("Q:0", position - 1, 1, targetHost);
-        if (observed.updateId === queue.updateId || observed.total !== position ||
-            observed.entries.length !== 1 ||
-            readEntryId(observed.entries[0]!, "item") !== `Q:0/${position}` ||
-            localTrackUri(observed.entries[0]!) !== track.uri) {
-          throw new Error("Sonos did not confirm the expected queue order.");
-        }
-        queue = { uris: [...queue.uris, track.uri], updateId: observed.updateId };
-      };
-
       if (replacement) {
         if (replacement.updateId !== queue.updateId || replacement.total !== queue.uris.length) {
           throw new Error("The Sonos queue changed. Open playback again to confirm replacement.");
         }
-        await guardGroup();
         const status = await transportState(av);
         if ((field(await av("GetMediaInfo"), "CurrentURI") ?? "") !== replacement.source) {
           throw new Error("The Sonos source changed. Open playback again to confirm replacement.");
@@ -198,13 +184,16 @@ export function createSonosAlbumQueueController(deps: { summaries: Map<string, S
           throw new Error("Sonos is not ready for queue replacement. Try again when its playback state settles.");
         }
         if (queue.uris.length > 0) {
-          await guard();
           await send("RemoveAllTracksFromQueue");
-          await confirmQueue([]);
+          queue = { uris: [], updateId: queue.updateId };
         }
       }
-      for (const track of tracks) {
-        await guard();
+      if (!replacement) {
+        await guardGroup();
+        if (await transportState(av) !== "stopped") throw new Error("Sonos must be stopped before editing the queue.");
+        await guardQueue();
+      }
+      const addTrack = async (track: { uri: string; metadata: string }) => {
         const position = String(queue.uris.length + 1);
         const response = await send("AddURIToQueue", {
           EnqueuedURI: track.uri, EnqueuedURIMetaData: track.metadata,
@@ -212,10 +201,25 @@ export function createSonosAlbumQueueController(deps: { summaries: Map<string, S
         });
         if (required(response, "FirstTrackNumberEnqueued") !== position ||
             required(response, "NumTracksAdded") !== "1" ||
-            required(response, "NewQueueLength") !== position) {
+            Number(required(response, "NewQueueLength")) !== queue.uris.length + 1) {
           throw new Error("Sonos did not confirm the requested insertion position.");
         }
-        await confirmInsertedTrack(track, Number(position));
+        if (!replacement) {
+          const observed = await browse("Q:0", Number(position) - 1, 1, targetHost);
+          const entry = observed.entries[0];
+          if (observed.updateId === queue.updateId || observed.total !== Number(position) ||
+              observed.entries.length !== 1 || !entry ||
+              readEntryId(entry, "item") !== `Q:0/${position}` || localTrackUri(entry) !== track.uri) {
+            throw new Error("Sonos did not confirm the expected queue order.");
+          }
+          queue = { uris: [...queue.uris, track.uri], updateId: observed.updateId };
+          return;
+        }
+        queue = { uris: [...queue.uris, track.uri], updateId: queue.updateId };
+      };
+      const start = replacement ? selected + 1 : tracks.length;
+      for (const track of tracks.slice(0, start)) {
+        await addTrack(track);
       }
       if (!replacement) return;
 
@@ -227,7 +231,7 @@ export function createSonosAlbumQueueController(deps: { summaries: Map<string, S
           throw new Error("Sonos did not select the requested track.");
         }
       };
-      await guard();
+      await guardGroup();
       await send("SetAVTransportURI", { CurrentURI: source, CurrentURIMetaData: "" });
       await confirmQueueSource(av, source);
       await guardPlaybackPreparation();
@@ -242,6 +246,7 @@ export function createSonosAlbumQueueController(deps: { summaries: Map<string, S
       await send("Play", { Speed: "1" });
       await confirmTransport(av, "playing");
       await confirmTrack();
+      for (const track of tracks.slice(start)) await addTrack(track);
     });
   }
 

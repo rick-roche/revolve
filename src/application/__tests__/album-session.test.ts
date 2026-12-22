@@ -211,8 +211,8 @@ describe("createAlbumSession", () => {
     expect(speaker.writes).toEqual([]);
     await prepared.play();
     expect(speaker.writes).toEqual([
-      "Stop", "RemoveAllTracksFromQueue", "AddURIToQueue", "AddURIToQueue",
-      "SetAVTransportURI", "SetPlayMode", "Seek", "Play",
+      "Stop", "RemoveAllTracksFromQueue", "AddURIToQueue",
+      "SetAVTransportURI", "SetPlayMode", "Seek", "Play", "AddURIToQueue",
     ]);
     expect(speaker.queue).toEqual(["t2", "t1"]);
     expect(speaker.status).toBe("PLAYING");
@@ -394,7 +394,7 @@ function offline() {
           payload = "";
           break;
         case "AddURIToQueue": {
-          expect(speaker.status).toBe("STOPPED");
+          expect(["STOPPED", "PLAYING"]).toContain(speaker.status);
           speaker.writes.push(action);
           const next = speaker.queue.length + 1;
           expect(value("DesiredFirstTrackNumberEnqueued")).toBe(String(next));
