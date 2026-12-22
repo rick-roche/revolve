@@ -44,4 +44,66 @@ describe("executeMixPlan", () => {
     expect(result.status).toBe("failed");
     expect(calls).toBe(0);
   });
+
+  it("rejects a queue containing tracks whose identity is unknown", async () => {
+    const p = provider();
+    const getQueue = p.getQueue.bind(p);
+    p.getQueue = async targetId => {
+      const result = await getQueue(targetId);
+      if (!result.ok) return result;
+      return { ...result, value: { ...result.value, items: [{ occurrenceId: "unknown", title: "Unknown" }] } };
+    };
+    let calls = 0;
+    const execute = p.execute.bind(p);
+    p.execute = async command => { calls++; return execute(command); };
+
+    const result = await executeMixPlan({ provider: p, targetId: "sim-room-0", plan: oneTrackPlan(p), idGenerator: () => "cmd" });
+
+    expect(result).toMatchObject({ status: "failed", message: "Queue contains unknown tracks." });
+    expect(calls).toBe(0);
+  });
+
+  it("does not replace externally sourced playback", async () => {
+    const p = provider();
+    const getState = p.getState.bind(p);
+    p.getState = async targetId => {
+      const result = await getState(targetId);
+      return result.ok ? { ...result, value: { ...result.value, source: "external" } } : result;
+    };
+
+    const result = await executeMixPlan({ provider: p, targetId: "sim-room-0", plan: oneTrackPlan(p), idGenerator: () => "cmd" });
+
+    expect(result).toMatchObject({ status: "failed", message: "External or unavailable playback cannot be replaced." });
+  });
+
+  it("disables supported native shuffle before replacing the queue", async () => {
+    const p = provider();
+    const listTargets = p.listTargets.bind(p);
+    p.listTargets = async () => {
+      const result = await listTargets();
+      return result.ok ? {
+        ...result,
+        value: result.value.map(target => ({
+          ...target,
+          capabilities: { ...target.capabilities, shuffle: { status: "supported" } },
+        })),
+      } : result;
+    };
+    const commands: string[] = [];
+    const execute = p.execute.bind(p);
+    p.execute = async command => {
+      commands.push(command.type);
+      return execute(command);
+    };
+
+    const result = await executeMixPlan({
+      provider: p,
+      targetId: "sim-room-0",
+      plan: { ...oneTrackPlan(p, true), tracks: [{ ...oneTrackPlan(p).tracks[0]!, playableRef: "sim-track-0" }] },
+      idGenerator: () => crypto.randomUUID(),
+    });
+
+    expect(result.status).toBe("confirmed");
+    expect(commands).toEqual(["setShuffle", "replaceQueueAndPlay"]);
+  });
 });

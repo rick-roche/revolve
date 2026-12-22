@@ -1,0 +1,65 @@
+import { describe, expect, it, vi } from "vitest";
+import { createMusicBrainzClient, parsePartialReleaseDate } from "./musicbrainz-client";
+
+describe("parsePartialReleaseDate", () => {
+  it("accepts year, month, and calendar-valid day precision", () => {
+    expect(parsePartialReleaseDate("2024")).toMatchObject({ year: 2024, precision: "year" });
+    expect(parsePartialReleaseDate("2024-02")).toMatchObject({ precision: "month" });
+    expect(parsePartialReleaseDate("2024-02-29")).toMatchObject({ precision: "day" });
+  });
+
+  it.each(["0000", "2024-13", "2023-02-29", "2024-04-31", "24-01-01", "2024-01-01x"])(
+    "rejects invalid date %s",
+    raw => expect(parsePartialReleaseDate(raw)).toBeNull(),
+  );
+});
+
+describe("createMusicBrainzClient", () => {
+  const clientFor = (fetchFn: typeof fetch, maxRetries = 2) => {
+    let now = 0;
+    return createMusicBrainzClient({
+      userAgent: "Revolve test",
+      fetchFn,
+      clock: { now: () => now },
+      sleep: async (ms: number) => { now += ms; },
+      minIntervalMs: 0,
+      maxRetries,
+    });
+  };
+  const response = (body: unknown, status = 200, headers?: HeadersInit) =>
+    new Response(JSON.stringify(body), headers ? { status, headers } : { status });
+
+  it("matches the highest confident valid release group and its first valid edition date", async () => {
+    const fetchFn = vi.fn(async () => response({
+      "release-groups": [
+        { id: "bad", title: "Bad date", "first-release-date": "2024-02-30", score: 100 },
+        { id: "match", title: "Album", "first-release-date": "1998", score: 96, releases: [{ date: "bad" }, { date: "1998-06" }] },
+      ],
+    }));
+    const match = await clientFor(fetchFn).lookupAlbum({ artist: "Artist", album: "Album" });
+    expect(match).toMatchObject({ status: "matched", confidence: 0.96, originalDate: { raw: "1998" }, editionDate: { raw: "1998-06" } });
+    expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('artist%3A%22Artist%22'), expect.objectContaining({ headers: { "User-Agent": "Revolve test" } }));
+  });
+
+  it("returns negative and ambiguous outcomes for no valid candidate or tied/low scores", async () => {
+    const negative = await clientFor(vi.fn(async () => response({ "release-groups": [{ id: "x", title: "x", "first-release-date": "not-a-date" }] }))).lookupAlbum({ artist: "A", album: "B" });
+    const ambiguous = await clientFor(vi.fn(async () => response({ "release-groups": [
+      { id: "x", title: "x", "first-release-date": "2000", score: 89 },
+      { id: "y", title: "y", "first-release-date": "2001", score: 89 },
+    ] }))).lookupAlbum({ artist: "A", album: "B" });
+    expect(negative.status).toBe("negative");
+    expect(ambiguous.status).toBe("ambiguous");
+  });
+
+  it("retries rate limiting and rejects HTTP, schema, and excessive retry-after failures", async () => {
+    const retryFetch = vi.fn()
+      .mockResolvedValueOnce(response({}, 503))
+      .mockResolvedValueOnce(response({ "release-groups": [] }));
+    expect((await clientFor(retryFetch).lookupAlbum({ artist: "A", album: "B" })).status).toBe("negative");
+    expect(retryFetch).toHaveBeenCalledTimes(2);
+
+    await expect(clientFor(vi.fn(async () => response({}, 500))).lookupAlbum({ artist: "A", album: "B" })).rejects.toThrow("MusicBrainz request failed: 500");
+    await expect(clientFor(vi.fn(async () => response({ "release-groups": "invalid" }))).lookupAlbum({ artist: "A", album: "B" })).rejects.toThrow("Invalid MusicBrainz response");
+    await expect(clientFor(vi.fn(async () => response({}, 429, { "Retry-After": "9" })), 1).lookupAlbum({ artist: "A", album: "B" })).rejects.toThrow("exceeds maximum wait");
+  });
+});

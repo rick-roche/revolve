@@ -40,6 +40,35 @@ describe("SonosSessionCoordinator", () => {
     expect(app.saveConnection).toHaveBeenLastCalledWith(expect.objectContaining({ selectedHost: room.host }));
     app.coordinator.dispose();
   });
+  it("reports discovery failures and leaves the session in error state", async () => {
+    const app = setup(vi.fn(async () => { throw new Error("discovery failed"); }));
+    await expect(app.coordinator.connect()).rejects.toThrow("discovery failed");
+    expect(app.coordinator.getSnapshot()).toMatchObject({ status: "error", error: "discovery failed", busy: false });
+    app.coordinator.dispose();
+  });
+  it("rejects selecting a room outside the current topology", async () => {
+    const app = setup();
+    await app.coordinator.connect();
+    await expect(app.coordinator.selectRoom("missing")).rejects.toThrow("Sonos room is not available in the current topology.");
+    expect(app.coordinator.getSnapshot()).toMatchObject({ status: "error", activeRoom: room });
+    app.coordinator.dispose();
+  });
+  it("refreshes state and queue after commands and supports listener removal", async () => {
+    const app = setup();
+    const listener = vi.fn();
+    const unsubscribe = app.coordinator.subscribe(listener);
+    await app.coordinator.connect();
+    unsubscribe();
+    const listenerCalls = listener.mock.calls.length;
+    const stateCalls = vi.mocked(app.provider.getState).mock.calls.length;
+    await app.coordinator.executeCommand({ type: "pause", commandId: "pause", targetId: room.uuid, expectedCoordinatorId: room.uuid });
+    expect(app.provider.getState).toHaveBeenCalledTimes(stateCalls + 1);
+    await app.coordinator.executeCommand({ type: "play", commandId: "play", targetId: room.uuid, expectedCoordinatorId: room.uuid });
+    await app.coordinator.refresh();
+    expect(app.provider.getState).toHaveBeenCalledTimes(stateCalls + 3);
+    expect(listener).toHaveBeenCalledTimes(listenerCalls);
+    app.coordinator.dispose();
+  });
   it("falls back to a saved host and disconnect clears session", async () => {
     const discover = vi.fn(async () => ({ seedHost: "192.168.1.9", topology }));
     const app = setup(discover);
