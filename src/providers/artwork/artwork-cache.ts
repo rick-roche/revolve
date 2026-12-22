@@ -18,6 +18,7 @@ export interface ArtworkCacheOptions {
   transport: ArtworkTransport;
   host?: string | null;
   maxBytes?: number;
+  maxConcurrency?: number;
   enabled: () => boolean;
 }
 
@@ -78,12 +79,39 @@ export function createArtworkCache(options: ArtworkCacheOptions): {
       ? `http://${options.host}:1400`
       : null;
   const inFlight = new Map<string, Promise<string | null>>();
+  const resolved = new Map<string, string>();
+  const maxConcurrency = Math.max(1, Math.floor(options.maxConcurrency ?? 4));
+  let active = 0;
+  const waiting: { start: () => void; signal: AbortSignal; cancel: () => void }[] = [];
+  const limitedTransport: ArtworkTransport = async (url, signal) => {
+    if (active >= maxConcurrency) {
+      await new Promise<void>((resolve, reject) => {
+        const waiter = {
+          signal,
+          start: () => { signal.removeEventListener("abort", abort); resolve(); },
+          cancel: () => { const index = waiting.indexOf(waiter); if (index >= 0) waiting.splice(index, 1); reject(new Error("Artwork request aborted")); },
+        };
+        const abort = () => waiter.cancel();
+        waiting.push(waiter);
+        signal.addEventListener("abort", abort, { once: true });
+      });
+    }
+    if (signal.aborted) throw new Error("Artwork request aborted");
+    active++;
+    try { return await options.transport(url, signal); }
+    finally {
+      active--;
+      waiting.shift()?.start();
+    }
+  };
   return {
     async get(input, signal) {
       const path = normalizeArtworkPath(input);
       if (!path) return null;
+      const memoryCached = resolved.get(path);
+      if (memoryCached) return memoryCached;
       const cached = await options.storage.get(path).catch(() => null);
-      if (cached) return cached.uri;
+      if (cached) { resolved.set(path, cached.uri); return cached.uri; }
       if (signal?.aborted || !options.enabled() || !endpoint) return null;
       let request = inFlight.get(path);
       if (!request) {
@@ -91,7 +119,7 @@ export function createArtworkCache(options: ArtworkCacheOptions): {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 5000);
         try {
-        const response = await options.transport(`${endpoint}${path}`, controller.signal);
+        const response = await limitedTransport(`${endpoint}${path}`, controller.signal);
         if (response.status !== 200 || Number(response.headers.get("content-length")) > maxBytes) {
           controller.abort();
           return null;
@@ -99,7 +127,9 @@ export function createArtworkCache(options: ArtworkCacheOptions): {
         const mime = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
         const bytes = await readBounded(response, maxBytes);
         if (controller.signal.aborted || !validImage(bytes, mime)) return null;
-        return await options.storage.put(path, { bytes, mime });
+        const uri = await options.storage.put(path, { bytes, mime });
+        resolved.set(path, uri);
+        return uri;
         } catch { return null; }
         finally {
         clearTimeout(timeout);

@@ -103,4 +103,38 @@ describe("artwork cache", () => {
     await expect(second).resolves.toBe("file:///test/shared.jpg");
     expect(transport).toHaveBeenCalledTimes(1);
   });
+
+  it("limits concurrent artwork downloads and reuses resolved artwork without another storage lookup", async () => {
+    let finishFirst!: (response: Response) => void;
+    let finishSecond!: (response: Response) => void;
+    let active = 0;
+    let maxActive = 0;
+    const storageGet = vi.fn(async () => null);
+    const transport = vi.fn((url: string) => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      return new Promise<Response>(resolve => {
+        const finish = url.endsWith("/one.jpg") ? finishFirst = resolve : finishSecond = resolve;
+      }).finally(() => { active--; });
+    });
+    const cache = createArtworkCache({
+      storage: { get: storageGet, put: async key => `file:///test${key}` },
+      transport,
+      enabled: () => true,
+      maxConcurrency: 1,
+    });
+    const first = cache.get("/one.jpg");
+    const second = cache.get("/two.jpg");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(transport).toHaveBeenCalledTimes(1);
+    finishFirst(new Response(Uint8Array.from([255, 216, 255]), { headers: { "content-type": "image/jpeg" } }));
+    await expect(first).resolves.toBe("file:///test/one.jpg");
+    await Promise.resolve();
+    finishSecond(new Response(Uint8Array.from([255, 216, 255]), { headers: { "content-type": "image/jpeg" } }));
+    await expect(second).resolves.toBe("file:///test/two.jpg");
+    await expect(cache.get("/one.jpg")).resolves.toBe("file:///test/one.jpg");
+    expect(maxActive).toBe(1);
+    expect(storageGet).toHaveBeenCalledTimes(2);
+  });
 });

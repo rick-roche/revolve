@@ -50,6 +50,16 @@ export function useSonosSession(): SonosSession {
   return session;
 }
 export function useOptionalSonosSession(): SonosSession | null { return useContext(Context); }
+export function useOptionalSonosActions(): Pick<SonosSession, "connect" | "disconnect" | "selectRoom" | "refresh" | "executeCommand"> | null {
+  const coordinator = useContext(CoordinatorContext);
+  return useMemo(() => coordinator ? ({
+    connect: coordinator.connect,
+    disconnect: coordinator.disconnect,
+    selectRoom: coordinator.selectRoom,
+    refresh: coordinator.refresh,
+    executeCommand: coordinator.executeCommand,
+  }) : null, [coordinator]);
+}
 export function useOptionalSonosSelector<T>(selector: (snapshot: SonosSessionSnapshot) => T, fallback: T): T {
   const coordinator = useContext(CoordinatorContext);
   const getSelected = useMemo(() => coordinator ? () => selector(coordinator.getSnapshot()) : () => fallback, [coordinator, selector, fallback]);

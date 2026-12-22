@@ -4,6 +4,9 @@ import { useOptionalSonosSelector } from "../application/sonos-session-context";
 import { createMobileArtwork } from "../application/mobile-artwork";
 import { AlbumArtwork, CachedAlbumArtwork } from "./AlbumArtwork";
 import { radius, resolveColorScheme, theme } from "./theme";
+import type { SonosSessionSnapshot } from "../application/sonos-session-coordinator";
+
+const selectConnectedHost = (snapshot: SonosSessionSnapshot) => snapshot.status === "connected" ? snapshot.activeRoom?.host ?? null : null;
 
 function MosaicTile({ path, demo, resolve, width, height }: { path: string; demo: boolean; resolve: ReturnType<typeof useSonosArtworkResolver>; width: number; height: number }) {
   const [uri, setUri] = useState<string | null>(demo ? path : null);
@@ -20,7 +23,7 @@ function MosaicTile({ path, demo, resolve, width, height }: { path: string; demo
 }
 
 function useSonosArtworkResolver(hostOverride?: string | null, downloadsEnabled = true) {
-  const host = useOptionalSonosSelector(snapshot => snapshot.status === "connected" ? snapshot.activeRoom?.host ?? null : null, null);
+  const host = useOptionalSonosSelector(selectConnectedHost, null);
   const effectiveHost = hostOverride ?? host;
   return useCallback((path: string, signal: AbortSignal) => {
     const cache = artworkCache(downloadsEnabled, effectiveHost);

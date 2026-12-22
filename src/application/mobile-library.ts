@@ -11,6 +11,7 @@ import { discoverSonosHousehold } from "./sonos-discovery";
 import { backfillCatalogueAddedAt, backfillMissingReleaseYears } from "../database/catalogue-publisher";
 
 export type LibraryMode = "demo" | "sonos";
+const backfilledModes = new Set<LibraryMode>();
 
 export function openMobileLibrary(mode: LibraryMode) {
   const demo = mode === "demo";
@@ -19,8 +20,11 @@ export function openMobileLibrary(mode: LibraryMode) {
   }
   const db = demo ? openDemoDatabase() : openAppDatabase();
   try {
-    backfillCatalogueAddedAt(db);
-    backfillMissingReleaseYears(db);
+    if (!backfilledModes.has(mode)) {
+      backfillCatalogueAddedAt(db);
+      backfillMissingReleaseYears(db);
+      backfilledModes.add(mode);
+    }
     const library = createCachedLibrary(db, demo ? "demo" : "sonos:local", {
       clock: { now: () => new Date() },
       idGenerator: randomUUID,
@@ -30,7 +34,10 @@ export function openMobileLibrary(mode: LibraryMode) {
 
     const refresh = async (signal: AbortSignal, manualHost?: string) => {
       if (demo) {
-        return library.refresh(createDemoCatalogueSource(), signal);
+        const result = await library.refresh(createDemoCatalogueSource(), signal);
+        backfillCatalogueAddedAt(db);
+        backfillMissingReleaseYears(db);
+        return result;
       }
       const current = readSonosConnection(db);
       const discovery = await discoverSonosHousehold({
@@ -50,7 +57,10 @@ export function openMobileLibrary(mode: LibraryMode) {
         knownHosts: discovery.topology.visibleRooms.map(room => room.host),
       });
       const source = createSonosCatalogueSource(discovery.seedHost, expoFetch);
-      return library.refresh(source, signal);
+      const result = await library.refresh(source, signal);
+      backfillCatalogueAddedAt(db);
+      backfillMissingReleaseYears(db);
+      return result;
     };
 
     return {

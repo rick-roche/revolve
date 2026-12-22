@@ -2,6 +2,7 @@ import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
 import type { SqlDatabase, SqlRow, SqlStatement, SqlValue } from "./driver";
 import { migrate } from "./migrations";
 
+const initializedDatabases = new Set<string>();
 /** Expo SQLite adapter. Keep this module out of Node and domain import graphs. */
 export class ExpoSqliteDatabase implements SqlDatabase {
   constructor(private readonly database: SQLiteDatabase) {}
@@ -75,9 +76,12 @@ function openDatabase(name: string): ExpoSqliteDatabase {
   try {
     db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA foreign_keys = ON");
-    db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS _fts5_probe USING fts5(value)");
-    db.exec("DROP TABLE _fts5_probe");
-    migrate(db);
+    if (!initializedDatabases.has(name)) {
+      db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS _fts5_probe USING fts5(value)");
+      db.exec("DROP TABLE _fts5_probe");
+      migrate(db);
+      initializedDatabases.add(name);
+    }
     return db;
   } catch (error) {
     db.close();

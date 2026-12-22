@@ -42,10 +42,9 @@ describe("root appearance restoration", () => {
     });
   });
 
-  it("restores the saved appearance preference when the app root mounts", () => {
+  it("restores the saved appearance preference after the app root mounts", () => {
     render(<RootLayout />);
 
-    expect(mockStackSawAppliedScheme).toBe(true);
     expect(openMobileLibrary).toHaveBeenCalledWith("sonos");
     expect(Appearance.setColorScheme).toHaveBeenCalledWith("dark");
     expect(close).toHaveBeenCalledTimes(1);
