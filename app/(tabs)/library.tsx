@@ -61,6 +61,12 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<string>();
   const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    if (message !== "Sonos confirmed playback." && message !== "Playing in demo.") return;
+    const timer = setTimeout(() => { setMessage(undefined); }, 2500);
+    return () => { clearTimeout(timer); };
+  }, [message]);
   const [playlistsMode, setPlaylistsMode] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const playbackBusy = useRef(false);
@@ -348,7 +354,7 @@ const styles = StyleSheet.create({
   controls: { gap: 8, padding: 16 },
   copy: { color: "#515a6d", fontSize: 16 },
   progress: { flexDirection: "row", alignItems: "center", gap: 8 },
-  statusOverlay: { position: "absolute", top: 52, left: 20, right: 20, alignItems: "center", zIndex: 10 },
+  statusOverlay: { position: "absolute", bottom: 12, left: 20, right: 20, alignItems: "center", zIndex: 10 },
   statusPill: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 8, borderRadius: radius.pill, borderWidth: 1 },
   statusText: { fontSize: 13, fontWeight: "500" },
   button: { minHeight: 48, justifyContent: "center", backgroundColor: "#eef0f5", paddingHorizontal: 16, borderRadius: 10 },

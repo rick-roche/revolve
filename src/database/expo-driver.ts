@@ -72,7 +72,14 @@ export function openDemoDatabase(): ExpoSqliteDatabase {
 }
 
 function openDatabase(name: string): ExpoSqliteDatabase {
-  const db = new ExpoSqliteDatabase(openDatabaseSync(name, { useNewConnection: true }));
+  // Disable expo-sqlite's close-time sqlite3_next_stmt sweep: it finalizes
+  // FTS5's internal cached statements before sqlite3_close(), causing a native
+  // double-free SIGSEGV in sqlite3Fts5IndexClose. ExpoSqliteDatabase finalizes
+  // every statement it prepares in its own finally block.
+  const db = new ExpoSqliteDatabase(openDatabaseSync(name, {
+    useNewConnection: true,
+    finalizeUnusedStatementsBeforeClosing: false,
+  }));
   try {
     db.exec("PRAGMA journal_mode = WAL");
     db.exec("PRAGMA foreign_keys = ON");
