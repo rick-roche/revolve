@@ -4,6 +4,7 @@ import { normalizeCatalogueSearchText } from "../domain/query/normalize-catalogu
 import { hashQueryIdentity } from "../domain/query/ranking";
 import { extractReleaseYearFromMediaPath } from "../domain/release-year";
 import type { SqlDatabase } from "./driver";
+import { reconcileUnresolvedListeningHistory } from "./history-import";
 
 export interface CatalogueSnapshot {
   artists: readonly { sourceKey: string; name: string; sortName?: string; artworkUri?: string }[];
@@ -186,6 +187,7 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
     prepare("UPDATE catalogue_revisions SET status='published' WHERE revision = ?").run(revision);
     prepare("DELETE FROM catalogue_revisions WHERE status='published' AND revision <> ?").run(revision);
   });
+  reconcileUnresolvedListeningHistory(db);
 }
 
 export function backfillCatalogueAddedAt(db: SqlDatabase): void {

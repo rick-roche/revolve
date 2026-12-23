@@ -36,8 +36,8 @@ export function recordObservedPlay(db: SqlDatabase, input: { trackId: string; st
   return result;
 }
 
-export function rebuildListeningStats(db: SqlDatabase): void {
-  db.transaction(() => {
+export function rebuildListeningStats(db: SqlDatabase, inTransaction = false): void {
+  const rebuild = () => {
     db.prepare("DELETE FROM listening_stats").run();
     db.prepare(`INSERT INTO listening_stats(identity_id,play_count,last_played_at)
       SELECT matched_track_id,COUNT(*),MAX(started_at) FROM listening_events WHERE status='matched' AND matched_track_id IS NOT NULL GROUP BY matched_track_id`).run();
@@ -49,7 +49,9 @@ export function rebuildListeningStats(db: SqlDatabase): void {
         SELECT e.id AS event_id,ta.artist_id,e.started_at FROM listening_events e JOIN track_artists ta ON ta.track_id=e.matched_track_id WHERE e.status='matched'
         UNION ALL SELECT e.id,a.album_artist_id,e.started_at FROM listening_events e JOIN tracks t ON t.identity_id=e.matched_track_id JOIN albums a ON a.identity_id=t.album_id WHERE e.status='matched' AND a.album_artist_id IS NOT NULL
       ) GROUP BY artist_id`).run();
-  });
+  };
+  if (inTransaction) rebuild();
+  else db.transaction(rebuild);
 }
 
 export function getListeningWindowStats(db: SqlDatabase, identityId: string, now: Date): { totalPlays: number; last30Days: number; last90Days: number; last365Days: number; lastPlayedAt: string | null } {

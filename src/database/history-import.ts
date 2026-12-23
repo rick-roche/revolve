@@ -39,6 +39,26 @@ function matchObservationToTrack(db: SqlDatabase, obs: { artist: string; album?:
   return rows.length === 1 ? { status: "matched", trackId: String(rows[0]!.id), evidence: "unique_artist_track" } : { status: "unresolved", trackId: null, evidence: "unresolved_or_ambiguous" };
 }
 
+export function reconcileUnresolvedListeningHistory(db: SqlDatabase): number {
+  const changed = db.transaction(() => {
+    const rows = db.prepare(`SELECT e.id, o.artist_name, o.album_name, o.track_name
+      FROM listening_events e JOIN event_observations eo ON eo.event_id=e.id
+      JOIN listening_observations o ON o.id=eo.observation_id
+      WHERE e.status='unresolved' GROUP BY e.id`).all();
+    let count = 0;
+    for (const row of rows) {
+      const match = matchObservationToTrack(db, { artist: String(row.artist_name), album: typeof row.album_name === "string" ? row.album_name : null, track: String(row.track_name) });
+      if (match.status !== "matched") continue;
+      db.prepare("UPDATE listening_events SET status='matched',matched_track_id=?,match_evidence=? WHERE id=? AND status='unresolved'")
+        .run(match.trackId, match.evidence, String(row.id));
+      count++;
+    }
+    if (count > 0) rebuildListeningStats(db, true);
+    return count;
+  });
+  return changed;
+}
+
 export async function importHistoryBatches(db: SqlDatabase, providerName: string, fetchBatch: (page: number, checkpoint: string | null) => Promise<{ records: HistoryRecord[]; nextCheckpoint: string | null; hasMore: boolean }>, deps: { idGenerator: () => string; clock: { now(): Date } }): Promise<{ imported: number; matched: number; unmatched: number }> {
   const totals = { imported:  0, matched: 0, unmatched: 0 };
   const checkpoint = (): string | null => {
