@@ -41,6 +41,13 @@ describe("createMusicBrainzClient", () => {
     expect(fetchFn).toHaveBeenCalledWith(expect.stringContaining('artist%3A%22Artist%22'), expect.objectContaining({ headers: { "User-Agent": "Revolve test" } }));
   });
 
+  it("escapes Lucene syntax and quotes in artist and album values", async () => {
+    const fetchFn = vi.fn<typeof fetch>(async () => response({ "release-groups": [] }));
+    await clientFor(fetchFn).lookupAlbum({ artist: 'A+B (Live)', album: '12" Remixes AND *' });
+    const url = String(fetchFn.mock.calls[0]?.[0]);
+    expect(new URL(url).searchParams.get("query")).toBe('artist:"A\\+B \\(Live\\)" AND releasegroup:"12\\" Remixes AND \\*"');
+  });
+
   it("returns negative and ambiguous outcomes for no valid candidate or tied/low scores", async () => {
     const negative = await clientFor(vi.fn(async () => response({ "release-groups": [{ id: "x", title: "x", "first-release-date": "not-a-date" }] }))).lookupAlbum({ artist: "A", album: "B" });
     const ambiguous = await clientFor(vi.fn(async () => response({ "release-groups": [

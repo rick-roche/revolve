@@ -12,13 +12,14 @@ export async function runAlbumEnrichment(db: SqlDatabase, client: { lookupAlbum(
     JOIN identities i ON i.identity_id=a.identity_id LEFT JOIN artists ar ON ar.identity_id=a.album_artist_id
     WHERE i.tombstoned_at IS NULL AND NOT EXISTS(SELECT 1 FROM metadata_overrides o WHERE o.entity_id=a.identity_id AND o.field='original_release_date')
     AND NOT EXISTS(SELECT 1 FROM enrichment_cache c WHERE c.entity_id=a.identity_id AND c.field='original_release_date' AND c.provider='musicbrainz' AND c.expires_at>?)
-    ORDER BY (a.release_date_start IS NULL) DESC, a.identity_id LIMIT ?`).all(deps.clock.now().toISOString(), options.maxItems ?? 100);
+     AND NOT EXISTS(SELECT 1 FROM enrichment_jobs j WHERE j.entity_id=a.identity_id AND j.provider='musicbrainz' AND j.status='failed' AND j.next_attempt_at>?)
+     ORDER BY (a.release_date_start IS NULL) DESC, a.identity_id LIMIT ?`).all(deps.clock.now().toISOString(), deps.clock.now().toISOString(), options.maxItems ?? 100);
   for (const album of albums) {
     if (options.signal?.aborted) break;
     const id = album.identity_id, title = album.title, artist = album.artist;
     if (typeof id !== "string" || typeof title !== "string" || typeof artist !== "string") throw new Error("Invalid album row");
     const now = deps.clock.now(), fetched = now.toISOString();
-    db.prepare("INSERT INTO enrichment_jobs(entity_id,provider,status,attempts,updated_at) VALUES(?,'musicbrainz','pending',0,?) ON CONFLICT(entity_id,provider) DO UPDATE SET status='pending', attempts=attempts+1, updated_at=excluded.updated_at").run(id, fetched);
+    db.prepare("INSERT INTO enrichment_jobs(entity_id,provider,status,attempts,updated_at) VALUES(?,'musicbrainz','pending',1,?) ON CONFLICT(entity_id,provider) DO UPDATE SET status='pending', attempts=attempts+1, updated_at=excluded.updated_at").run(id, fetched);
     try {
       const result = await client.lookupAlbum({ artist, album: title }, options.signal);
       const matched = result.status === "matched", date = matched ? result.originalDate : null;
@@ -38,9 +39,12 @@ export async function runAlbumEnrichment(db: SqlDatabase, client: { lookupAlbum(
       counts.processed++; counts[result.status]++;
       options.onProgress?.({ ...counts, total: albums.length, currentAlbum: title });
     } catch (error) {
-      db.prepare("UPDATE enrichment_jobs SET status=?,last_error=?,updated_at=? WHERE entity_id=? AND provider='musicbrainz'").run(options.signal?.aborted ? "cancelled" : "failed", error instanceof Error ? error.message : String(error), deps.clock.now().toISOString(), id);
+      const failedAt = deps.clock.now();
+      const attempt = db.prepare("SELECT attempts FROM enrichment_jobs WHERE entity_id=? AND provider='musicbrainz'").get(id)?.attempts;
+      const delay = Math.min(1000 * 2 ** Math.min(Number(attempt ?? 1) - 1, 10), 86400000);
+      db.prepare("UPDATE enrichment_jobs SET status=?,last_error=?,next_attempt_at=?,updated_at=? WHERE entity_id=? AND provider='musicbrainz'").run(options.signal?.aborted ? "cancelled" : "failed", error instanceof Error ? error.message : String(error), options.signal?.aborted ? null : new Date(failedAt.getTime() + delay).toISOString(), failedAt.toISOString(), id);
       if (options.signal?.aborted) break;
-      throw error;
+      options.onProgress?.({ ...counts, total: albums.length, currentAlbum: title });
     }
   }
   return counts;

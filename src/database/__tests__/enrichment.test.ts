@@ -32,6 +32,32 @@ it("requires opt-in without invoking a client", async () => {
   expect(await runAlbumEnrichment(db, client, deps, { optIn: false })).toMatchObject({ skippedReason: "opt_in_required", processed: 0 });
 });
 
+it("continues after a failed album and retries only jobs that are due", async () => {
+  addAlbums(["first", "second", "third"]);
+  let now = new Date("2026-01-01T00:00:00.000Z");
+  const retryDeps = { ...deps, clock: { now: () => now } };
+  let callCount = 0;
+  const client = { lookupAlbum: async () => {
+    callCount++;
+    if (callCount === 1) throw new Error("temporary failure");
+    return negative;
+  } };
+  const first = await runAlbumEnrichment(db, client, retryDeps, { optIn: true });
+  expect(first.processed).toBe(2);
+  expect(callCount).toBe(3);
+  const failed = db.prepare("SELECT attempts,next_attempt_at,status FROM enrichment_jobs WHERE status='failed'").get();
+  expect(failed).toMatchObject({ attempts: 1, next_attempt_at: "2026-01-01T00:00:01.000Z", status: "failed" });
+  callCount = 0;
+  await runAlbumEnrichment(db, client, retryDeps, { optIn: true });
+  expect(callCount).toBe(0);
+  now = new Date("2026-01-01T00:00:01.000Z");
+  await runAlbumEnrichment(db, client, retryDeps, { optIn: true });
+  expect(callCount).toBe(1);
+  expect(db.prepare("SELECT attempts,next_attempt_at FROM enrichment_jobs WHERE status='failed'").get()).toEqual({
+    attempts: 2, next_attempt_at: "2026-01-01T00:00:03.000Z",
+  });
+});
+
 it("spaces consecutive requests and honors Retry-After on 429", async () => {
   let now = 0; const sleeps: number[] = []; let requests = 0;
   const client = createMusicBrainzClient({ userAgent: "test", clock: { now: () => now }, sleep: async ms => { sleeps.push(ms); now += ms; },

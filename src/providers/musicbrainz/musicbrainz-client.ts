@@ -18,6 +18,9 @@ export function parsePartialReleaseDate(raw: string): PartialReleaseDate | null 
 const responseSchema = z.object({ "release-groups": z.array(z.object({ id: z.string(), title: z.string(), "first-release-date": z.string().optional(), score: z.number().optional(), releases: z.array(z.object({ date: z.string().optional() })).optional() }).passthrough()).default([]) }).passthrough();
 export type MusicBrainzMatch = { status: "matched"; originalDate: PartialReleaseDate; editionDate?: PartialReleaseDate; confidence: number; evidence: unknown } | { status: "negative" | "ambiguous"; evidence: unknown };
 const maxRetryWaitMs = 8000;
+function escapeLucene(value: string): string {
+  return value.replace(/([+\-&|!(){}\[\]^"~*?:\\/])/g, "\\$1");
+}
 export function createMusicBrainzClient(options: { userAgent: string; fetchFn: typeof fetch; clock: { now(): number }; sleep(ms: number, signal?: AbortSignal): Promise<void>; minIntervalMs?: number; maxRetries?: number }) {
   const pacer = createRequestPacer({
     minIntervalMs: options.minIntervalMs ?? 1000,
@@ -27,7 +30,7 @@ export function createMusicBrainzClient(options: { userAgent: string; fetchFn: t
   return { async lookupAlbum(query: { artist: string; album: string }, signal?: AbortSignal): Promise<MusicBrainzMatch> {
     for (let attempt = 0; ; attempt++) {
       await pacer.waitForSlot(signal);
-      const params = new URLSearchParams({ query: `artist:"${query.artist}" AND releasegroup:"${query.album}"`, fmt: "json" });
+      const params = new URLSearchParams({ query: `artist:"${escapeLucene(query.artist)}" AND releasegroup:"${escapeLucene(query.album)}"`, fmt: "json" });
       const response = await options.fetchFn(`https://musicbrainz.org/ws/2/release-group/?${params}`, { headers: { "User-Agent": options.userAgent }, ...(signal ? { signal } : {}) });
       if ((response.status === 429 || response.status === 503) && attempt < (options.maxRetries ?? 2)) {
         const requestedWait = parseRetryAfterMs(response.headers.get("Retry-After"), pacer.now());
