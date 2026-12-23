@@ -1,12 +1,20 @@
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
-import { AppState, Appearance, Text } from "react-native";
+import { Appearance, Text } from "react-native";
+import { disableBackgroundSyncTask } from "../src/application/background-sync-task";
 import { openMobileLibrary } from "../src/application/mobile-library";
-import { createSyncOpportunityCoordinator } from "../src/application/sync-opportunity-coordinator";
 import { SonosSessionProvider } from "../src/application/sonos-session-context";
 
 export default function RootLayout() {
   const [startupError, setStartupError] = useState("");
+  useEffect(() => {
+    let active = true;
+    void disableBackgroundSyncTask().catch(() => {
+      if (active) queueMicrotask(() => setStartupError("Automatic sync could not be disabled. Check device settings and restart the app."));
+    });
+    return () => { active = false; };
+  }, []);
+
   useEffect(() => {
     let library: ReturnType<typeof openMobileLibrary> | undefined;
     try {
@@ -18,40 +26,6 @@ export default function RootLayout() {
     } finally {
       try { library?.close(); }
       catch { queueMicrotask(() => setStartupError("Settings could not be closed. Restart the app if problems persist.")); }
-    }
-  }, []);
-
-  useEffect(() => {
-    let library: ReturnType<typeof openMobileLibrary> | undefined;
-    let disposed = false;
-    let pending: Promise<void> | undefined;
-    const controller = new AbortController();
-    try {
-      library = openMobileLibrary("sonos");
-      const current = library;
-      const coordinator = createSyncOpportunityCoordinator({
-        syncLastFm: () => current.syncLastFmHistory(),
-        refreshCatalogue: () => current.refresh(controller.signal),
-        enrichCatalogue: () => current.enrichAlbumReleaseDates({ maxItems: 25, signal: controller.signal }),
-      });
-      const resume = () => {
-        if (disposed || AppState.currentState !== "active" || pending) return;
-        const preferences = current.getIntegrationPreferences();
-        pending = coordinator.onResume(preferences).finally(() => { pending = undefined; });
-      };
-      resume();
-      const subscription = AppState.addEventListener("change", state => {
-        if (state === "active") resume();
-      });
-      return () => {
-        disposed = true;
-        subscription.remove();
-        controller.abort();
-        void pending?.finally(() => current.close());
-        if (!pending) current.close();
-      };
-    } catch {
-      library?.close();
     }
   }, []);
 

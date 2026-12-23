@@ -1,6 +1,9 @@
 allowBuilds:
   esbuild: true
   '@parcel/watcher': true
+minimumReleaseAgeExclude:
+  - expo-background-task@58.0.16
+  - expo-task-manager@58.0.17
 overrides:
   minimatch: '>=11.0.8'
   glob: '>=14.0.6'

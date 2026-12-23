@@ -24,7 +24,8 @@
       ],
       "./plugins/withAndroidSplashStatusBar",
       "./plugins/withIosFmtCompatibility",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-background-task"
     ],
     "ios": {
       "bundleIdentifier": "com.rickroche.revolve",

@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react-native";
 import * as mockReact from "react";
 import { Appearance } from "react-native";
+import { disableBackgroundSyncTask } from "../../src/application/background-sync-task";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import RootLayout from "../../app/_layout";
 
@@ -17,6 +18,10 @@ jest.mock("expo-router", () => ({
   }, { Screen: () => null }),
 }));
 jest.mock("../../src/application/mobile-library", () => ({ openMobileLibrary: jest.fn() }));
+jest.mock("../../src/application/background-sync-task", () => ({
+  registerBackgroundSyncTask: jest.fn().mockResolvedValue(undefined),
+  disableBackgroundSyncTask: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock("../../src/application/sonos-connection-store", () => ({
   loadSavedSonosConnection: jest.fn(() => ({ selectedHost: null, selectedRoomName: null, knownHosts: [] })),
   saveSonosConnection: jest.fn(),
@@ -45,12 +50,32 @@ describe("root appearance restoration", () => {
   it("restores the saved appearance preference after the app root mounts", async () => {
     await render(<RootLayout />);
 
+    expect(disableBackgroundSyncTask).toHaveBeenCalledTimes(1);
     expect(openMobileLibrary).toHaveBeenCalledWith("sonos");
     expect(Appearance.setColorScheme).toHaveBeenCalledWith("dark");
     expect(close).toHaveBeenCalledTimes(1);
     expect(mockStackScreenNames).toContain("(tabs)");
     expect(mockStackScreenNames).toContain("settings");
     expect(mockStackScreenNames).toContain("player");
+  });
+
+  it("does not automatically sync integrations on launch", async () => {
+    const syncLastFmHistory = jest.fn().mockResolvedValue(undefined);
+    const refresh = jest.fn().mockResolvedValue(undefined);
+    const enrichAlbumReleaseDates = jest.fn().mockResolvedValue(undefined);
+    (openMobileLibrary as jest.Mock).mockReturnValue({
+      getAppearancePreference: jest.fn().mockReturnValue("dark"),
+      syncLastFmHistory,
+      refresh,
+      enrichAlbumReleaseDates,
+      close,
+    });
+
+    await render(<RootLayout />);
+
+    expect(syncLastFmHistory).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(enrichAlbumReleaseDates).not.toHaveBeenCalled();
   });
 
   it("returns an unspecified system appearance to OS control", async () => {
