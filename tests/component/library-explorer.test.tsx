@@ -11,10 +11,11 @@ const track = { id: "track-1", title: "Blue Song", albumTitle: "Blue", albumId: 
 const genre = { id: "genre-1", name: "Jazz" };
 const createQueries = () => ({
   search: jest.fn(() => ({ albums: [album], artists: [{ id: "artist-1", name: "Artist" }], genres: [{ id: "genre-1", name: "Jazz" }], tracks: [track] })),
-  getAlbum: jest.fn(() => ({ ...album, artistId: "artist-1", trackCount: 1 })),
+  getAlbum: jest.fn(() => ({ ...album, artistId: "artist-1", trackCount: 1, labels: [] })),
   getTrack: jest.fn(() => ({ ...track, durationSeconds: 180, albumArtistName: "Artist" })),
   getArtist: jest.fn(() => ({ id: "artist-1", name: "Artist", sortName: "Artist", artworkUri: null })),
   getGenre: jest.fn(() => ({ ...genre, albums: [], tracks: [] })),
+  getLabel: jest.fn(() => ({ id: "label-1", name: "Blue Note" })),
   getGenreHeader: jest.fn(() => ({ ...genre })),
   listTracks: jest.fn(() => ({ items: [track] })),
   listAlbums: jest.fn(() => ({ items: [] })),
@@ -79,10 +80,11 @@ describe("LibraryExplorer search type filter", () => {
     await render(<LibraryExplorer queries={{
       ...queries,
       listAlbums: () => ({ items: [album] }),
-      getAlbum: () => ({ ...album, artistId: "artist-1", trackCount: 1 }),
+      getAlbum: () => ({ ...album, artistId: "artist-1", trackCount: 1, labels: [{ id: "label-1", name: "Blue Note" }] }),
     }} renderArtwork={renderArtwork} onPlayAlbum={jest.fn()} />);
 
     await fireEvent.press(screen.getByLabelText("Blue · Artist"));
+    expect(screen.getByText("Record label · Blue Note")).toBeTruthy();
 
     const artwork = screen.getByLabelText("Blue artwork");
     expect(artwork.props.style.width).toBeLessThanOrEqual(260);
@@ -101,6 +103,20 @@ describe("LibraryExplorer search type filter", () => {
     expect(onPlayAlbum).toHaveBeenCalledWith("album-1");
     expect(screen.getByRole("button", { name: "Back to library" })).toBeTruthy();
     expect(screen.getByText("1. Blue Song")).toBeTruthy();
+  });
+
+  it("opens a label detail with albums filtered to that label", async () => {
+    const labelledAlbum = { ...album, id: "label-album", labels: [{ id: "label-1", name: "Blue Note" }] };
+    const labelQueries = {
+      ...queries,
+      listAlbums: jest.fn(() => ({ items: [labelledAlbum] })),
+    };
+    await render(<LibraryExplorer queries={labelQueries} initialLabelId="label-1" />);
+
+    expect(screen.getByRole("header", { name: "Blue Note" })).toBeTruthy();
+    expect(labelQueries.getLabel).toHaveBeenCalledWith("label-1");
+    expect(labelQueries.listAlbums).toHaveBeenCalledWith(0, 50, { labelId: "label-1" });
+    expect(screen.getByLabelText("Blue · Artist")).toBeTruthy();
   });
 
   it("uses a compact editorial album header and a primary play pill", async () => {

@@ -45,8 +45,8 @@ const selectPlaybackStatus = (snapshot: SonosSessionSnapshot) => snapshot.playba
 const selectPlaybackSource = (snapshot: SonosSessionSnapshot) => snapshot.playbackState?.source ?? null;
 const selectActiveRoomHost = (snapshot: SonosSessionSnapshot) => snapshot.activeRoom?.host ?? null;
 
-function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreId, onManageMixes }: {
-  mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined; onManageMixes: () => void;
+function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreId, labelId, onManageMixes }: {
+  mode: LibraryMode; toggleMode: () => void; allowDemo: boolean; albumId: string | undefined; artistId: string | undefined; genreId: string | undefined; labelId: string | undefined; onManageMixes: () => void;
 }) {
   const sonosStatus = useOptionalSonosSelector(selectSonosStatus, "disconnected");
   const playbackStatus = useOptionalSonosSelector(selectPlaybackStatus, null);
@@ -267,7 +267,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           </View>
           :
         <View style={{ flex: 1 }}>
-        <LibraryExplorer key={`${revision}:${artworkRefresh}`} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId}
+        <LibraryExplorer key={`${revision}:${artworkRefresh}`} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId} initialLabelId={labelId}
           onPlayAlbum={onPlayAlbum} onPlayTrack={onPlayTrack}
           {...(favourites ? { favourites } : {})}
           renderArtwork={renderArtwork} />
@@ -299,6 +299,7 @@ type LibraryRouteParams = {
   albumId?: string;
   artistId?: string;
   genreId?: string;
+  labelId?: string;
   selectionId?: string;
 };
 
@@ -328,6 +329,7 @@ function LibraryScreenContent({ params }: { params: LibraryRouteParams }) {
     ...(typeof params.albumId === "string" ? { albumId: params.albumId } : {}),
     ...(typeof params.artistId === "string" ? { artistId: params.artistId } : {}),
     ...(typeof params.genreId === "string" ? { genreId: params.genreId } : {}),
+    ...(typeof params.labelId === "string" ? { labelId: params.labelId } : {}),
     ...(typeof params.selectionId === "string" ? { selectionId: params.selectionId } : {}),
   });
   const [selection, setSelection] = useState<LibraryScreenSelection>(() => ({
@@ -344,6 +346,7 @@ function LibraryScreenContent({ params }: { params: LibraryRouteParams }) {
         albumId={currentSelection.showSelection && typeof params.albumId === "string" ? params.albumId : undefined}
         artistId={currentSelection.showSelection && typeof params.artistId === "string" ? params.artistId : undefined}
         genreId={currentSelection.showSelection && typeof params.genreId === "string" ? params.genreId : undefined}
+        labelId={currentSelection.showSelection && typeof params.labelId === "string" ? params.labelId : undefined}
         toggleMode={() => {
           setSelection(current => ({
             ...current,

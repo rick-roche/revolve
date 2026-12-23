@@ -78,6 +78,21 @@ export function openMobileLibrary(mode: LibraryMode) {
       getLastFmSyncStatus: library.getLastFmSyncStatus,
       listUnmatchedLastFmTracks: library.listUnmatchedLastFmTracks,
       getPendingEnrichmentCount: library.getPendingEnrichmentCount,
+      getPendingLabelEnrichmentCount: library.getPendingLabelEnrichmentCount,
+      getLabelCoverage: library.getLabelCoverage,
+      enrichAlbumLabels: (options?: { maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }) => {
+        if (demo) throw new Error("Live MusicBrainz enrichment is disabled in demo mode.");
+        const fetchFn: typeof fetch = (input, init) => {
+          const url = input instanceof Request ? input.url : String(input);
+          const requestInit: NonNullable<Parameters<typeof expoFetch>[1]> = {};
+          if (init?.headers) requestInit.headers = init.headers;
+          if (init?.signal) requestInit.signal = init.signal;
+          return expoFetch(url, requestInit);
+        };
+        const version = Constants.expoConfig?.version;
+        const client = getSharedMusicBrainzClient({ fetchFn, ...(version ? { version } : {}) });
+        return library.enrichAlbumLabels(client, options);
+      },
       enrichAlbumReleaseDates: (options?: { maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }) => {
         if (demo) throw new Error("Live MusicBrainz enrichment is disabled in demo mode.");
         const fetchFn: typeof fetch = (input, init) => {

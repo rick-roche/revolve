@@ -12,13 +12,14 @@ type Props = {
   initialAlbumId?: string | undefined;
   initialArtistId?: string | undefined;
   initialGenreId?: string | undefined;
+  initialLabelId?: string | undefined;
   loading?: boolean;
   renderArtwork?: (album: { title: string; artworkUri: string | null; artworkUris?: readonly string[]; circular?: boolean; size?: number }) => ReactNode;
   onPlayTrack?: (trackId: string, albumId: string) => void;
   onPlayAlbum?: (albumId: string) => void;
   favourites?: { isFavourite: (id: string) => boolean; setFavourite: (id: string, value: boolean) => void };
 };
-type PageState = { entity: "albums" | "artists" | "genres" | "tracks"; offset: number; artistId?: string; genreId?: string };
+type PageState = { entity: "albums" | "artists" | "genres" | "tracks"; offset: number; artistId?: string; genreId?: string; labelId?: string };
 type SearchType = "all" | "albums" | "artists" | "genres" | "tracks";
 type GenreLoad = { status: "loaded"; name: string; albums: AlbumDto[]; tracks: TrackDto[] } | { status: "missing" } | { status: "error" };
 type ArtistLoad = { status: "loaded"; artist: ArtistDto; albums: AlbumDto[]; tracks: TrackDto[] } | { status: "missing" } | { status: "error" };
@@ -27,7 +28,7 @@ type Row = { key: string; label: string; action?: () => void; heading?: boolean;
 const size = 50;
 
 /** Cached, local-only library explorer. The composition root supplies query and playback dependencies. */
-function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initialGenreId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum, favourites }: Props) {
+function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initialGenreId, initialLabelId, loading = false, renderArtwork, onPlayTrack, onPlayAlbum, favourites }: Props) {
   const palette = theme[useColorScheme() === "dark" ? "dark" : "light"];
   const card = { paddingHorizontal: 12, paddingVertical: 8, marginVertical: 3, backgroundColor: palette.surface, borderRadius: 10, borderColor: palette.hairline, borderWidth: 1 };
   const primaryText = { color: palette.textPrimary };
@@ -38,7 +39,7 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
   const gridCellWidth = Math.max(0, (width - 40 - gridGap * (gridColumns - 1)) / gridColumns);
   const gridArtworkSize = Math.max(0, Math.floor(gridCellWidth));
   const [page, setPage] = useState<PageState>({
-    entity: "albums", offset: 0, ...(initialArtistId ? { artistId: initialArtistId } : {}), ...(initialGenreId ? { genreId: initialGenreId } : {}),
+    entity: "albums", offset: 0, ...(initialArtistId ? { artistId: initialArtistId } : {}), ...(initialGenreId ? { genreId: initialGenreId } : {}), ...(initialLabelId ? { labelId: initialLabelId } : {}),
   });
   const [albumId, setAlbumId] = useState<string | undefined>(initialAlbumId);
   const [trackId, setTrackId] = useState<string | undefined>();
@@ -109,6 +110,8 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
     setSearchMode(false);
   };
   const detail = useMemo(() => albumId ? queries.getAlbum(albumId) : undefined, [queries, albumId]);
+  const label = useMemo(() => page.labelId ? queries.getLabel(page.labelId) : undefined, [queries, page.labelId]);
+  const labelAlbums = useMemo(() => page.labelId ? queries.listAlbums(page.offset, size, { labelId: page.labelId }).items : [], [queries, page.labelId, page.offset]);
   const isFavourite = albumId && favourites ? favourites.isFavourite(albumId) : false;
   const trackIsFavourite = trackId && favourites ? favourites.isFavourite(trackId) : false;
   const detailTracks = useMemo(() => albumId ? queries.listTracks(detailOffset, size, { albumId }).items : [], [queries, albumId, detailOffset]);
@@ -240,6 +243,7 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
     if (detail) {
       rows.push({ key: "detail:artist", label: detail.artistName ?? "Unknown artist", ...(detail.artistId ? { favouriteId: detail.artistId } : {}) });
       rows.push({ key: "detail:count", label: `Tracks (${detail.trackCount})` });
+      if (detail.labels.length) rows.push({ key: "detail:labels", label: `Record label${detail.labels.length === 1 ? "" : "s"} · ${detail.labels.map(label => label.name).join(", ")}` });
       let disc: number | null = null;
       for (const track of detailTracks) {
         if (track.discNumber !== null && track.discNumber !== disc) { disc = track.discNumber; group(`Disc ${disc}`, `disc:${disc}:${detailOffset}`); }
@@ -266,6 +270,10 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
       for (const item of genreLoad.tracks) trackRow(item);
       if (!genreLoad.tracks.length) rows.push({ key: "genre:tracks:empty", label: "No tracks in this genre" });
     }
+  } else if (page.labelId) {
+    group(label?.name ?? "Record label", "label:title");
+    for (const item of labelAlbums) albumRow(item);
+    if (label && !labelAlbums.length) rows.push({ key: "label:empty", label: "No albums for this label" });
   } else if (page.entity === "albums") {
     group(page.artistId ? "Albums by artist" : page.genreId ? "Albums in genre" : "Albums", "list:title");
     if (!page.artistId && !page.genreId && albumLayout === "grid") {
@@ -430,7 +438,8 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
        {!loading && artistDetailId && artistLoad?.status === "missing" && <Text style={secondaryText}>This artist is no longer available in the local library</Text>}
        {!loading && trackId && trackLoad?.status === "error" && <View><Text accessibilityRole="alert" style={primaryText}>Couldn’t load this track. Please try again.</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry track" onPress={() => setTrackRetryVersion(value => value + 1)} style={card}><Text style={primaryText}>Retry</Text></Pressable></View>}
        {!loading && trackId && trackLoad?.status === "missing" && <Text style={secondaryText}>This track is no longer available in the local library</Text>}
-       {!loading && !favouritesMode && !page.genreId && !artistDetailId && !(page.entity === "albums" && !page.artistId && !searchMode) && rows.length === 0 && <Text style={secondaryText}>{searchMode ? searchType === "all" ? "No results found" : `No ${searchType} found` : albumId ? "This album is no longer available in the local library" : "No items in this library"}</Text>}
+        {!loading && page.labelId && !label && <Text style={secondaryText}>This record label is no longer available in the local library</Text>}
+        {!loading && !favouritesMode && !page.genreId && !page.labelId && !artistDetailId && !(page.entity === "albums" && !page.artistId && !searchMode) && rows.length === 0 && <Text style={secondaryText}>{searchMode ? searchType === "all" ? "No results found" : `No ${searchType} found` : albumId ? "This album is no longer available in the local library" : "No items in this library"}</Text>}
        <FlatList testID={albumId ? "album-detail-list" : artistDetailId ? "artist-detail-list" : page.genreId ? "genre-library-list" : !searchMode && !favouritesMode && page.entity === "albums" && !page.artistId ? "album-library-list" : undefined} style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: TAB_BAR_CLEARANCE + 84 }} key={albumId ? "detail" : "library"} ref={listRef} data={!albumId && (page.genreId || artistDetailId) && loading ? [] : rows} keyExtractor={row => row.key}
       onScroll={event => {
         if (!albumId && !searchMode && !favouritesMode) browseScrollOffset.current = event.nativeEvent.contentOffset.y;

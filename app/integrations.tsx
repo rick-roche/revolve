@@ -53,6 +53,8 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
   const [portableUrl, setPortableUrl] = useState("");
   const [screenError, setScreenError] = useState("");
   const [coverage, setCoverage] = useState<ReturnType<Library["getReleaseDateCoverage"]>>();
+  const [labelCoverage, setLabelCoverage] = useState<ReturnType<Library["getLabelCoverage"]>>();
+  const [pendingLabelEnrichment, setPendingLabelEnrichment] = useState<number>();
   const [lastFm, setLastFm] = useState(false);
   const [observation, setObservation] = useState(false);
   const [musicBrainz, setMusicBrainz] = useState(false);
@@ -115,6 +117,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       lib = openMobileLibrary(mode === "demo" ? "demo" : "sonos");
       const loadedAlbums = lib.queries.listAlbums(0, 500).items;
       const loadedCoverage = lib.getReleaseDateCoverage();
+      const loadedLabelCoverage = lib.getLabelCoverage();
       current = { library: lib, active: true, pending: 0, closeRequested: false };
       const preferences = lib.getIntegrationPreferences();
       setLastFm(preferences.lastFmEnabled);
@@ -128,6 +131,8 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       setSession(current);
       setAlbums(loadedAlbums);
       setCoverage(loadedCoverage);
+      setLabelCoverage(loadedLabelCoverage);
+      setPendingLabelEnrichment(lib.getPendingLabelEnrichmentCount());
       setLoading(false);
       current.pending += 1;
       void lib.loadLastFmCredentials().then(credentials => {
@@ -532,6 +537,8 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       if (owner.active) {
         setEnriching(false);
         setCoverage(owner.library.getReleaseDateCoverage());
+        setLabelCoverage(owner.library.getLabelCoverage());
+        setPendingLabelEnrichment(owner.library.getPendingLabelEnrichmentCount());
         setPendingEnrichment(owner.library.getPendingEnrichmentCount());
         if (!started) setMusicBrainzError("MusicBrainz enrichment is already running. Try again when it finishes.");
       }
@@ -655,6 +662,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
           : { label: "Ready", active: false };
 
   const coverageRatio = coverage && coverage.totalAlbums > 0 ? coverage.knownOriginalDate / coverage.totalAlbums : null;
+  const labelCoverageRatio = labelCoverage && labelCoverage.totalAlbums > 0 ? labelCoverage.knownLabel / labelCoverage.totalAlbums : null;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
@@ -852,6 +860,16 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
             {coverageError && renderButton("Retry coverage", () => setRetry(value => value + 1), "secondary")}
           </View>
 
+          <View style={{ padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.raised, gap: spacing.sm }}>
+            <Text accessibilityRole="header" style={labelText}>Record label coverage</Text>
+            {renderProgressBar(labelCoverageRatio)}
+            <Text style={secondaryText}>
+              {loading ? "Loading label coverage…" : coverageError ? "Record label coverage unavailable." : labelCoverage
+                ? `${labelCoverage.knownLabel} / ${labelCoverage.totalAlbums} known labels · ${labelCoverage.unknownLabel} unknown · ${labelCoverage.overriddenCount} overridden · ${labelCoverage.cachedNegativeOrAmbiguous} cached negative or ambiguous`
+                : "No local record label coverage available."}
+            </Text>
+          </View>
+
           {musicBrainz && (
             <View style={{ gap: spacing.md }}>
               <Text style={captionText}>
@@ -861,6 +879,17 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
                 <Text style={secondaryText}>{pendingEnrichment} albums pending lookup.</Text>
               )}
               <Text style={captionText}>Enrichment runs only when requested while this screen is open; no background sync is scheduled.</Text>
+              <Text style={secondaryText}>{pendingLabelEnrichment ?? 0} albums pending record-label lookup.</Text>
+              {mode !== "demo" && renderButton("Enrich record labels", () => {
+                const owner = session;
+                if (!owner?.active) return;
+                setMusicBrainzError("");
+                void tracked(owner, () => owner.library.enrichAlbumLabels({ maxItems: 25 }), result => {
+                  setLabelCoverage(owner.library.getLabelCoverage());
+                  setPendingLabelEnrichment(owner.library.getPendingLabelEnrichmentCount());
+                  setMusicBrainzMessage(result.status === "failed" ? result.message : "MusicBrainz record-label enrichment complete.");
+                }, setMusicBrainzError);
+              }, "primary")}
 
               {mode === "demo" ? (
                 <Text style={secondaryText}>Live MusicBrainz enrichment is disabled in demo mode.</Text>

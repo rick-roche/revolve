@@ -31,6 +31,9 @@ function library(overrides: Record<string, unknown> = {}) {
     getReleaseDateCoverage: jest.fn(() => ({
       knownOriginalDate: 1, totalAlbums: 1, unknownOriginalDate: 0, overriddenCount: 0, cachedNegativeOrAmbiguous: 0,
     })),
+    getLabelCoverage: jest.fn(() => ({ knownLabel: 0, totalAlbums: 1, unknownLabel: 1, overriddenCount: 0, cachedNegativeOrAmbiguous: 0 })),
+    getPendingLabelEnrichmentCount: jest.fn(() => 1),
+    enrichAlbumLabels: jest.fn(async () => ({ status: "completed", processed: 1, remaining: 0 })),
     queries: { listAlbums: jest.fn(() => ({ items: [] })) },
     ...overrides,
   };
@@ -250,6 +253,27 @@ describe("Integrations route coverage hydration", () => {
     await screen.findByText("MusicBrainz enrichment complete.");
     expect(screen.getByText("2 / 3 known original dates · 1 unknown · 0 overridden · 0 cached negative or ambiguous")).toBeTruthy();
     expect(screen.getByText("4 albums pending lookup.")).toBeTruthy();
+  });
+
+  it("shows record-label coverage and runs opt-in label enrichment", async () => {
+    const getLabelCoverage = jest.fn()
+      .mockReturnValueOnce({ knownLabel: 0, totalAlbums: 2, unknownLabel: 2, overriddenCount: 0, cachedNegativeOrAmbiguous: 0 })
+      .mockReturnValue({ knownLabel: 1, totalAlbums: 2, unknownLabel: 1, overriddenCount: 0, cachedNegativeOrAmbiguous: 0 });
+    const getPendingLabelEnrichmentCount = jest.fn().mockReturnValueOnce(2).mockReturnValue(1);
+    const enrichAlbumLabels = jest.fn(async () => ({ status: "completed", processed: 1, remaining: 1 }));
+    const client = library({ getLabelCoverage, getPendingLabelEnrichmentCount, enrichAlbumLabels });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+
+    await render(<Integrations />);
+    await screen.findByText("0 / 2 known labels · 2 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich record labels" }));
+
+    await screen.findByText("MusicBrainz record-label enrichment complete.");
+    expect(enrichAlbumLabels).toHaveBeenCalledWith(expect.objectContaining({ maxItems: 25 }));
+    expect(screen.getByText("1 / 2 known labels · 1 unknown · 0 overridden · 0 cached negative or ambiguous")).toBeTruthy();
+    expect(getLabelCoverage).toHaveBeenCalledTimes(2);
+    expect(getPendingLabelEnrichmentCount).toHaveBeenCalledTimes(2);
   });
 
   it("continues enrichment batches and reports sanitized provider failures inline", async () => {

@@ -11,8 +11,9 @@ export function buildMusicBrainzUserAgent(version?: string): string {
 
 type MusicBrainzClient = Parameters<typeof runAlbumEnrichment>[1];
 type MusicBrainzLabelClient = Parameters<typeof runAlbumLabelEnrichment>[1];
-let sharedClient: MusicBrainzClient | undefined;
-export function getSharedMusicBrainzClient(options: { fetchFn: typeof fetch; version?: string; minIntervalMs?: number; maxRetries?: number }): MusicBrainzClient {
+type SharedMusicBrainzClient = ReturnType<typeof createMusicBrainzClient>;
+let sharedClient: SharedMusicBrainzClient | undefined;
+export function getSharedMusicBrainzClient(options: { fetchFn: typeof fetch; version?: string; minIntervalMs?: number; maxRetries?: number }): SharedMusicBrainzClient {
   sharedClient ??= createMusicBrainzClient({
     fetchFn: options.fetchFn,
     userAgent: buildMusicBrainzUserAgent(options.version),

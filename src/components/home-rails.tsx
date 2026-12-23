@@ -13,6 +13,7 @@ const emptyCopy: Record<string, string> = {
   rediscover: "No albums with a last recorded play more than 90 days ago. Try Random albums below.",
   "random-albums": "No albums in this library.",
   "random-artists": "No artists in this library.",
+  "random-labels": "No record labels yet. Enable MusicBrainz in Settings → Integrations to enrich album labels.",
   "favourite-albums": "No favourite albums yet.",
 };
 
@@ -89,7 +90,7 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
                 <Pressable key={item.id} accessibilityRole="button" style={[styles.card, { width: cardWidth }]}
                   accessibilityLabel={[item.title, item.subtitle, item.detail].filter(Boolean).join(", ")}
                   onPress={() => router.push({
-                    pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id },
+                    pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : item.entity === "label" ? "labelId" : "trackId"]: item.id },
                   })}>
                   <SonosArtwork path={item.artworkUri} {...(item.artworkUris ? { paths: item.artworkUris } : {})} label={item.title} seed={item.id} size={cardWidth} circular={item.entity === "artist"} demo={mode === "demo"} />
                   <Text numberOfLines={2} style={styles.title}>{item.title}</Text>

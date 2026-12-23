@@ -7,7 +7,7 @@ import { SonosArtwork } from "../src/components/SonosArtwork";
 import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
 import { TAB_BAR_CLEARANCE, theme } from "../src/components/theme";
 
-type RailId = "recently-added" | "new" | "rediscover" | "random-albums" | "random-artists" | "favourite-albums";
+type RailId = "recently-added" | "new" | "rediscover" | "random-albums" | "random-artists" | "random-labels" | "favourite-albums";
 type Page = NonNullable<ReturnType<ReturnType<typeof openMobileLibrary>["getHomeRailPage"]>>;
 
 export default function SectionScreen() {
