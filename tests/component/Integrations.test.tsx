@@ -96,13 +96,20 @@ describe("Integrations route coverage hydration", () => {
   it("keeps an in-flight import library open and ignores its result after mode changes", async () => {
     let resolveImport!: (counts: { imported: number; matched: number; unmatched: number }) => void;
     const pendingImport = new Promise<{ imported: number; matched: number; unmatched: number }>(resolve => { resolveImport = resolve; });
+    const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
+      headers: new Headers(),
+      body: null,
+      text: async () => "{}",
+    } as Response);
     const cached = library({ importPortableHistory: jest.fn(() => pendingImport) });
     const demo = library();
     openLibrary.mockReturnValueOnce(cached as ReturnType<typeof openMobileLibrary>)
       .mockReturnValueOnce(demo as ReturnType<typeof openMobileLibrary>);
     const view = await render(<Integrations mode="cached" />);
     await fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
-    await fireEvent.press(screen.getByRole("button", { name: "Import JSON" }));
+    await fireEvent.changeText(screen.getByLabelText("Portable history HTTPS URL"), "https://example.com/history.json");
+    await fireEvent.press(screen.getByRole("button", { name: "Import from HTTPS URL" }));
 
     await view.rerender(<Integrations mode="demo" />);
     expect(cached.close).not.toHaveBeenCalled();
@@ -112,22 +119,31 @@ describe("Integrations route coverage hydration", () => {
     expect(screen.queryByText("Imported 1; matched 1; unmatched 0.")).toBeNull();
     await view.unmount();
     expect(demo.close).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
   });
 
   it("defers closing an in-flight import library until the operation settles after unmount", async () => {
     let resolveImport!: (counts: { imported: number; matched: number; unmatched: number }) => void;
     const pendingImport = new Promise<{ imported: number; matched: number; unmatched: number }>(resolve => { resolveImport = resolve; });
+    const fetchSpy = jest.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
+      headers: new Headers(),
+      body: null,
+      text: async () => "{}",
+    } as Response);
     const cached = library({ importPortableHistory: jest.fn(() => pendingImport) });
     openLibrary.mockReturnValue(cached as ReturnType<typeof openMobileLibrary>);
     const view = await render(<Integrations />);
     await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
     await fireEvent.press(screen.getByRole("switch", { name: "Last.fm read-only history" }));
-    await fireEvent.press(screen.getByRole("button", { name: "Import JSON" }));
+    await fireEvent.changeText(screen.getByLabelText("Portable history HTTPS URL"), "https://example.com/history.json");
+    await fireEvent.press(screen.getByRole("button", { name: "Import from HTTPS URL" }));
 
     await view.unmount();
     expect(cached.close).not.toHaveBeenCalled();
     await act(async () => resolveImport({ imported: 1, matched: 1, unmatched: 0 }));
     expect(cached.close).toHaveBeenCalledTimes(1);
+    fetchSpy.mockRestore();
   });
 
   it("persists opt-in preferences and wires secure credentials, sync, and enrichment controls", async () => {
@@ -370,5 +386,27 @@ describe("Integrations route coverage hydration", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Continue Last.fm sync" }));
     await screen.findByText(/Last.fm sync complete/);
     expect(syncLastFmHistory).toHaveBeenCalledWith(expect.objectContaining({ continuation }));
+  });
+});
+
+describe("portable history import", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    params.mockReturnValue({});
+    openLibrary.mockReturnValue(library() as ReturnType<typeof openMobileLibrary>);
+  });
+
+  it("offers file and HTTPS URL import without requiring pasted history", async () => {
+    openLibrary.mockReturnValue(library({
+      getIntegrationPreferences: jest.fn(() => ({ lastFmEnabled: true, musicBrainzEnabled: false, observationEnabled: false })),
+    }) as ReturnType<typeof openMobileLibrary>);
+    await render(<Integrations />);
+
+    expect(screen.getByRole("button", { name: "Choose history file" })).toBeTruthy();
+    expect(screen.getByLabelText("Portable history HTTPS URL")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Import from HTTPS URL" })).toBeTruthy();
+    expect(screen.queryByLabelText("Portable history JSON or CSV")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Import JSON" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Import CSV" })).toBeNull();
   });
 });

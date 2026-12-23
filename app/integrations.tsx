@@ -50,7 +50,6 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState("");
   const [date, setDate] = useState("");
-  const [text, setText] = useState("");
   const [portableUrl, setPortableUrl] = useState("");
   const [screenError, setScreenError] = useState("");
   const [coverage, setCoverage] = useState<ReturnType<Library["getReleaseDateCoverage"]>>();
@@ -539,7 +538,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     });
   };
 
-  const importFile = async (format: "json" | "csv", contents = text) => {
+  const importFile = async (format: "json" | "csv", contents: string) => {
     const owner = session;
     if (!owner?.active) {
       setPortableError("Local library is not ready.");
@@ -568,7 +567,6 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       const file = new File(result.assets[0]!.uri);
       if (file.size > 10_000_000) throw new Error("Portable history files must be 10 MB or smaller.");
       const contents = await file.text();
-      setText(contents);
       const name = result.assets[0]!.name.toLowerCase();
       await importFile(name.endsWith(".csv") ? "csv" : "json", contents);
     } catch (e) {
@@ -615,7 +613,6 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
         contents = await response.text();
         if (new TextEncoder().encode(contents).length > 10_000_000) throw new Error("Portable history downloads must be 10 MB or smaller.");
       }
-      setText(contents);
       await importFile(parsed.pathname.toLowerCase().endsWith(".csv") ? "csv" : "json", contents);
     } catch (e) {
       setPortableError(e instanceof Error ? e.message : "Could not download portable history.");
@@ -815,21 +812,8 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
               {/* Offline portable import sub-section */}
               <View style={{ gap: spacing.sm }}>
                 <Text style={labelText}>Offline portable import</Text>
-                <Text style={captionText}>Paste a portable export. This import makes no Last.fm network request.</Text>
+                <Text style={captionText}>Import a portable history file or download one from an HTTPS URL. This import makes no Last.fm network request.</Text>
                 <Text style={captionText}>JSON and CSV format: https://github.com/rick-roche/revolve/blob/main/docs/portable-history-import.md</Text>
-                <TextInput
-                  accessibilityLabel="Portable history JSON or CSV"
-                  placeholder="Paste portable JSON or CSV history here"
-                  placeholderTextColor={colors.textSecondary}
-                  multiline
-                  value={text}
-                  onChangeText={setText}
-                  style={[input, { minHeight: 100, textAlignVertical: "top" }]}
-                />
-                <View style={{ flexDirection: "row", gap: spacing.sm }}>
-                  {renderButton("Import JSON", () => void importFile("json"), "secondary", true)}
-                  {renderButton("Import CSV", () => void importFile("csv"), "secondary", true)}
-                </View>
                 {renderButton("Choose history file", () => void choosePortableFile())}
                 <TextInput accessibilityLabel="Portable history HTTPS URL" placeholder="https://example.com/history.json" placeholderTextColor={colors.textSecondary} autoCapitalize="none" autoCorrect={false} value={portableUrl} onChangeText={setPortableUrl} style={[input, { minHeight: 44 }]} />
                 {renderButton("Import from HTTPS URL", () => void importPortableUrl())}
