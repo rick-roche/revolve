@@ -22,7 +22,7 @@ describe("SQLite catalog and durable data", () => {
     migrate(db);
     migrate(db);
     expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-    expect(db.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 11 });
+    expect(db.prepare("SELECT count(*) AS count FROM schema_migrations").get()).toEqual({ count: 12 });
     expect(db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('labels','album_labels') ORDER BY name").all()).toEqual([{ name: "album_labels" }, { name: "labels" }]);
     expect(db.prepare("PRAGMA table_info(home_sections)").all().map(row => row.name)).toContain("refresh_counter");
     expect(db.prepare("SELECT name FROM schema_migrations WHERE version = 2").get()).toEqual({ name: "002_query_stats_and_edition_dates" });

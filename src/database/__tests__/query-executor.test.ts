@@ -127,7 +127,7 @@ describe("SQLite music query executor", () => {
       const rails = createDefaultRails("2026-12-18").map(rail => {
         const result = executeMusicQuery(db, rail.query, { ...context, pageSize: rail.limit });
         if (!result.ok) throw new Error(result.message);
-        return [rail.id, result.value.items.map(row => row.identity_id)];
+        return [rail.id, result.value.items.map(row => row.identity_id ?? row.id)];
       });
       expect(rails).toEqual([
         ["recently-added", ["album-future", "album-today", "album-undated", "album-1"]],
@@ -135,6 +135,7 @@ describe("SQLite music query executor", () => {
         ["rediscover", []],
         ["random-albums", expect.arrayContaining(["album-today", "album-1", "album-future", "album-undated"])],
         ["random-artists", ["artist-1"]],
+        ["random-labels", []],
         ["favourite-albums", []],
       ]);
     } finally {

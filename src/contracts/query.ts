@@ -17,12 +17,14 @@ type Filter = Predicate | { all: Filter[] } | { any: Filter[] };
 type Entity = z.infer<typeof EntitySchema>;
 
 const artistFields = new Set(["genre", "artist", "title", "lastPlayedAt", "playCount", "favourite"]);
+const labelFields = new Set(["title"]);
 const numericFields = new Set(["releaseYear", "playCount", "durationSeconds"]);
 const relationshipFields = new Set(["genre", "artist", "albumArtist"]);
 const dateOperand = z.iso.date();
 
 function supportsField(entity: Entity, field: Predicate["field"]): boolean {
   if (entity === "artist") return artistFields.has(field);
+  if (entity === "label") return labelFields.has(field);
   return entity !== "album" || field !== "albumTitle";
 }
 

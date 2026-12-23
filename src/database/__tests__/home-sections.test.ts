@@ -67,7 +67,7 @@ it("persists ordered Home sections, changes visibility and allows adding/removin
     const store = createHomeSectionsStore(db, { idGenerator: () => "custom" });
     const defaults = store.list("2026-06-15");
     expect(defaults.map(section => section.id)).toEqual([
-      "recently-added", "new", "rediscover", "random-albums", "random-artists", "favourite-albums",
+      "recently-added", "new", "rediscover", "random-albums", "random-artists", "random-labels", "favourite-albums",
     ]);
     store.reorder([...defaults].reverse().map(section => section.id));
     store.setEnabled("random-artists", false);
@@ -77,11 +77,11 @@ it("persists ordered Home sections, changes visibility and allows adding/removin
     store.addSection({ title: "My section", query: defaults[0]!.query });
     const changed = store.list("2026-06-15");
     expect(changed.map(section => section.id)).toEqual([
-      "favourite-albums", "random-artists", "random-albums", "new", "recently-added", "album-roulette", "custom",
+      "favourite-albums", "random-labels", "random-artists", "random-albums", "new", "recently-added", "album-roulette", "custom",
     ]);
     expect(changed.find(section => section.id === "random-artists")?.enabled).toBe(false);
     expect(changed.find(section => section.id === "new")?.title).toBe("New today");
-    expect(createBuiltinQueries("2026-06-15").filter(query => query.supported).length).toBe(6);
+    expect(createBuiltinQueries("2026-06-15").filter(query => query.supported).length).toBe(7);
     expect(createBuiltinQueries("2026-06-15").filter(query => !query.supported).every(query => query.reason.length > 0)).toBe(true);
     for (const builtin of createBuiltinQueries("2026-06-15")) {
       if (builtin.supported) expect(executeMusicQuery(db, builtin.query, { nowIso: "2026-06-15T00:00:00.000Z", catalogueRevision: "test", seed: 1 }).ok).toBe(true);

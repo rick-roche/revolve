@@ -2,7 +2,7 @@ import { z } from "zod";
 
 export const IDSchema = z.string().min(1);
 export type ID = z.infer<typeof IDSchema>;
-export const EntitySchema = z.enum(["album", "artist", "track"]);
+export const EntitySchema = z.enum(["album", "artist", "track", "label"]);
 export type Entity = z.infer<typeof EntitySchema>;
 export const ErrorCodeSchema = z.enum(["PERMISSION_DENIED", "SONOS_UNAVAILABLE", "ROOM_NOT_FOUND", "TARGET_CHANGED", "QUEUE_CONFLICT", "ITEM_UNAVAILABLE", "EMPTY_SELECTION", "CAPABILITY_UNSUPPORTED", "COMMAND_OUTCOME_UNKNOWN", "PARTIAL_FAILURE", "INVALID_QUERY", "SYNC_INCOMPLETE", "AUTH_REQUIRED", "RATE_LIMITED", "STORAGE_FULL", "DB_RECOVERY_REQUIRED", "CANCELLED"]);
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>;

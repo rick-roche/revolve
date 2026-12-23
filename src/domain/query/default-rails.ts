@@ -27,6 +27,10 @@ export function createDefaultRails(localDate: string) {
       query: { version: 1, entity: "artist", filter: null, orderBy: [{ field: "random", direction: "asc" }] },
     },
     {
+      id: "random-labels", title: "Random labels",
+      query: { version: 1, entity: "label", filter: null, orderBy: [{ field: "random", direction: "asc" }] },
+    },
+    {
       id: "favourite-albums", title: "Favourite albums",
       query: { version: 1, entity: "album", filter: { field: "favourite", operator: "eq", value: true }, orderBy: [{ field: "title", direction: "asc" }] },
     },

@@ -4,7 +4,7 @@ import { normalizeQueryText } from "./normalize-text";
 
 export type CompiledMusicQuery = { sql: string; countSql: string; countParams: unknown[]; params: unknown[]; entity: MusicQuery["entity"]; limit: number; offset: number; queryLimit: number };
 type Context = { nowIso: string; seed: number; catalogueRevision: string; offset?: number; pageSize?: number };
-const tables = { album: "albums", artist: "artists", track: "tracks" } as const;
+const tables = { album: "albums", artist: "artists", track: "tracks", label: "labels" } as const;
 const dateColumns = { releaseDate: "release_date", editionReleaseDate: "edition_release_date" } as const;
 const minimumIsoInstant = "0000-01-01T00:00:00.000Z";
 
@@ -21,7 +21,7 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
   const albumColumn = (column: string) => entity === "album" ? `e.${column}`
     : `(SELECT a.${column} FROM albums a WHERE a.identity_id=e.album_id)`;
   const fieldSql: Record<string, string> = {
-    title: "e.query_title",
+    title: entity === "label" ? "e.normalized_name" : "e.query_title",
     albumTitle: albumColumn("query_title"),
     releaseYear: albumColumn("release_year"),
     releaseDate: albumColumn("release_date_start"),
@@ -50,7 +50,7 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
           UNION ALL
           SELECT ag.genre_id FROM track_artists ta JOIN tracks t ON t.identity_id=ta.track_id
           JOIN album_genres ag ON ag.album_id=t.album_id WHERE ta.artist_id=e.identity_id`,
-      }[entity];
+      }[entity as "album" | "artist" | "track"];
       const placeholders = (value as string[]).map(bind).join(",");
       const matching = `EXISTS (SELECT 1 FROM (${genres}) g WHERE g.genre_id IN (${placeholders}))`;
       return op === "notIn" ? `(EXISTS (${genres}) AND NOT ${matching})` : matching;
@@ -109,17 +109,18 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
     if ("any" in node) return `(${node.any.map(compileNode).join(" OR ")})`;
     return compare(node.field, node.operator, node.value);
   };
-  const where = [`e.catalogue_revision = ${bind(context.catalogueRevision)}`, ...(query.filter ? [compileNode(query.filter)] : [])].join(" AND ");
+  const eligibility = entity === "label" ? `EXISTS (SELECT 1 FROM album_labels al JOIN albums a ON a.identity_id = al.album_id WHERE al.label_id = e.id AND a.catalogue_revision = ${bind(context.catalogueRevision)})` : `e.catalogue_revision = ${bind(context.catalogueRevision)}`;
+  const where = [eligibility, ...(query.filter ? [compileNode(query.filter)] : [])].join(" AND ");
   const countParams = [...params];
   const baseFrom = ` FROM ${tables[entity]} e`;
-  const from = query.orderBy?.some(({ field }) => field === "random")
+  const from = query.orderBy?.some(({ field }) => field === "random") && entity !== "label"
     ? `${baseFrom} JOIN identities i ON i.identity_id=e.identity_id`
     : baseFrom;
   const order = (query.orderBy ?? []).map((item) => {
     if (item.field === "random") {
       const multiplier = (Math.imul(context.seed, 0x9e3779b1) >>> 1) + 1;
       // Cast bindings to keep the product in exact SQLite signed 64-bit arithmetic.
-      return `(i.query_rank * CAST(${bind(multiplier)} AS INTEGER) % 4294967291) ${item.direction.toUpperCase()}`;
+      return `(${entity === "label" ? "e.query_rank" : "i.query_rank"} * CAST(${bind(multiplier)} AS INTEGER) % 4294967291) ${item.direction.toUpperCase()}`;
     }
     const col = fieldSql[item.field];
     const direction = item.direction.toUpperCase();
@@ -132,7 +133,7 @@ export function compileMusicQuery(rawQuery: unknown, context: Context): Result<C
     }
     return `(${col} IS NULL) ASC, ${col} ${direction}`;
   });
-  order.push("e.identity_id ASC");
+  order.push(entity === "label" ? "e.id ASC" : "e.identity_id ASC");
   const queryLimit = query.limit ?? 65000;
   const offset = context.offset ?? 0;
   const limit = Math.min(context.pageSize ?? queryLimit, Math.max(0, queryLimit - offset));

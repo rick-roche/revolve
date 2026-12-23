@@ -235,7 +235,7 @@ export function MixBuilder({ library, simulator, onPlayMix }: { library: Library
           return <>
             <SheetMenuRow label={playlist.kind === "static" ? "Edit playlist" : "Edit mix"} leading={<SlidersIcon color={colors.textPrimary} size={18} />} onPress={() => {
               if (playlist.kind === "static") setCreatingStatic(true);
-              else { setId(playlist.id); setName(playlist.name); setEntity(playlist.query.entity); setFilter((playlist.query.filter as Group) ?? { all: [] }); setEditing(true); }
+              else if (playlist.query.entity !== "label") { setId(playlist.id); setName(playlist.name); setEntity(playlist.query.entity); setFilter((playlist.query.filter as Group) ?? { all: [] }); setEditing(true); }
               setOpenActions(undefined);
             }} />
             {playlist.kind === "smart" && <SheetMenuRow label={playlist.pinned ? "Unpin from Home" : "Pin to Home"} leading={<PinIcon color={colors.textPrimary} size={18} />} onPress={() => { (playlist.pinned ? library.unpinPlaylistFromHome : library.pinPlaylistToHome)(playlist.id); refresh(); setOpenActions(undefined); }} />}

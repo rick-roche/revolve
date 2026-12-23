@@ -16,6 +16,7 @@ export function createBuiltinQueries(localDate: string): BuiltinQuery[] {
   const currentYear = Number(localDate.slice(0, 4));
   const supported = [
     { id: "album-roulette", title: "Album roulette", entity: "album", filter: null, orderBy: [{ field: "random", direction: "asc" }] },
+    { id: "random-labels", title: "Random labels", entity: "label", filter: null, orderBy: [{ field: "random", direction: "asc" }] },
     { id: "forgotten-favourites", title: "Forgotten favourites", entity: "album", filter: { all: [{ field: "favourite", operator: "eq", value: true }, { field: "lastPlayedAt", operator: "olderThanDays", value: 90 }] }, orderBy: [{ field: "lastPlayedAt", direction: "asc" }] },
     { id: "fresh-additions", title: "Fresh additions", entity: "album", filter: { field: "addedAt", operator: "withinDays", value: 30 }, orderBy: [{ field: "addedAt", direction: "desc" }] },
     { id: "unexplored", title: "Unexplored", entity: "album", filter: { field: "lastPlayedAt", operator: "isUnknown" }, orderBy: [{ field: "title", direction: "asc" }] },

@@ -16,7 +16,7 @@ const rediscoverFallbackQuery = MusicQuerySchema.parse({
 
 type HomeCard = {
   id: string;
-  entity: "album" | "artist" | "track";
+  entity: "album" | "artist" | "track" | "label";
   title: string;
   artworkUri: string | null;
   artworkUris?: string[];
@@ -33,6 +33,7 @@ const albumRow = cardRow.extend({
   added_at: z.string().nullable(),
 });
 const artistRow = cardRow.extend({ name: z.string() });
+const labelRow = z.object({ id: z.string(), name: z.string() });
 const albumMetadata = z.object({
   identity_id: z.string(),
   artist_name: z.string().nullable(),
@@ -70,7 +71,9 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
       });
       if (!result.ok) throw new Error(result.message);
     }
-    return query.entity === "artist"
+    return query.entity === "label"
+      ? { id, title, entity: "label" as const, rows: z.array(labelRow).parse(result.value.items), isRandom: query.orderBy?.some(order => order.field === "random") ?? false }
+      : query.entity === "artist"
       ? { id, title, entity: "artist" as const, rows: z.array(artistRow).parse(result.value.items), isRandom: query.orderBy?.some(order => order.field === "random") ?? false }
       : query.entity === "track"
         ? { id, title, entity: "track" as const, rows: z.array(cardRow.extend({ title: z.string() })).parse(result.value.items), isRandom: query.orderBy?.some(order => order.field === "random") ?? false }
@@ -88,11 +91,13 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
   `).all(...albumIds);
   const metadata = new Map(z.array(albumMetadata).parse(metadataRows).map(row => [row.identity_id, row]));
   const artistQueries = createLibraryQueries(db);
+  const labelQueries = artistQueries;
   const rediscoveryScores = new Map<string, number>();
   for (const rail of rails) {
     if (rail.id !== "rediscover") continue;
     const seed = hashQueryIdentity(`${options.installationId ?? "local"}:rediscover:${localDate}`);
     const scores = scoreRediscovery(rail.rows.flatMap(row => {
+      if (!("identity_id" in row)) return [];
       const info = metadata.get(row.identity_id);
       return info?.last_played_at ? [{
         id: row.identity_id, playCount: info.play_count,
@@ -106,7 +111,12 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
     id: rail.id,
     title: rail.title,
     isRandom: rail.isRandom,
-    items: rail.entity === "artist" || rail.entity === "track"
+    items: rail.entity === "label"
+      ? rail.rows.map(row => {
+        const label = labelQueries.getLabel(row.id);
+        return { id: row.id, entity: "label" as const, title: row.name, artworkUri: label?.artworkUri ?? null, artworkUris: label?.artworkUris ?? [], ...(label ? { subtitle: `${label.albumCount} ${label.albumCount === 1 ? "album" : "albums"}` } : {}) };
+      })
+      : rail.entity === "artist" || rail.entity === "track"
       ? rail.rows.map(row => {
         const artist = rail.entity === "artist" ? artistQueries.getArtist(row.identity_id) : undefined;
         const artworkUris = artist?.artworkUris ?? [];
@@ -138,7 +148,7 @@ export function readHomeRails(db: SqlDatabase, catalogueRevision: string, now: D
   }));
 }
 
-export function readHomeRailPage(db: SqlDatabase, catalogueRevision: string, now: Date, railId: string, options: { installationId: string; cursor?: string; pageSize?: number }): (HomeRail & { entity: "album" | "artist" | "track"; totalMatches: number; nextCursor: string | null; revision: string; seed: string }) | null {
+export function readHomeRailPage(db: SqlDatabase, catalogueRevision: string, now: Date, railId: string, options: { installationId: string; cursor?: string; pageSize?: number }): (HomeRail & { entity: "album" | "artist" | "track" | "label"; totalMatches: number; nextCursor: string | null; revision: string; seed: string }) | null {
   const localDate = [String(now.getFullYear()).padStart(4, "0"), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
   ensureDefaultHomeSections(db, localDate);
   const rail = createHomeSectionsStore(db).list(localDate).find(item => item.id === railId && item.enabled);

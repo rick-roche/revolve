@@ -199,6 +199,20 @@ const migrations: { version: number; name: string; sql: string; backfill?(db: Sq
     );
     CREATE INDEX album_labels_label_idx ON album_labels(label_id, album_id);
   `,
+}, {
+  version: 12,
+  name: "012_random_labels_home_section",
+  sql: "",
+  backfill(db) {
+    if (!db.prepare("SELECT id FROM home_sections LIMIT 1").get() || db.prepare("SELECT id FROM home_sections WHERE id='random-labels'").get()) return;
+    const randomArtists = db.prepare("SELECT position FROM home_sections WHERE id='random-artists'").get();
+    const max = db.prepare("SELECT MAX(position) AS position FROM home_sections").get()?.position;
+    if (typeof max !== "number") throw new Error("Invalid home section position");
+    const position = typeof randomArtists?.position === "number" ? randomArtists.position + 1 : max + 1;
+    db.prepare("UPDATE home_sections SET position=position+1 WHERE position>=?").run(position);
+    const query = JSON.stringify({ version: 1, entity: "label", filter: null, orderBy: [{ field: "random", direction: "asc" }] });
+    db.prepare("INSERT INTO home_sections (id,position,title,query_json,seed,limit_count,enabled,refresh_counter) VALUES (?,?,?,?,?,12,1,0)").run("random-labels", position, "Random labels", query, "");
+  },
 }];
 
 export function migrate(db: SqlDatabase): void {

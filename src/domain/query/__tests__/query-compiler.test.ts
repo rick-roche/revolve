@@ -32,7 +32,7 @@ describe("pure music query domain", () => {
     const sample = { version: 1, entity: "album", filter: { all: [{ field: "genre", operator: "in", value: ["genre-post-punk", "genre-new-wave"] }, { any: [{ field: "lastPlayedAt", operator: "olderThanDays", value: 180 }, { field: "lastPlayedAt", operator: "isUnknown" }] }] }, orderBy: [{ field: "random", direction: "asc" }], limit: 25 };
     expect(compileMusicQuery(sample, { nowIso: "2025-01-01T00:00:00Z", seed: 1, catalogueRevision: "r" }).ok).toBe(true);
     const rails = createDefaultRails("2026-12-18");
-    expect(rails).toHaveLength(6);
+    expect(rails).toHaveLength(7);
     expect(rails.every((rail) => rail.limit === 12 && rail.query.limit === undefined)).toBe(true);
   });
   it("ranks and shuffles deterministically", () => {

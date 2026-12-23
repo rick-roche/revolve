@@ -111,6 +111,7 @@ it("reopens the published library without contacting the source and retains it a
       ["rediscover", ["First Light"]],
       ["random-albums", ["First Light"]],
       ["random-artists", []],
+      ["random-labels", []],
       ["favourite-albums", []],
     ]);
 
