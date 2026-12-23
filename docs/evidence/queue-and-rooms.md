@@ -10,4 +10,4 @@ The demo queue UI supports adding sample tracks, Play next with an explicit appe
 
 The demo supports read-only room observation/selection, grouping and ungrouping with an interruption confirmation when another playing room would be affected, and group/per-room volume and mute controls. Playback source is labelled as local, external, TV, or unknown. Listening session context is stored locally: active sessions are reconciled against observed queue fingerprints and source; external/TV playback and externally modified queues invalidate album-order guarantees.
 
-Physical Sonos and iPhone hardware acceptance is explicitly **open**. Simulator evidence is not hardware validation.
+Owner-reported physical update (23 December 2026): the owner confirms the previously discussed playback/queue behavior on the current iPhone build and Sonos setup. No itemized results or artifacts were supplied for each queue-edit, grouping, or per-room volume operation. Simulator evidence remains distinct from this report; detailed physical capability acceptance remains open.

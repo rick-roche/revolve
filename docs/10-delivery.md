@@ -1,13 +1,13 @@
 # Sequenced delivery backlog
 
-M0 evidence and ADR-005's owner decision are recorded in [feasibility](00-feasibility.md), the [M0 report](evidence/M0-report.md), and [ADR-005](adr/0005-sonos-local-upnp-adapter.md). The personal-use UPnP decision does not establish vendor authorization or public distribution clearance. M0 remains in progress; owner-reported physical-phone smoke results supplement but do not replace per-criterion evidence. Each row is a small reviewable task (split further if needed), depends on prior row unless specified. Every task follows AGENTS.md engineering guidance and cites requirement IDs. Simulator-only work is not real-device acceptance.
+M0 evidence and ADR-005's owner decision are recorded in [feasibility](00-feasibility.md), the [M0 report](evidence/M0-report.md), and [ADR-005](adr/0005-sonos-local-upnp-adapter.md). The personal-use UPnP decision does not establish vendor authorization or public distribution clearance. M0 remains in progress; the owner confirms current iPhone/Sonos playback, multidisc ordering, and connection/restart smoke checks, with data quality as the active follow-up. These owner reports supplement but do not replace per-criterion evidence. Current platform scope is iPhone only; Android is not a release target. Each row is a small reviewable task (split further if needed), depends on prior row unless specified. Every task follows AGENTS.md engineering guidance and cites requirement IDs. Simulator-only work is not real-device acceptance.
 
 | Task | Deliverable / acceptance evidence | Requirements |
 |---|---|---|
 | M0.1 | Terms and route decision: owner approved personal-use UPnP only (G0); vendor authorization/public distribution remain unestablished — [ADR-005](adr/0005-sonos-local-upnp-adapter.md), [M0 report](evidence/M0-report.md) | P01,P02,P09,P11 |
 | M0.2 | Signed iPhone spike and owner-reported physical phone connection/permission checks; Bonjour discovery and reconnect after address change remain open — [M0 report](evidence/M0-report.md) | P01,P02 |
 | M0.3 | Host probe paginated catalogue and playable refs; owner reports collection reading works. iPhone completeness, field matrix and full ordering acceptance remain open — [M0 report](evidence/M0-report.md) | P02,P05,P13,P14 |
-| M0.4 | Owner reports playback and G3–G5 working; G7 requires manual Connect after restart for Now Playing synchronization. Detailed ordered playback, queue, timeout/external-state and continuity criteria retain caveats — [M0 report](evidence/M0-report.md) | P09–P11 |
+| M0.4 | Owner confirms current iPhone/Sonos playback and queue behavior and connection/restart checks; prior report specifies manual Connect after restart. Detailed artifacts and some timeout/queue/continuity criteria retain caveats — [M0 report](evidence/M0-report.md) | P09–P11 |
 | M1.1 | Expo project, strict TS, compatible pinned versions, CI scripts, native dev build | P01,P16 |
 | M1.2 | Theme, four tabs, safe areas, accessible primitives, simulator indicator; screenshots | P16 |
 | M1.3 | SQLite migration and stable identity baseline; rollback tests | P14,P15 |
@@ -35,21 +35,21 @@ M0 evidence and ADR-005's owner decision are recorded in [feasibility](00-feasib
 | M8.2 | Settings health, privacy, offline/reconnect, lifecycle and error polish | P15,P17 |
 | M8.3 | Performance and accessibility budgets, small phone/tablet, screenshot review | P16 |
 | M9.1 | Signed standalone iOS release install/update, preserve data, documented rollback/export | P01,P15 |
-| M9.2 | Android permission/device tests and standalone APK/release build; no claim until passed | P01,P16 |
+| M9.2 | Android permission/device tests and standalone APK/release build only if Android becomes a target; no Android support claim until passed | P01,P16 |
 | M9.3 | End-to-end hardware release checklist, source/terms recheck, release notes | all |
 
 ## Product milestone evidence
 
 - **Offline library (M2.1–M2.5; P01, P02, P05, P06, P14, P16):** [implementation and simulator evidence](evidence/offline-library.md). Physical iPhone catalogue acceptance and Sonos genre mapping remain open.
 - **Playback status (M3.1; P10, P11):** [read-only simulator slice](evidence/playback-status.md). Physical Sonos room discovery and resume reconciliation remain open.
-- **Album playback (M3.2; P09, P11):** [simulator planner and guarded execution](evidence/album-playback.md). Physical Sonos acceptance remains open.
-- **Now Playing (M3.3; P10, P16):** [simulator controls and evidence](evidence/now-playing.md). Physical Sonos controls remain unverified.
+- **Album playback (M3.2; P09, P11):** [simulator planner and guarded execution](evidence/album-playback.md). Owner confirms current iPhone/Sonos playback and three-disc ordering; detailed per-step physical artifacts remain open.
+- **Now Playing (M3.3; P10, P16):** [simulator controls and evidence](evidence/now-playing.md). Owner confirms current iPhone/Sonos playback and connection/restart behavior; detailed physical capability evidence remains open.
 - **Query engine (M4.1; P07):** [SQLite parity, validation and 65,000-track benchmark](evidence/query-parity.md).
 - **Home previews (M4.2; P03, P04):** [cache, dates, eligibility and verification](evidence/home-rails.md).
 - **Home rails and sections (M4.3c; P03, P04, P06):** [Refresh controls, paginated View all and verification](evidence/home-rails.md). Physical iPhone and Sonos acceptance remains open.
 - **Mixes, rediscovery and Home editor (M5.1–M5.3; P04, P07, P08, P09):** [Mix builder, shuffle modes, queue bounds and Home editing evidence](evidence/mixes-and-home.md). Heavy rotation and Deep cuts remain explicitly deferred.
 - **History and enrichment (M6.1–M6.3; P12, P13):** [Opt-in local history import, playback observation, release dates and verification](evidence/history-and-enrichment.md). Live personal Last.fm/MusicBrainz runs and physical hardware remain open.
-- **Queue and rooms (M7.1–M7.2; P09, P10, P11):** [Simulator queue mutations, grouping, room controls and durable session context](evidence/queue-and-rooms.md). Physical Sonos and iPhone acceptance remains open.
+- **Queue and rooms (M7.1–M7.2; P09, P10, P11):** [Simulator queue mutations, grouping, room controls and durable session context](evidence/queue-and-rooms.md). Owner confirms current iPhone/Sonos playback and queue behavior; detailed physical capability evidence remains open.
 - **Portable backup (M8.1; P14, P15):** [Local export/import archive behavior and verification](evidence/portable-backup.md). No physical-device or cross-household restore validation is claimed.
 
 ## Release/install strategy
@@ -64,6 +64,6 @@ Develop using Expo development build and physical iPhone, not Expo Go alone. Own
 - [ ] Dark/light, VoiceOver, large text, reduced motion and performance on reference device verified.
 - [ ] Signed standalone update retains data; installation limitations documented.
 - [ ] No telemetry, credentials leaks, unsupported interfaces or unnecessary permissions; source terms reviewed.
-- [ ] Android physical checks before claiming Android support.
+- [ ] Android physical checks only if Android becomes a target; current scope is iPhone only.
 
 Post-MVP: immersive artwork mode, collection insights, Swinsian import, optional outgoing scrobble, cross-device transfer improvements, foreground endless mixes. Continuous background monitoring or replenishment requires a fresh feasibility/architecture decision, not a hidden background service.

@@ -9,4 +9,4 @@ Requirements: P10, P16.
 
 The Now Playing XCTest journey covers pause/resume, both skip directions, the disabled Previous control at the first track, seek readback, and volume up/down readback. The iPhone 18 Pro simulator (iOS 27.3) Release run `RevolveNowPlayingRelease.xcresult` passed this journey and four playback/library regressions. Its attachments contain screenshots at the start of the album and after skip, seek, and volume changes.
 
-Physical Sonos capability and playback control acceptance remain open.
+Owner-reported physical update (23 December 2026): the owner confirms the previously discussed playback/queue behavior and connection/restart checks on the current iPhone build and Sonos setup. Earlier reports specify tapping Connect after restart before Now Playing synchronizes; automatic reconnect is not claimed. No build identifier or per-capability artifacts were supplied, so detailed physical control acceptance remains open.
