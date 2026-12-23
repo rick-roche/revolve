@@ -153,7 +153,7 @@ describe("library route demo-mode boundary", () => {
   });
 
   it("leaves playback untouched on Cancel and starts it only on confirmation", async () => {
-    const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null, artistId: "artist-1", trackCount: 1 };
+    const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null, artistId: "artist-1", trackCount: 1, labels: [] };
     const source = { albumKey: "sonos:album:blue" };
     const play = jest.fn(async () => {});
     const alert = jest.spyOn(ReactNative.Alert, "alert").mockImplementation(() => {});
@@ -204,7 +204,7 @@ describe("library route demo-mode boundary", () => {
       queue: null,
       provider: null,
     };
-    const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null, artistId: "artist-1", trackCount: 1 };
+    const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null, artistId: "artist-1", trackCount: 1, labels: [] };
     const source = { albumKey: "sonos:album:blue" };
     const play = jest.fn(async () => {});
     const alert = jest.spyOn(ReactNative.Alert, "alert").mockImplementation(() => {});

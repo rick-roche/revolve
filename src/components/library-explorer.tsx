@@ -243,7 +243,7 @@ function LibraryExplorerView({ queries, initialAlbumId, initialArtistId, initial
     if (detail) {
       rows.push({ key: "detail:artist", label: detail.artistName ?? "Unknown artist", ...(detail.artistId ? { favouriteId: detail.artistId } : {}) });
       rows.push({ key: "detail:count", label: `Tracks (${detail.trackCount})` });
-      if (detail.labels.length) rows.push({ key: "detail:labels", label: `Record label${detail.labels.length === 1 ? "" : "s"} · ${detail.labels.map(label => label.name).join(", ")}` });
+      if (detail.labels?.length) rows.push({ key: "detail:labels", label: `Record label${detail.labels.length === 1 ? "" : "s"} · ${detail.labels.map(label => label.name).join(", ")}` });
       let disc: number | null = null;
       for (const track of detailTracks) {
         if (track.discNumber !== null && track.discNumber !== disc) { disc = track.discNumber; group(`Disc ${disc}`, `disc:${disc}:${detailOffset}`); }
