@@ -112,6 +112,7 @@ export type LastFmSyncStatus = {
   matchedCount: number;
   unmatchedCount: number;
   totalObservations: number;
+  portableObservations: number;
   updatedAt: string | null;
   continuation?: LastFmWindowContinuation | null;
 };
@@ -153,12 +154,14 @@ export function clearLastFmCheckpoint(db: SqlDatabase): void {
 export function getLastFmSyncStatus(db: SqlDatabase): LastFmSyncStatus {
   const row = db.prepare("SELECT checkpoint,last_synced_at,status,matched_count,unmatched_count,updated_at FROM sync_state WHERE provider='lastfm'").get();
   const total = db.prepare("SELECT COUNT(*) AS total FROM listening_observations WHERE source='lastfm'").get();
+  const portable = db.prepare("SELECT COUNT(*) AS total FROM listening_observations WHERE source='file_import'").get();
   return {
     lastSyncedAt: typeof row?.last_synced_at === "string" ? row.last_synced_at : null,
     status: typeof row?.status === "string" ? row.status : null,
     matchedCount: Number(row?.matched_count ?? 0),
     unmatchedCount: Number(row?.unmatched_count ?? 0),
     totalObservations: Number(total?.total ?? 0),
+    portableObservations: Number(portable?.total ?? 0),
     updatedAt: typeof row?.updated_at === "string" ? row.updated_at : null,
     continuation: parseStoredContinuation(row?.checkpoint),
   };

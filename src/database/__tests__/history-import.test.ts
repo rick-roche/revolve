@@ -24,6 +24,10 @@ describe("portable and Last.fm history", () => {
     expect(() => parsePortableHistoryCsv("artist,track\nA,T")).toThrow();
   });
 
+  it("accepts CSV BOM and ignores trailing blank lines", () => {
+    expect(parsePortableHistoryCsv('\uFEFFartist,track,playedAt\nA,T,2026-01-01T00:00:00Z\n\n')).toHaveLength(1);
+  });
+
   it("commits pages independently and resumes with idempotent observations/events", async () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);

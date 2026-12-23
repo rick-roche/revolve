@@ -26,7 +26,7 @@ afterEach(() => {
 describe("portable history import", () => {
   it("exposes local sync status and built-in queries without a published catalogue", () => {
     const app = library();
-    expect(app.getLastFmSyncStatus()).toMatchObject({ status: null, totalObservations: 0 });
+    expect(app.getLastFmSyncStatus()).toMatchObject({ status: null, totalObservations: 0, portableObservations: 0 });
     expect(app.listUnmatchedLastFmTracks()).toEqual([]);
     expect(app.listBuiltinQueries()).toEqual(expect.any(Array));
     expect(app.getRevision()).toBeNull();
@@ -48,6 +48,7 @@ describe("portable history import", () => {
   it("recognizes an exact legacy import and remains idempotent", async () => {
     const app = library();
     await expect(app.importPortableHistory("json", fixture())).resolves.toMatchObject({ imported: 1 });
+    expect(app.getLastFmSyncStatus().portableObservations).toBe(1);
     // A different encoding of the same entries exercises legacy batch matching.
     const csv = "artist,album,track,playedAt\nArtist,Album,Song,2025-01-01T00:00:00Z";
     await expect(app.importPortableHistory("csv", csv)).resolves.toMatchObject({ imported: 0 });

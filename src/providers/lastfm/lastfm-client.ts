@@ -160,7 +160,9 @@ export function parsePortableHistoryJson(input: string): z.infer<typeof portable
 }
 
 export function parsePortableHistoryCsv(input: string): z.infer<typeof portableRecord>[] {
-  const rows = input.trim().split(/\r?\n/).map(line => {
+  const lines = input.replace(/^\uFEFF/, "").split(/\r?\n/);
+  while (lines.length > 1 && lines[lines.length - 1]!.trim() === "") lines.pop();
+  const rows = lines.map(line => {
     const values: string[] = [];
     let value = "", quoted = false;
     for (let i = 0; i < line.length; i++) {

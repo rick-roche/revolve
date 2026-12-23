@@ -2,6 +2,9 @@ import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, ScrollView, Text, TextInput, useColorScheme, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import * as DocumentPicker from "expo-document-picker";
+import { File } from "expo-file-system";
+import * as Linking from "expo-linking";
 import { openMobileLibrary } from "../src/application/mobile-library";
 import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
 import { radius, resolveColorScheme, spacing, theme, typography } from "../src/components/theme";
@@ -47,6 +50,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
   const [selected, setSelected] = useState("");
   const [date, setDate] = useState("");
   const [text, setText] = useState("");
+  const [portableUrl, setPortableUrl] = useState("");
   const [screenError, setScreenError] = useState("");
   const [coverage, setCoverage] = useState<ReturnType<Library["getReleaseDateCoverage"]>>();
   const [lastFm, setLastFm] = useState(false);
@@ -530,7 +534,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     });
   };
 
-  const importFile = async (format: "json" | "csv") => {
+  const importFile = async (format: "json" | "csv", contents = text) => {
     const owner = session;
     if (!owner?.active) {
       setPortableError("Local library is not ready.");
@@ -539,7 +543,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     setPortableError("");
     incrementPending(owner);
     try {
-      const counts = await owner.library.importPortableHistory(format, text);
+      const counts = await owner.library.importPortableHistory(format, contents);
       if (owner.active) {
         setPortableMessage(`Imported ${counts.imported}; matched ${counts.matched}; unmatched ${counts.unmatched}.`);
         setPortableError("");
@@ -550,6 +554,67 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
       decrementPending(owner);
       if (owner.closeRequested && owner.pending === 0) owner.library.close();
     }
+  };
+
+  const choosePortableFile = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: ["text/csv", "application/json", "text/plain"], copyToCacheDirectory: true });
+      if (result.canceled) return;
+      const file = new File(result.assets[0]!.uri);
+      if (file.size > 10_000_000) throw new Error("Portable history files must be 10 MB or smaller.");
+      const contents = await file.text();
+      setText(contents);
+      const name = result.assets[0]!.name.toLowerCase();
+      await importFile(name.endsWith(".csv") ? "csv" : "json", contents);
+    } catch (e) {
+      setPortableError(e instanceof Error ? e.message : "Could not read the selected file.");
+    }
+  };
+
+  const importPortableUrl = async () => {
+    let parsed: URL;
+    try { parsed = new URL(portableUrl.trim()); } catch { setPortableError("Enter a valid HTTPS URL."); return; }
+    if (parsed.protocol !== "https:") { setPortableError("Only HTTPS URLs are allowed."); return; }
+    setPortableError("");
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const response = await fetch(parsed.toString(), { signal: controller.signal, redirect: "error" });
+      if (!response.ok) throw new Error(`Download failed (${response.status}).`);
+      const length = Number(response.headers.get("content-length"));
+      if (Number.isFinite(length) && length > 10_000_000) throw new Error("Portable history downloads must be 10 MB or smaller.");
+      let contents: string;
+      if (response.body?.getReader) {
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let bytesRead = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytesRead += value.byteLength;
+            if (bytesRead > 10_000_000) {
+              await reader.cancel();
+              throw new Error("Portable history downloads must be 10 MB or smaller.");
+            }
+            chunks.push(value);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        const bytes = new Uint8Array(bytesRead);
+        let offset = 0;
+        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+        contents = new TextDecoder().decode(bytes);
+      } else {
+        contents = await response.text();
+        if (new TextEncoder().encode(contents).length > 10_000_000) throw new Error("Portable history downloads must be 10 MB or smaller.");
+      }
+      setText(contents);
+      await importFile(parsed.pathname.toLowerCase().endsWith(".csv") ? "csv" : "json", contents);
+    } catch (e) {
+      setPortableError(e instanceof Error ? e.message : "Could not download portable history.");
+    } finally { clearTimeout(timeout); }
   };
 
   const saveDate = () => {
@@ -644,6 +709,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
                           <Text style={captionText}>Total</Text>
                         </View>
                       </View>
+                      {!!syncStatus.portableObservations && <Text style={captionText}>{syncStatus.portableObservations} portable file-import observations</Text>}
                       <Text style={captionText}>
                         {syncStatus.lastSyncedAt
                           ? `Last full sync: ${syncStatus.lastSyncedAt} · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} total)`
@@ -745,6 +811,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
               <View style={{ gap: spacing.sm }}>
                 <Text style={labelText}>Offline portable import</Text>
                 <Text style={captionText}>Paste a portable export. This import makes no Last.fm network request.</Text>
+                <Text style={captionText}>JSON and CSV format: https://github.com/rick-roche/revolve/blob/main/docs/portable-history-import.md</Text>
                 <TextInput
                   accessibilityLabel="Portable history JSON or CSV"
                   placeholder="Paste portable JSON or CSV history here"
@@ -758,6 +825,10 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
                   {renderButton("Import JSON", () => void importFile("json"), "secondary", true)}
                   {renderButton("Import CSV", () => void importFile("csv"), "secondary", true)}
                 </View>
+                {renderButton("Choose history file", () => void choosePortableFile())}
+                <TextInput accessibilityLabel="Portable history HTTPS URL" placeholder="https://example.com/history.json" placeholderTextColor={colors.textSecondary} autoCapitalize="none" autoCorrect={false} value={portableUrl} onChangeText={setPortableUrl} style={[input, { minHeight: 44 }]} />
+                {renderButton("Import from HTTPS URL", () => void importPortableUrl())}
+                {renderButton("Open portable format documentation", () => void Linking.openURL("https://github.com/rick-roche/revolve/blob/main/docs/portable-history-import.md"))}
                 {!!portableMessage && renderInlineMessage(portableMessage)}
                 {!!portableError && renderInlineAlert(portableError)}
               </View>
