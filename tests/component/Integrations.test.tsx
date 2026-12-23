@@ -154,6 +154,26 @@ describe("Integrations route coverage hydration", () => {
     expect(client.enrichAlbumReleaseDates).toHaveBeenCalledTimes(1);
   });
 
+  it("shows enabled state and persisted integration health even before the first successful sync", async () => {
+    const client = library({
+      getIntegrationPreferences: jest.fn(() => ({ lastFmEnabled: true, musicBrainzEnabled: true, observationEnabled: false })),
+      getLastFmSyncStatus: jest.fn(() => ({
+        lastSyncedAt: null, status: "incomplete", matchedCount: 3, unmatchedCount: 2,
+        totalObservations: 5, updatedAt: "2026-06-01T12:00:00.000Z",
+      })),
+      getPendingEnrichmentCount: jest.fn(() => 4),
+    });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+
+    await render(<Integrations />);
+
+    expect(await screen.findByText(/Sync incomplete/)).toBeTruthy();
+    expect(screen.getByText(/Last recorded attempt: 2026-06-01T12:00:00.000Z/)).toBeTruthy();
+    expect(screen.getByText("4 albums pending lookup.")).toBeTruthy();
+    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
+  });
+
   it("saves and clears Last.fm credentials without rendering the API key", async () => {
     const client = library();
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);

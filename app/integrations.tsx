@@ -628,7 +628,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
               ) : (
                 <>
                   {/* Status & Sync Controls — right at the top of the Last.fm card */}
-                  {!!syncStatus && (syncStatus.lastSyncedAt || syncStatus.totalObservations > 0) && (
+                  {!!syncStatus && (syncStatus.lastSyncedAt || syncStatus.updatedAt || syncStatus.status || syncStatus.totalObservations > 0) && (
                     <View style={{ padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.raised, gap: spacing.sm }}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: spacing.sm }}>
                         <View style={{ flex: 1 }}>
@@ -649,8 +649,11 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
                           ? `Last full sync: ${syncStatus.lastSyncedAt} · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} total)`
                           : continuation
                             ? `Sync paused at page ${continuation.nextPage - 1} of ${continuation.totalPages} · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} imported so far)`
-                            : `Sync incomplete · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} imported so far)`}
+                            : `Sync ${syncStatus.status ?? "incomplete"} · ${syncStatus.matchedCount} matched in library · ${syncStatus.unmatchedCount} not in library (${syncStatus.totalObservations} imported so far)`}
                       </Text>
+                      {!!syncStatus.updatedAt && (
+                        <Text style={captionText}>Last recorded attempt: {syncStatus.updatedAt}</Text>
+                      )}
                     </View>
                   )}
 
@@ -797,6 +800,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
               {pendingEnrichment !== undefined && (
                 <Text style={secondaryText}>{pendingEnrichment} albums pending lookup.</Text>
               )}
+              <Text style={captionText}>Enrichment runs only when requested while this screen is open; no background sync is scheduled.</Text>
 
               {mode === "demo" ? (
                 <Text style={secondaryText}>Live MusicBrainz enrichment is disabled in demo mode.</Text>
