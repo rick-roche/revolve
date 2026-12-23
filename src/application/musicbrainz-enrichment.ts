@@ -40,7 +40,17 @@ export async function runOptInAlbumEnrichment(db: SqlDatabase, client: MusicBrai
     });
     const remaining = getPendingEnrichmentCount(db, deps.clock.now());
     const counts = { processed: result.processed, matched: result.matched, negative: result.negative, ambiguous: result.ambiguous, remaining };
-    return options.signal?.aborted ? { status: "cancelled", ...counts } : { status: "completed", ...counts };
+    if (options.signal?.aborted) return { status: "cancelled", ...counts };
+    if (result.failed > 0) {
+      const detail = result.lastError instanceof Error ? result.lastError.message : String(result.lastError);
+      const message = /429|Retry-After/i.test(detail)
+        ? "MusicBrainz rate limit reached. Wait a moment and try again."
+        : /503/.test(detail)
+          ? "MusicBrainz is temporarily unavailable. Try again later."
+          : "Could not enrich release dates from MusicBrainz. Check your connection and try again.";
+      return { status: "failed", remaining, message };
+    }
+    return { status: "completed", ...counts };
   } catch (error) {
     if (options.signal?.aborted) {
       return { status: "cancelled", processed: 0, matched: 0, negative: 0, ambiguous: 0, remaining: getPendingEnrichmentCount(db, deps.clock.now()) };
