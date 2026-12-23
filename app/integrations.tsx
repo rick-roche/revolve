@@ -6,6 +6,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { File } from "expo-file-system";
 import * as Linking from "expo-linking";
 import { openMobileLibrary } from "../src/application/mobile-library";
+import { runSyncJobExclusive } from "../src/application/sync-job-lock";
 import { isDemoModeBlocked, isDemoModeInput } from "../src/routes/demo-mode";
 import { radius, resolveColorScheme, spacing, theme, typography } from "../src/components/theme";
 
@@ -405,7 +406,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     setLastFmMessage("");
     setLastFmProgress("Syncing Last.fm…");
     setLastFmProgressRatio(null);
-    void tracked(
+    void runSyncJobExclusive("lastfm", () => tracked(
       owner,
       async () => {
         let response = await owner.library.syncLastFmHistory({
@@ -463,9 +464,12 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
         setLastFmProgressRatio(null);
         setLastFmError(message);
       },
-    ).then(() => {
+    )).then(started => {
       if (lastFmAbortRef.current === controller) lastFmAbortRef.current = undefined;
-      if (owner.active) setSyncing(false);
+      if (owner.active) {
+        setSyncing(false);
+        if (!started) setLastFmError("A Last.fm sync is already running. Try again when it finishes.");
+      }
     });
   };
 
@@ -480,7 +484,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     setMusicBrainzProgress("Starting MusicBrainz enrichment…");
     setMusicBrainzProgressRatio(null);
     const initialPending = pendingEnrichment ?? 0;
-    void tracked(
+    void runSyncJobExclusive("musicbrainz", () => tracked(
       owner,
       async () => {
         let processed = 0;
@@ -524,12 +528,13 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
         setMusicBrainzProgressRatio(null);
         setMusicBrainzError(message);
       },
-    ).then(() => {
+    )).then(started => {
       if (musicBrainzAbortRef.current === controller) musicBrainzAbortRef.current = undefined;
       if (owner.active) {
         setEnriching(false);
         setCoverage(owner.library.getReleaseDateCoverage());
         setPendingEnrichment(owner.library.getPendingEnrichmentCount());
+        if (!started) setMusicBrainzError("MusicBrainz enrichment is already running. Try again when it finishes.");
       }
     });
   };
