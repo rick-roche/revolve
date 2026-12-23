@@ -69,4 +69,22 @@ describe("createMusicBrainzClient", () => {
     await expect(clientFor(vi.fn(async () => response({ "release-groups": "invalid" }))).lookupAlbum({ artist: "A", album: "B" })).rejects.toThrow("Invalid MusicBrainz response");
     await expect(clientFor(vi.fn(async () => response({}, 429, { "Retry-After": "9" })), 1).lookupAlbum({ artist: "A", album: "B" })).rejects.toThrow("exceeds maximum wait");
   });
+
+  it("looks up the earliest official label by release-group id and filters no-label entries", async () => {
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      void input;
+      return response({ releases: [
+      { id: "later", date: "2002", status: "Official", "label-info": [{ label: { name: "Later" } }] },
+      { id: "early", date: "1999", status: "Official", "label-info": [{ label: { name: "[no label]" } }, { label: { name: "Early" } }] },
+      ] });
+    });
+    const result = await clientFor(fetchFn).lookupAlbumLabel({ artist: "A", album: "B", releaseGroupId: "rgid" });
+    expect(result).toMatchObject({ status: "matched", label: "Early" });
+    expect(String(fetchFn.mock.calls[0]?.[0])).toContain("rgid%3Argid");
+  });
+
+  it("returns ambiguous for low confidence and negative when labels are absent", async () => {
+    expect((await clientFor(vi.fn(async () => response({ releases: [{ id: "x", score: 89, "label-info": [{ label: { name: "X" } }] }] }))).lookupAlbumLabel({ artist: "A", album: "B" })).status).toBe("ambiguous");
+    expect((await clientFor(vi.fn(async () => response({ releases: [{ id: "x", score: 99, "label-info": [{ label: { name: "[no label]" } }] }] }))).lookupAlbumLabel({ artist: "A", album: "B" })).status).toBe("negative");
+  });
 });

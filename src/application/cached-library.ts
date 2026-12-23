@@ -11,7 +11,7 @@ import { createPlaylistStore } from "../database/playlists";
 import { executeMusicQuery } from "../database/query-executor";
 import { hashQueryIdentity } from "../domain/query/ranking";
 import { getListeningWindowStats, rebuildListeningStats, recordObservedPlay } from "../database/listening-stats";
-import { getPendingEnrichmentCount, getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride, type EnrichmentProgress } from "../database/enrichment";
+import { getLabelCoverage, getPendingEnrichmentCount, getPendingLabelEnrichmentCount, getReleaseDateCoverage, runAlbumEnrichment, runAlbumLabelEnrichment, setManualLabelOverride, setManualReleaseDateOverride, type EnrichmentProgress } from "../database/enrichment";
 import { getLastFmSyncStatus, importHistoryBatches, listUnmatchedLastFmTracks } from "../database/history-import";
 import { parsePortableHistoryCsv, parsePortableHistoryJson } from "../providers/lastfm/lastfm-client";
 import { createListeningSessionsStore } from "../database/listening-sessions";
@@ -22,7 +22,7 @@ import type { LastFmCredentials } from "./lastfm-credentials";
 import type { LastFmWindowContinuation } from "../providers/lastfm/sync-window";
 import type { HistoryRecord } from "../providers/lastfm/lastfm-client";
 import type { RequestPacer } from "../providers/rate-limit";
-import { runOptInAlbumEnrichment } from "./musicbrainz-enrichment";
+import { runOptInAlbumEnrichment, runOptInAlbumLabelEnrichment } from "./musicbrainz-enrichment";
 
 /** One local database per library. Opening it never contacts a provider. */
 export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: PublishDependencies, portableHistorySha256?: Sha256) {
@@ -64,6 +64,12 @@ export function createCachedLibrary(db: SqlDatabase, providerId: string, deps: P
     getPendingEnrichmentCount: () => getPendingEnrichmentCount(db, deps.clock.now()),
     enrichAlbumReleaseDates: (client: Parameters<typeof runAlbumEnrichment>[1], options?: { maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }) =>
       runOptInAlbumEnrichment(db, client, deps, { optIn: repositories.getIntegrationPreferences().musicBrainzEnabled, ...options }),
+    runAlbumLabelEnrichment: (client: Parameters<typeof runAlbumLabelEnrichment>[1], options: Parameters<typeof runAlbumLabelEnrichment>[3]) => runAlbumLabelEnrichment(db, client, deps, options),
+    getPendingLabelEnrichmentCount: () => getPendingLabelEnrichmentCount(db, deps.clock.now()),
+    enrichAlbumLabels: (client: Parameters<typeof runAlbumLabelEnrichment>[1], options?: { maxItems?: number; signal?: AbortSignal; onProgress?: (progress: EnrichmentProgress) => void }) =>
+      runOptInAlbumLabelEnrichment(db, client, deps, { optIn: repositories.getIntegrationPreferences().musicBrainzEnabled, ...options }),
+    setManualLabelOverride: (albumId: string, rawLabel: string) => setManualLabelOverride(db, albumId, rawLabel, deps),
+    getLabelCoverage: () => getLabelCoverage(db),
     setManualReleaseDateOverride: (albumId: string, rawDate: string) => setManualReleaseDateOverride(db, albumId, rawDate, deps),
     getReleaseDateCoverage: () => getReleaseDateCoverage(db),
     rebuildListeningStats: () => rebuildListeningStats(db),

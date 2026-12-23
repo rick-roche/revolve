@@ -9,7 +9,7 @@ import { reconcileUnresolvedListeningHistory } from "./history-import";
 export interface CatalogueSnapshot {
   artists: readonly { sourceKey: string; name: string; sortName?: string; artworkUri?: string }[];
   genres: readonly { sourceKey: string; name: string }[];
-  albums: readonly { sourceKey: string; title: string; albumArtistKey?: string; genreKeys?: readonly string[]; releaseYear?: number; artworkUri?: string; addedAt?: string }[];
+  albums: readonly { sourceKey: string; title: string; albumArtistKey?: string; genreKeys?: readonly string[]; releaseYear?: number; artworkUri?: string; addedAt?: string; label?: string }[];
   /** Zero-based within the album; omitted means unknown. */
   tracks: readonly { sourceKey: string; albumKey: string; title: string; sourceOrder?: number; artistKeys?: readonly string[]; genreKeys?: readonly string[]; discNumber?: number; trackNumber?: number; durationSeconds?: number; playableRef: string; addedAt?: string }[];
 }
@@ -170,6 +170,16 @@ export function publishCatalogue(db: SqlDatabase, input: PublishInput, deps: Pub
       for (const genreKey of a.genreKeys ?? []) prepare("INSERT INTO album_genres VALUES (?, ?)").run(id, required(genres, genreKey, "genre"));
       const artistName = a.albumArtistKey ? artistsByKey.get(a.albumArtistKey) ?? "" : "";
       prepare("INSERT INTO catalogue_fts VALUES (?, 'album', ?, ?)").run(id, `${a.title} ${normalizeCatalogueSearchText(a.title)}`, `${artistName} ${normalizeCatalogueSearchText(artistName)}`);
+      const label = a.label?.trim();
+      if (label && !prepare("SELECT 1 FROM album_labels WHERE album_id=? AND source IN ('musicbrainz','manual')").get(id)
+        && !prepare("SELECT 1 FROM metadata_overrides WHERE entity_id=? AND field='record_label'").get(id)) {
+        const normalized = normalizeQueryText(label), labelId = `label:${normalized}`;
+        if (normalized) {
+          prepare("INSERT INTO labels(id,name,normalized_name,query_rank) VALUES(?,?,?,?) ON CONFLICT(normalized_name) DO NOTHING").run(labelId, label, normalized, hashQueryIdentity(labelId));
+          const storedId = prepare("SELECT id FROM labels WHERE normalized_name=?").get(normalized)?.id;
+          if (typeof storedId === "string") prepare("INSERT INTO album_labels(album_id,label_id,source) VALUES(?,?,'catalogue') ON CONFLICT(album_id,label_id) DO NOTHING").run(id, storedId);
+        }
+      }
     }
     for (const t of snapshot.tracks) {
       const id = required(tracks, t.sourceKey, "track");

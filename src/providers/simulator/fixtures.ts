@@ -1,11 +1,12 @@
 import type { SeededRandom } from "../../contracts/common";
 
 export interface SyntheticArtist { sourceKey: string; name: string; sortName: string; artworkUri?: string }
-export interface SyntheticAlbum { sourceKey: string; title: string; albumArtistKey: string; releaseDate: { precision: "year" | "month" | "exact" | "unknown"; value?: string }; artworkUri?: string }
+export interface SyntheticAlbum { sourceKey: string; title: string; albumArtistKey: string; releaseDate: { precision: "year" | "month" | "exact" | "unknown"; value?: string }; artworkUri?: string; label: string }
 export interface SyntheticTrack { sourceKey: string; albumKey: string; title: string; discNumber: number; trackNumber: number; durationSeconds: number; playableRef: string }
 export interface SyntheticCatalogue { artists: SyntheticArtist[]; albums: SyntheticAlbum[]; tracks: SyntheticTrack[] }
 const names = ["Amber Signals", "Quiet Geometry", "Northern Lines", "Paper Satellites", "水の庭", "Северный ветер", "Återkomst"];
 const titles = ["First Light", "Open Window", "遠い星", "Новый день", "Blå timme", "Small Constellation"];
+const labels = ["Northbound Records", "Static & Glass", "Paperpress", "Harbour Tones", "Solstice Audio", "Quiet Press"];
 const valueAt = <T,>(xs: readonly T[], n: number): T => xs[n % xs.length]!;
 
 /** Builds a fully synthetic copyright-free catalogue, deterministic for a given PRNG. */
@@ -30,6 +31,7 @@ export function generateCatalogue(options: { count?: number; random: SeededRando
     const dateMode = albumIndex % 4;
     albums.push({
       sourceKey, title: `${title}${edition}`, albumArtistKey: artists[artistIndex]!.sourceKey,
+      label: valueAt(labels, albumIndex),
       releaseDate: dateMode === 0 ? { precision: "unknown" } : dateMode === 1 ? { precision: "year", value: "2001" } : dateMode === 2 ? { precision: "month", value: "2001-04" } : { precision: "exact", value: "2001-04-12" },
       ...(albumIndex % 6 === 0 ? {} : { artworkUri: `sim-art://album/${albumIndex}` }),
     });

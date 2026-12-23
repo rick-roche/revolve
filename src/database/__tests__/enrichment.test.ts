@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { NodeSqliteDatabase } from "../node-driver";
 import { migrate } from "../migrations";
 import { publishCatalogue } from "../catalogue-publisher";
-import { getReleaseDateCoverage, runAlbumEnrichment, setManualReleaseDateOverride } from "../enrichment";
+import { getLabelCoverage, getPendingLabelEnrichmentCount, getReleaseDateCoverage, runAlbumEnrichment, runAlbumLabelEnrichment, setManualLabelOverride, setManualReleaseDateOverride } from "../enrichment";
 import { createMusicBrainzClient, parsePartialReleaseDate } from "../../providers/musicbrainz/musicbrainz-client";
 
 let db: NodeSqliteDatabase;
@@ -24,6 +24,25 @@ it("parses release date precision without inventing a day", () => {
   expect(parsePartialReleaseDate("1997-05")).toMatchObject({ precision: "month", start: "1997-05", end: "1997-05" });
   expect(parsePartialReleaseDate("1997-05-21")).toMatchObject({ precision: "day", start: "1997-05-21", end: "1997-05-21" });
   expect(parsePartialReleaseDate("1997-02-29")).toBeNull();
+});
+
+it("enriches labels using cached release-group evidence and supports manual overrides and coverage", async () => {
+  addAlbums(["labelled"]);
+  const album = db.prepare("SELECT identity_id FROM albums").get()?.identity_id as string;
+  db.prepare(`INSERT INTO enrichment_cache(entity_id,field,provider,status,value,precision,confidence,evidence_json,fetched_at,expires_at)
+    VALUES(?,'original_release_date','musicbrainz','matched','2001','year',1,?,'2026-01-01','2026-02-01')`)
+    .run(album, JSON.stringify({ id: "release-group-1" }));
+  const calls: unknown[] = [];
+  const result = await runAlbumLabelEnrichment(db, { lookupAlbumLabel: async query => {
+    calls.push(query);
+    return { status: "matched", label: "Northbound Records", confidence: 1, evidence: {} };
+  } }, deps, { optIn: true });
+  expect(calls).toEqual([{ artist: "Artist", album: "labelled", releaseGroupId: "release-group-1" }]);
+  expect(result).toMatchObject({ matched: 1, failed: 0 });
+  expect(getPendingLabelEnrichmentCount(db, deps.clock.now())).toBe(0);
+  setManualLabelOverride(db, album, "Manual Press", deps);
+  expect(db.prepare("SELECT source FROM album_labels WHERE album_id=?").get(album)).toEqual({ source: "manual" });
+  expect(getLabelCoverage(db)).toMatchObject({ totalAlbums: 1, knownLabel: 1, overriddenCount: 1 });
 });
 
 it("requires opt-in without invoking a client", async () => {

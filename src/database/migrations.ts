@@ -181,6 +181,24 @@ const migrations: { version: number; name: string; sql: string; backfill?(db: Sq
       update.run(`${row.title} ${normalizeCatalogueSearchText(row.title)}`, `${row.artist} ${normalizeCatalogueSearchText(row.artist)}`, row.rowid);
     }
   },
+}, {
+  version: 11,
+  name: "011_record_labels",
+  sql: `
+    CREATE TABLE labels (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL UNIQUE,
+      query_rank INTEGER NOT NULL
+    );
+    CREATE TABLE album_labels (
+      album_id TEXT NOT NULL REFERENCES identities(identity_id) ON DELETE CASCADE,
+      label_id TEXT NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+      source TEXT NOT NULL CHECK(source IN ('musicbrainz','manual','catalogue')),
+      PRIMARY KEY(album_id, label_id)
+    );
+    CREATE INDEX album_labels_label_idx ON album_labels(label_id, album_id);
+  `,
 }];
 
 export function migrate(db: SqlDatabase): void {

@@ -21,6 +21,26 @@ describe("catalogue sync", () => {
     db.close();
   });
 
+  it("populates catalogue labels but preserves MusicBrainz and manual labels on republish", async () => {
+    const db = new NodeSqliteDatabase(":memory:");
+    migrate(db);
+    const deps = { clock: { now: () => new Date("2026-01-01T00:00:00Z") }, idGenerator: () => crypto.randomUUID() };
+    const publish = async (label: string) => syncCatalogue(db, { fetchPage: async () => ({
+      consistencyToken: label, counts: { artists: 1, genres: 0, albums: 1, tracks: 1 },
+      snapshot: { artists: [{ sourceKey: "a", name: "Artist" }], genres: [], albums: [{ sourceKey: "al", title: "Album", label }], tracks: [{ sourceKey: "t", albumKey: "al", title: "Track", playableRef: "ref" }] },
+      nextCursor: null,
+    }) }, "p", label, deps);
+    await publish("Catalogue Press");
+    const albumId = db.prepare("SELECT identity_id FROM albums").get()?.identity_id as string;
+    expect(db.prepare("SELECT l.name,al.source FROM album_labels al JOIN labels l ON l.id=al.label_id WHERE album_id=?").get(albumId)).toEqual({ name: "Catalogue Press", source: "catalogue" });
+    db.prepare("DELETE FROM album_labels WHERE album_id=?").run(albumId);
+    db.prepare("INSERT INTO labels VALUES('mb','MusicBrainz Press','mb',1)").run();
+    db.prepare("INSERT INTO album_labels VALUES(?,'mb','musicbrainz')").run(albumId);
+    await publish("Changed Catalogue");
+    expect(db.prepare("SELECT l.name,al.source FROM album_labels al JOIN labels l ON l.id=al.label_id WHERE album_id=?").get(albumId)).toEqual({ name: "MusicBrainz Press", source: "musicbrainz" });
+    db.close();
+  });
+
   it("rejects malformed, duplicate, or over-counted page data without replacing the snapshot", async () => {
     const db = new NodeSqliteDatabase(":memory:");
     migrate(db);
