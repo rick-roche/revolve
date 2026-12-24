@@ -162,10 +162,8 @@ describe("Integrations route coverage hydration", () => {
 
     expect(screen.getByDisplayValue("listener")).toBeTruthy();
     expect(screen.queryByText("never-render-this")).toBeNull();
-    await fireEvent.press(screen.getByRole("switch", { name: "Foreground playback observation" }));
-    expect(client.setIntegrationPreferences).toHaveBeenCalledWith({
-      lastFmEnabled: true, musicBrainzEnabled: true, observationEnabled: true,
-    });
+    expect(screen.queryByText("Playback observation")).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Foreground playback observation" })).toBeNull();
     await fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
     await screen.findByText(/Last.fm sync complete/);
     await fireEvent.press(screen.getByRole("button", { name: "Enrich album data" }));

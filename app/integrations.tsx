@@ -994,17 +994,6 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
           </View>
         </View>
 
-        {/* Foreground Playback Observation Card */}
-        <View style={cardStyle}>
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm }}>
-            <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.section, fontWeight: "700" }}>
-              Playback observation
-            </Text>
-            {renderPill(observation ? "On" : "Off", observation)}
-          </View>
-          {renderToggle("Foreground playback observation", observation, value => setPreference("observationEnabled", value))}
-          <Text style={captionText}>Foreground only; explicit room attribution required; no background service.</Text>
-        </View>
       </ScrollView>
     </SafeAreaView>
   );
