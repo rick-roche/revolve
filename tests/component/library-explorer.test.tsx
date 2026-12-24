@@ -56,6 +56,22 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByText("No items in this library")).toHaveStyle({ color: theme.dark.textSecondary });
   });
 
+  it("keeps repeated album browse failures visible until a retry succeeds", async () => {
+    const listAlbums = jest.fn()
+      .mockImplementationOnce(() => { throw new Error("Catalogue unavailable"); })
+      .mockImplementationOnce(() => { throw new Error("Catalogue unavailable"); })
+      .mockReturnValue({ items: [album] });
+    await render(<LibraryExplorer queries={{ ...queries, listAlbums }} />);
+
+    expect(screen.getByRole("alert")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Retry albums" }));
+    expect(screen.getByRole("alert")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Retry albums" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Blue · Artist")).toBeTruthy();
+    expect(listAlbums).toHaveBeenCalledTimes(3);
+  });
+
   it("uses the dark palette for album titles in the grid", async () => {
     jest.spyOn(ReactNative, "useColorScheme").mockReturnValue("dark");
     await render(<LibraryExplorer queries={{ ...queries, listAlbums: () => ({ items: [album] }) }} />);

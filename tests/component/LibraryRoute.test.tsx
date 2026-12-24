@@ -177,7 +177,7 @@ describe("library route demo-mode boundary", () => {
 
     await render(<LibraryScreen />);
     const pressPlay = async () => await fireEvent.press(screen.getByRole("button", { name: "Play album Blue" }));
-    pressPlay();
+    await pressPlay();
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(1));
     expect(prepare).toHaveBeenCalledWith("sonos", source, undefined);
     expect(alert.mock.calls[0]?.[1]).toContain("Living Room");
@@ -185,13 +185,62 @@ describe("library route demo-mode boundary", () => {
     alert.mock.calls[0]?.[2]?.[0]?.onPress?.();
     expect(play).not.toHaveBeenCalled();
 
-    pressPlay();
+    await pressPlay();
     await waitFor(() => expect(alert).toHaveBeenCalledTimes(2));
     expect(play).not.toHaveBeenCalled();
     await act(async () => { alert.mock.calls[1]?.[2]?.[1]?.onPress?.(); });
     expect(play).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
     expect(screen.getByText("Sonos confirmed playback.")).toBeTruthy();
+  });
+
+  it("recovers from a playback preparation error on the next Play press", async () => {
+    mockSonosSnapshot = {
+      status: "connected", error: null, topology: null, activeRoom: { host: "192.168.1.20" },
+      playbackState: { status: "stopped", source: "local" }, queue: null, provider: null,
+    };
+    const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null, artistId: "artist-1", trackCount: 1, labels: [] };
+    const source = { albumKey: "sonos:album:blue" };
+    const play = jest.fn(async () => {});
+    const prepare = jest.mocked(prepareLibraryPlayback);
+    prepare.mockRejectedValueOnce(new Error("Catalogue unavailable")).mockResolvedValueOnce({
+      album: { id: "blue", title: "Blue", artist: "Artist", tracks: [] }, rooms: ["Living Room"], play,
+    });
+    params.mockReturnValue({ mode: "cached", albumId: album.id });
+    openLibrary.mockReturnValue({
+      ...openLibrary(),
+      isFavourite: jest.fn(() => false),
+      getPlaybackSource: jest.fn(() => source),
+      getSelectedSonosConnection: jest.fn(() => ({ selectedHost: "192.168.1.20" })),
+      queries: { ...makeQueries(), getAlbum: jest.fn(() => album), listTracks: jest.fn(() => ({ items: [], offset: 0, limit: 50 })) },
+    } as ReturnType<typeof openMobileLibrary>);
+
+    await render(<LibraryScreen />);
+    const playButton = screen.getByRole("button", { name: "Play album Blue" });
+    await fireEvent.press(playButton);
+    expect(await screen.findByText("Catalogue unavailable")).toBeTruthy();
+    await fireEvent.press(playButton);
+    await waitFor(() => expect(screen.getByText("Sonos confirmed playback.")).toBeTruthy());
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not prepare playback when no Sonos host is selected", async () => {
+    const album = { id: "album-1", title: "Blue", artistName: "Artist", artworkUri: null, artistId: "artist-1", trackCount: 1, labels: [] };
+    const prepare = jest.mocked(prepareLibraryPlayback);
+    params.mockReturnValue({ mode: "cached", albumId: album.id });
+    openLibrary.mockReturnValue({
+      ...openLibrary(),
+      isFavourite: jest.fn(() => false),
+      getPlaybackSource: jest.fn(() => ({ albumKey: "sonos:album:blue" })),
+      getSelectedSonosConnection: jest.fn(() => ({ selectedHost: null })),
+      queries: { ...makeQueries(), getAlbum: jest.fn(() => album), listTracks: jest.fn(() => ({ items: [], offset: 0, limit: 50 })) },
+    } as ReturnType<typeof openMobileLibrary>);
+
+    await render(<LibraryScreen />);
+    await fireEvent.press(screen.getByRole("button", { name: "Play album Blue" }));
+    expect(await screen.findByText("Connect to a Sonos room on Home first.")).toBeTruthy();
+    expect(prepare).not.toHaveBeenCalled();
   });
 
   it("starts playback immediately without confirmation when connected and stopped or playing local content", async () => {
