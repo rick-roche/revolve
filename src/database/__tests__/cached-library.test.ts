@@ -341,6 +341,38 @@ it("persists independent album, artist, and track favourites across reopening", 
   }
 });
 
+it("preserves private device settings on personal-state restore and resets built-in Home sections", () => {
+  const db = new NodeSqliteDatabase(":memory:");
+  try {
+    const library = createCachedLibrary(db, "speaker", deps);
+    db.prepare("INSERT OR REPLACE INTO app_settings(key,value_json,updated_at) VALUES('sonos.connection',?,'2026-01-01T00:00:00Z')").run(JSON.stringify({ selectedHost: "192.168.1.20" }));
+    db.prepare("INSERT OR REPLACE INTO app_settings(key,value_json,updated_at) VALUES('installation_id',?,'2026-01-01T00:00:00Z')").run(JSON.stringify("local-install"));
+    const exported = library.exportPersonalState();
+    library.restorePersonalState({
+      ...exported,
+      app_settings: [
+        { key: "sonos.connection", value_json: JSON.stringify({ selectedHost: "10.0.0.99" }), updated_at: "2026-01-02T00:00:00Z" },
+        { key: "installation_id", value_json: JSON.stringify("foreign-install"), updated_at: "2026-01-02T00:00:00Z" },
+      ],
+    });
+    const settings = db.prepare("SELECT key, value_json FROM app_settings WHERE key IN ('sonos.connection','installation_id') ORDER BY key").all();
+    expect(settings).toEqual([
+      { key: "installation_id", value_json: JSON.stringify("local-install") },
+      { key: "sonos.connection", value_json: JSON.stringify({ selectedHost: "192.168.1.20" }) },
+    ]);
+
+    library.listHomeSections();
+    library.removeHomeSection("random-labels");
+    expect(library.listHomeSections().some(section => section.id === "random-labels")).toBe(false);
+    library.addBuiltinHomeSection("random-labels");
+    expect(library.listHomeSections().some(section => section.id === "random-labels")).toBe(true);
+    library.resetHomeSections();
+    expect(library.listHomeSections().some(section => section.id === "random-labels")).toBe(true);
+  } finally {
+    db.close();
+  }
+});
+
 it("lists cached album, artist, and track favourites with stable pages and unavailable identities", async () => {
   const db = new NodeSqliteDatabase(":memory:");
   try {

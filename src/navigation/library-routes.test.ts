@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { libraryGenreHref, librarySelectionKey } from "./library-routes";
+import { libraryGenreHref, libraryLabelHref, librarySelectionKey } from "./library-routes";
 
 describe("libraryGenreHref", () => {
   it("opens the Library route filtered by the selected genre ID", () => {
@@ -28,5 +28,15 @@ describe("libraryGenreHref", () => {
     const params = { mode: "sonos" as const, genreId: "genre-42" };
 
     expect(librarySelectionKey(params)).toBe(librarySelectionKey(params));
+  });
+
+  it("opens the Library route filtered by the selected record label ID", () => {
+    const first = libraryLabelHref("sonos", "label-7", "1");
+    const second = libraryLabelHref("sonos", "label-7", "2");
+    expect(first).toEqual({
+      pathname: "/library",
+      params: { mode: "sonos", labelId: "label-7", selectionId: "1" },
+    });
+    expect(librarySelectionKey(first.params)).not.toBe(librarySelectionKey(second.params));
   });
 });

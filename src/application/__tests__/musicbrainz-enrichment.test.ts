@@ -4,7 +4,7 @@ import { NodeSqliteDatabase } from "../../database/node-driver";
 import { publishCatalogue } from "../../database/catalogue-publisher";
 import { createRepositories } from "../../database/repositories";
 import { parsePartialReleaseDate } from "../../providers/musicbrainz/musicbrainz-client";
-import { buildMusicBrainzUserAgent, sleepWithSignal } from "../musicbrainz-enrichment";
+import { buildMusicBrainzUserAgent, getSharedMusicBrainzClient, runOptInAlbumEnrichment, runOptInAlbumLabelEnrichment, sleepWithSignal } from "../musicbrainz-enrichment";
 
 const deps = {
   clock: { now: () => new Date("2026-01-01T00:00:00.000Z") },
@@ -166,6 +166,112 @@ it.each([
     });
     expect(result).toMatchObject({ status: "failed", message });
     expect(JSON.stringify(result)).not.toContain("private details");
+  } finally {
+    db.close();
+  }
+});
+
+it("reuses a shared MusicBrainz client instance", () => {
+  const fetchFn = (async () => new Response(JSON.stringify({ "release-groups": [] }))) as typeof fetch;
+  const first = getSharedMusicBrainzClient({ fetchFn, version: "1.0.0" });
+  const second = getSharedMusicBrainzClient({ fetchFn, version: "2.0.0" });
+  expect(second).toBe(first);
+});
+
+it("skips label enrichment when MusicBrainz opt-in is disabled", async () => {
+  const { db, library } = createLibrary(["First"]);
+  try {
+    let lookups = 0;
+    const result = await library.enrichAlbumLabels({
+      lookupAlbumLabel: async () => {
+        lookups++;
+        return { status: "matched", label: "Blue Note", confidence: 1, evidence: {} };
+      },
+    });
+    expect(result).toEqual({ status: "skipped", reason: "opt_in_required" });
+    expect(lookups).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
+it("enriches record labels with progress, preserves manual overrides, updates coverage, and lists labels", async () => {
+  const { db, library, repositories } = createLibrary(["First", "Manual", "Third"]);
+  try {
+    repositories.setIntegrationPreferences({ lastFmEnabled: false, musicBrainzEnabled: true, observationEnabled: false });
+    const manualAlbum = library.queries.listAlbums(0, 10).items.find(album => album.title === "Manual");
+    library.setManualLabelOverride(manualAlbum!.id, "Impulse!");
+    const progress: { processed: number; total: number; currentAlbum: string }[] = [];
+    const initialPending = library.getPendingLabelEnrichmentCount();
+    const result = await library.enrichAlbumLabels({
+      lookupAlbumLabel: async ({ album }) => ({
+        status: "matched",
+        label: album === "First" ? "Blue Note" : "Prestige",
+        confidence: 1,
+        evidence: {},
+      }),
+    }, {
+      maxItems: 2,
+      onProgress: value => progress.push(value),
+    });
+
+    expect(initialPending).toBe(2);
+    expect(result).toMatchObject({ status: "completed", processed: 2, matched: 2, remaining: 0 });
+    expect(progress.map(value => value.processed)).toEqual([1, 2]);
+    expect(library.getLabelCoverage()).toMatchObject({ totalAlbums: 3, knownLabel: 3, overriddenCount: 1 });
+    expect(library.getPendingLabelEnrichmentCount()).toBe(0);
+    expect(library.queries.listLabels(0, 10).items.map(label => label.name)).toEqual(["Blue Note", "Impulse!", "Prestige"]);
+  } finally {
+    db.close();
+  }
+});
+
+it("cancels and reports provider failures cleanly during label enrichment", async () => {
+  const { db, library, repositories } = createLibrary(["First", "Second"]);
+  try {
+    repositories.setIntegrationPreferences({ lastFmEnabled: false, musicBrainzEnabled: true, observationEnabled: false });
+    const controller = new AbortController();
+    let lookups = 0;
+    const cancelled = await library.enrichAlbumLabels({
+      lookupAlbumLabel: async () => {
+        lookups++;
+        controller.abort(new Error("stop"));
+        return { status: "matched", label: "Blue Note", confidence: 1, evidence: {} };
+      },
+    }, { signal: controller.signal, maxItems: 2 });
+    expect(cancelled).toMatchObject({ status: "cancelled", processed: 1, remaining: 1 });
+    expect(lookups).toBe(1);
+
+    const failed = await library.enrichAlbumLabels({
+      lookupAlbumLabel: async () => { throw new Error("MusicBrainz request failed: 503"); },
+    });
+    expect(failed).toMatchObject({ status: "failed", message: "Could not enrich record labels from MusicBrainz. Check your connection and try again." });
+  } finally {
+    db.close();
+  }
+});
+
+it("sanitizes unexpected thrown errors and aborts from opt-in enrichment wrappers", async () => {
+  const { db } = createLibrary(["First"]);
+  try {
+    const failingDb = {
+      prepare: (sql: string) => {
+        if (sql.includes("ORDER BY")) throw new Error("429 Retry-After");
+        return db.prepare(sql);
+      },
+    } as unknown as typeof db;
+    const rateLimited = await runOptInAlbumEnrichment(failingDb, { lookupAlbum: async () => matched("1999") }, deps, { optIn: true });
+    expect(rateLimited).toMatchObject({ status: "failed", message: "MusicBrainz rate limit reached. Wait a moment and try again." });
+
+    const rateLimitedLabel = await runOptInAlbumLabelEnrichment(failingDb, { lookupAlbumLabel: async () => ({ status: "negative", evidence: {} }) }, deps, { optIn: true });
+    expect(rateLimitedLabel).toMatchObject({ status: "failed", message: "MusicBrainz rate limit reached. Wait a moment and try again." });
+
+    const controller = new AbortController();
+    controller.abort();
+    const abortedDate = await runOptInAlbumEnrichment(failingDb, { lookupAlbum: async () => matched("1999") }, deps, { optIn: true, signal: controller.signal });
+    const abortedLabel = await runOptInAlbumLabelEnrichment(failingDb, { lookupAlbumLabel: async () => ({ status: "negative", evidence: {} }) }, deps, { optIn: true, signal: controller.signal });
+    expect(abortedDate).toMatchObject({ status: "cancelled", processed: 0 });
+    expect(abortedLabel).toMatchObject({ status: "cancelled", processed: 0 });
   } finally {
     db.close();
   }

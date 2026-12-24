@@ -87,4 +87,33 @@ describe("createMusicBrainzClient", () => {
     expect((await clientFor(vi.fn(async () => response({ releases: [{ id: "x", score: 89, "label-info": [{ label: { name: "X" } }] }] }))).lookupAlbumLabel({ artist: "A", album: "B" })).status).toBe("ambiguous");
     expect((await clientFor(vi.fn(async () => response({ releases: [{ id: "x", score: 99, "label-info": [{ label: { name: "[no label]" } }] }] }))).lookupAlbumLabel({ artist: "A", album: "B" })).status).toBe("negative");
   });
+
+  it("matches earliest high-confidence label by artist and album, flags disagreement as ambiguous, and retries 503/429", async () => {
+    const matchedByQuery = await clientFor(vi.fn(async () => response({
+      releases: [
+        { id: "late", score: 100, date: "2005", "label-info": [{ label: { name: "Reissue" } }] },
+        { id: "early-1", score: 100, date: "1998", "label-info": [{ label: { name: "Blue Note" } }] },
+        { id: "early-2", score: 100, date: "1998", "label-info": [{ label: { name: "blue note" } }] },
+      ],
+    }))).lookupAlbumLabel({ artist: "A", album: "B" });
+    expect(matchedByQuery).toMatchObject({ status: "matched", label: "Blue Note", confidence: 1 });
+
+    const conflicting = await clientFor(vi.fn(async () => response({
+      releases: [
+        { id: "a", score: 100, date: "1998", "label-info": [{ label: { name: "Blue Note" } }] },
+        { id: "b", score: 100, date: "1998", "label-info": [{ label: { name: "Impulse!" } }] },
+      ],
+    }))).lookupAlbumLabel({ artist: "A", album: "B" });
+    expect(conflicting.status).toBe("ambiguous");
+
+    const retryFetch = vi.fn()
+      .mockResolvedValueOnce(response({}, 503))
+      .mockResolvedValueOnce(response({ releases: [] }));
+    expect((await clientFor(retryFetch).lookupAlbumLabel({ artist: "A", album: "B" })).status).toBe("negative");
+    expect(retryFetch).toHaveBeenCalledTimes(2);
+
+    await expect(clientFor(vi.fn(async () => response({}, 500))).lookupAlbumLabel({ artist: "A", album: "B" })).rejects.toThrow("MusicBrainz request failed: 500");
+    await expect(clientFor(vi.fn(async () => response({ releases: "bad" }))).lookupAlbumLabel({ artist: "A", album: "B" })).rejects.toThrow("Invalid MusicBrainz response");
+    await expect(clientFor(vi.fn(async () => response({}, 429, { "Retry-After": "9" })), 1).lookupAlbumLabel({ artist: "A", album: "B" })).rejects.toThrow("exceeds maximum wait");
+  });
 });
