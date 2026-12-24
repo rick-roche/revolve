@@ -5,7 +5,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, useColorScheme, 
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { createAlbumSession, createDemoAlbumSession, type AlbumSession } from "../../src/application/album-session";
-import { prepareLibraryPlayback } from "../../src/application/library-playback";
+import { prepareLibraryMixPlayback, prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary, type LibraryMode } from "../../src/application/mobile-library";
 import { useOptionalSonosActions, useOptionalSonosSelector } from "../../src/application/sonos-session-context";
 import type { SonosSessionSnapshot } from "../../src/application/sonos-session-coordinator";
@@ -196,6 +196,83 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
       }
     }
   }, [library, playbackBusy, demo, mode, activeRoomHost, sonosActions, alive, sonosStatus, playbackStatus, playbackSource]);
+  const playLabel = useCallback(async (targetLabelId: string) => {
+    if (!library || playbackBusy.current) return;
+    playbackBusy.current = true;
+    setPlaying(true);
+    setMessage(undefined);
+    let startedPlayback = false;
+    try {
+      if (demo) throw new Error("Playing all albums from a label requires a Sonos speaker.");
+      const connection = library.getSelectedSonosConnection();
+      const playbackHost = activeRoomHost ?? connection?.selectedHost;
+      if (!playbackHost) throw new Error("Connect to a Sonos room on Home first.");
+      const maxQueueTracks = 500;
+      const albums: { id: string }[] = [];
+      for (let offset = 0; ; offset += 500) {
+        const page = library.queries.listAlbums(offset, 500, { labelId: targetLabelId });
+        albums.push(...page.items);
+        if (page.items.length < 500 || albums.length >= 500) break;
+      }
+      const tracks: { albumId: string; id: string }[] = [];
+      let truncated = false;
+      for (const album of albums) {
+        for (let offset = 0; ; offset += 500) {
+          const page = library.queries.listTracks(offset, 500, { albumId: album.id });
+          for (const track of page.items) {
+            if (tracks.length >= maxQueueTracks) {
+              truncated = true;
+              break;
+            }
+            tracks.push({ albumId: album.id, id: track.id });
+          }
+          if (truncated || page.items.length < 500) break;
+        }
+        if (truncated) break;
+      }
+      if (tracks.length === 0) throw new Error("No playable tracks found for this record label.");
+      const session = createAlbumSession(playbackHost, expoFetch);
+      const prepared = await prepareLibraryMixPlayback(tracks, library.getPlaybackSource, session);
+      if (!alive.current) return;
+      const beginPlayback = () => {
+        if (!alive.current || playbackBusy.current) return;
+        playbackBusy.current = true;
+        setPlaying(true);
+        void prepared.play().then(() => {
+          void sonosActions?.refresh().catch(() => undefined);
+          if (alive.current) {
+            setMessage(truncated ? "Sonos confirmed playback (first 500 tracks queued)." : "Sonos confirmed playback.");
+          }
+        }).catch(error => {
+          if (alive.current) setMessage(error instanceof Error ? error.message : "Could not start playback.");
+        }).finally(() => {
+          playbackBusy.current = false;
+          if (alive.current) setPlaying(false);
+        });
+      };
+      if (sonosStatus === "connected" && (playbackStatus === "stopped" || playbackSource === "local")) {
+        startedPlayback = true;
+        playbackBusy.current = false;
+        beginPlayback();
+        return;
+      }
+      Alert.alert(
+        "Play all albums from this label?",
+        `This stops current playback in ${prepared.rooms.join(", ")}, replaces the Sonos queue with ${tracks.length} ${tracks.length === 1 ? "track" : "tracks"} across ${albums.length} ${albums.length === 1 ? "album" : "albums"}, and turns off shuffle and repeat.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Play", style: "destructive", onPress: beginPlayback },
+        ],
+      );
+    } catch (error) {
+      if (alive.current) setMessage(error instanceof Error ? error.message : "Could not prepare playback.");
+    } finally {
+      if (!startedPlayback) {
+        playbackBusy.current = false;
+        if (alive.current) setPlaying(false);
+      }
+    }
+  }, [library, playbackBusy, demo, activeRoomHost, sonosActions, alive, sonosStatus, playbackStatus, playbackSource]);
   const playlistCount = (() => {
     if (!library || !revision || playlistsMode) return undefined;
     try { return library.countPlaylists(); } catch { return undefined; }
@@ -206,6 +283,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           ), [demo, artworkHost, loadArtwork]);
   const onPlayAlbum = useCallback((id: string) => { void play(id); }, [play]);
   const onPlayTrack = useCallback((id: string, selectedAlbumId: string) => { void play(selectedAlbumId, id); }, [play]);
+  const onPlayLabel = useCallback((id: string) => { void playLabel(id); }, [playLabel]);
   const hasLibraryView = Boolean(library && revision);
   return (
     <View style={styles.screen}>
@@ -268,7 +346,7 @@ function LibraryContent({ mode, toggleMode, allowDemo, albumId, artistId, genreI
           :
         <View style={{ flex: 1 }}>
         <LibraryExplorer key={`${revision}:${artworkRefresh}`} queries={library.queries} initialAlbumId={albumId} initialArtistId={artistId} initialGenreId={genreId} initialLabelId={labelId}
-          onPlayAlbum={onPlayAlbum} onPlayTrack={onPlayTrack}
+          onPlayAlbum={onPlayAlbum} onPlayTrack={onPlayTrack} onPlayLabel={onPlayLabel}
           {...(favourites ? { favourites } : {})}
           renderArtwork={renderArtwork} />
         </View>

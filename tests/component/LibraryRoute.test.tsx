@@ -4,7 +4,7 @@ import * as mockReact from "react";
 import { StyleSheet, Text as mockText } from "react-native";
 import * as ReactNative from "react-native";
 import LibraryScreen from "../../app/(tabs)/library";
-import { prepareLibraryPlayback } from "../../src/application/library-playback";
+import { prepareLibraryMixPlayback, prepareLibraryPlayback } from "../../src/application/library-playback";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 import { theme } from "../../src/components/theme";
 
@@ -48,7 +48,7 @@ jest.mock("../../src/application/album-session", () => ({
   createAlbumSession: jest.fn(),
   createDemoAlbumSession: jest.fn(),
 }));
-jest.mock("../../src/application/library-playback", () => ({ prepareLibraryPlayback: jest.fn() }));
+jest.mock("../../src/application/library-playback", () => ({ prepareLibraryPlayback: jest.fn(), prepareLibraryMixPlayback: jest.fn() }));
 jest.mock("../../src/components/AlbumArtwork", () => ({ AlbumArtwork: () => null, CachedAlbumArtwork: () => null }));
 jest.mock("../../src/components/NowPlayingBar", () => {
   const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
@@ -431,5 +431,61 @@ describe("library route demo-mode boundary", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Manage playlists in Mixes" }));
     expect(mockPush).toHaveBeenCalledWith("/(tabs)/mixes?mode=cached");
     expect(openLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it("queues all tracks across albums for a selected record label", async () => {
+    mockSonosSnapshot = {
+      status: "connected",
+      error: null,
+      topology: null,
+      activeRoom: { host: "192.168.1.20" },
+      playbackState: { status: "stopped", source: "local" },
+      queue: null,
+      provider: null,
+    };
+    const play = jest.fn(async () => {});
+    const prepareMix = jest.mocked(prepareLibraryMixPlayback);
+    prepareMix.mockResolvedValue({ rooms: ["Living Room"], play });
+    const getPlaybackSource = jest.fn((albumId: string, trackId?: string) => ({
+      albumKey: `sonos:album:A:ALBUM/${albumId}`,
+      ...(trackId ? { trackKey: `sonos:track:A:ALBUM/${albumId}/${trackId}` } : {}),
+    }));
+    params.mockReturnValue({ mode: "cached", labelId: "label-1" });
+    openLibrary.mockReturnValue({
+      ...openLibrary(),
+      getPlaybackSource,
+      getSelectedSonosConnection: jest.fn(() => ({ selectedHost: "192.168.1.20" })),
+      queries: {
+        ...makeQueries(),
+        getLabel: jest.fn(() => ({ id: "label-1", name: "Blue Note", albumCount: 2, artworkUri: null, artworkUris: [] })),
+        listAlbums: jest.fn(() => ({
+          items: [
+            { id: "album-1", title: "Blue Train", artistName: "John Coltrane", artworkUri: null, releaseYear: 1958, trackCount: 1, artistId: "artist-1" },
+            { id: "album-2", title: "Moanin'", artistName: "Art Blakey", artworkUri: null, releaseYear: 1958, trackCount: 1, artistId: "artist-2" },
+          ],
+          offset: 0, limit: 50,
+        })),
+        listTracks: jest.fn((_offset = 0, _limit = 50, filters?: { albumId?: string }) => ({
+          items: filters?.albumId === "album-1"
+            ? [{ id: "track-1", title: "Blue Train", albumTitle: "Blue Train", albumId: "album-1", trackNumber: 1, discNumber: 1 }]
+            : [{ id: "track-2", title: "Moanin'", albumTitle: "Moanin'", albumId: "album-2", trackNumber: 1, discNumber: 1 }],
+          offset: 0, limit: 50,
+        })),
+      },
+    } as ReturnType<typeof openMobileLibrary>);
+
+    await render(<LibraryScreen />);
+    expect(screen.getByRole("header", { name: "Blue Note" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Play all albums from Blue Note" }));
+
+    await waitFor(() => expect(prepareMix).toHaveBeenCalledTimes(1));
+    expect(prepareMix).toHaveBeenCalledWith(
+      [{ albumId: "album-1", id: "track-1" }, { albumId: "album-2", id: "track-2" }],
+      getPlaybackSource,
+      undefined,
+    );
+    await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Sonos confirmed playback.")).toBeTruthy();
   });
 });

@@ -90,7 +90,7 @@ function RailsForLibrary({ mode, retry }: { mode: LibraryMode; retry: () => void
                 <Pressable key={item.id} accessibilityRole="button" style={[styles.card, { width: cardWidth }]}
                   accessibilityLabel={[item.title, item.subtitle, item.detail].filter(Boolean).join(", ")}
                   onPress={() => router.push({
-                    pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : item.entity === "label" ? "labelId" : "trackId"]: item.id },
+                    pathname: "/library", params: { mode, [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : item.entity === "label" ? "labelId" : "trackId"]: item.id, ...(item.entity === "label" ? { selectionId: String(Date.now()) } : {}) },
                   })}>
                   <SonosArtwork path={item.artworkUri} {...(item.artworkUris ? { paths: item.artworkUris } : {})} label={item.title} seed={item.id} size={cardWidth} circular={item.entity === "artist"} demo={mode === "demo"} />
                   <Text numberOfLines={2} style={styles.title}>{item.title}</Text>

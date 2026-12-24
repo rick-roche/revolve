@@ -11,13 +11,14 @@ import { openMobileLibrary } from "../../src/application/mobile-library";
 
 const mockBack = jest.fn();
 const mockCanGoBack = jest.fn(() => false);
+const mockPush = jest.fn();
 const mockReplace = jest.fn();
 
 jest.mock("expo-router", () => {
   return {
     useLocalSearchParams: jest.fn(),
     useFocusEffect: (callback: () => void | (() => void)) => mockReact.useEffect(callback, []),
-    useRouter: () => ({ back: mockBack, canGoBack: mockCanGoBack, push: jest.fn(), replace: mockReplace }),
+    useRouter: () => ({ back: mockBack, canGoBack: mockCanGoBack, push: mockPush, replace: mockReplace }),
     Redirect: ({ href }: { href: string }) => mockReact.createElement(mockText, { testID: "redirect" }, href),
   };
 });
@@ -155,5 +156,36 @@ describe("Settings Back", () => {
     expect(mockBack).toHaveBeenCalledTimes(1);
     await fireEvent.press(back);
     expect(mockReplace).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("SectionScreen Random labels navigation", () => {
+  it("shows Refresh for random-labels and navigates with labelId", async () => {
+    mockPush.mockClear();
+    params.mockReturnValue({ mode: "cached", railId: "random-labels" });
+    openLibrary.mockReturnValueOnce({
+      close: jest.fn(),
+      getHomeRailPage: jest.fn(() => ({
+        id: "random-labels",
+        title: "Random labels",
+        entity: "label",
+        isRandom: true,
+        totalMatches: 1,
+        nextCursor: null,
+        revision: "rev-1",
+        seed: "seed-1",
+        items: [{ id: "label-1", entity: "label", title: "Blue Note", subtitle: "2 albums", artworkUri: null, artworkUris: [] }],
+      })),
+      refreshHomeRail: jest.fn(),
+    } as unknown as ReturnType<typeof openMobileLibrary>);
+
+    await render(<SectionScreen />);
+
+    expect(await screen.findByRole("button", { name: "Refresh" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Blue Note, 2 albums" }));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: "/library",
+      params: expect.objectContaining({ mode: "cached", labelId: "label-1", selectionId: expect.any(String) }),
+    });
   });
 });

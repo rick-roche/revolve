@@ -69,7 +69,7 @@ function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }
     <ScrollView contentContainerStyle={[styles.content, { paddingBottom: TAB_BAR_CLEARANCE + 84 }]}>
       <View style={styles.top}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={[styles.button, { backgroundColor: palette.surface, borderColor: palette.hairline }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Back</Text></Pressable>
-        {railId && ["rediscover", "random-albums", "random-artists"].includes(railId) && <Pressable accessibilityRole="button" onPress={refresh} style={[styles.refresh, { borderColor: palette.hairline }]}><Text style={{ color: palette.textSecondary, fontSize: 14 }}>Refresh</Text></Pressable>}
+        {railId && ["rediscover", "random-albums", "random-artists", "random-labels"].includes(railId) && <Pressable accessibilityRole="button" onPress={refresh} style={[styles.refresh, { borderColor: palette.hairline }]}><Text style={{ color: palette.textSecondary, fontSize: 14 }}>Refresh</Text></Pressable>}
       </View>
       <Text accessibilityRole="header" style={[styles.heading, { color: palette.textPrimary }]}>{page?.title ?? "Section"}</Text>
       {page && <Text style={[styles.copy, { color: palette.textSecondary }]}>{page.totalMatches} matches</Text>}
@@ -77,7 +77,7 @@ function SectionContent({ mode, railId }: { mode: LibraryMode; railId?: RailId }
       {error && <><Text accessibilityRole="alert" style={[styles.copy, { color: palette.textSecondary }]}>This section changed or could not be loaded.</Text><Pressable accessibilityRole="button" onPress={loadFirst} style={[styles.button, { backgroundColor: palette.surface }]}><Text style={[styles.buttonText, { color: palette.textPrimary }]}>Reload section</Text></Pressable></>}
       {!loading && !error && items.length === 0 && <Text style={[styles.copy, { color: palette.textSecondary }]}>No matching items in this section.</Text>}
       <View style={styles.grid}>
-      {items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={[item.title, item.subtitle, item.detail].filter(Boolean).join(", ")} style={[styles.item, { width: cardWidth }]} onPress={() => router.push({ pathname: "/library", params: { mode: mode === "demo" ? "demo" : "cached", [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : "trackId"]: item.id } })}>
+      {items.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={[item.title, item.subtitle, item.detail].filter(Boolean).join(", ")} style={[styles.item, { width: cardWidth }]} onPress={() => router.push({ pathname: "/library", params: { mode: mode === "demo" ? "demo" : "cached", [item.entity === "album" ? "albumId" : item.entity === "artist" ? "artistId" : item.entity === "label" ? "labelId" : "trackId"]: item.id, ...(item.entity === "label" ? { selectionId: String(Date.now()) } : {}) } })}>
         <SonosArtwork path={item.artworkUri} {...(item.artworkUris ? { paths: item.artworkUris } : {})} label={item.title} seed={item.id} size={cardWidth} circular={item.entity === "artist"} demo={mode === "demo"} />
         <Text numberOfLines={2} style={[styles.itemTitle, { color: palette.textPrimary }]}>{item.title}</Text>
         {item.subtitle && <Text numberOfLines={1} style={[styles.subtitle, { color: palette.textSecondary }]}>{item.subtitle}</Text>}

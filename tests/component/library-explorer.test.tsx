@@ -121,18 +121,34 @@ describe("LibraryExplorer search type filter", () => {
     expect(screen.getByText("1. Blue Song")).toBeTruthy();
   });
 
-  it("opens a label detail with albums filtered to that label", async () => {
+  it("opens a label detail with albums filtered to that label, hides library chrome, and queues all albums", async () => {
     const labelledAlbum = { ...album, id: "label-album", labels: [{ id: "label-1", name: "Blue Note" }] };
+    const onPlayLabel = jest.fn();
     const labelQueries = {
       ...queries,
+      getLabel: jest.fn(() => ({ id: "label-1", name: "Blue Note", albumCount: 2, artworkUri: null, artworkUris: [] })),
       listAlbums: jest.fn(() => ({ items: [labelledAlbum] })),
     };
-    await render(<LibraryExplorer queries={labelQueries} initialLabelId="label-1" />);
+    await render(<LibraryExplorer queries={labelQueries} initialLabelId="label-1" onPlayLabel={onPlayLabel} />);
 
     expect(screen.getByRole("header", { name: "Blue Note" })).toBeTruthy();
+    expect(screen.getByText("2 albums")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Filter albums by artist" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Albums \(/ })).toBeNull();
     expect(labelQueries.getLabel).toHaveBeenCalledWith("label-1");
     expect(labelQueries.listAlbums).toHaveBeenCalledWith(0, 50, { labelId: "label-1" });
     expect(screen.getByLabelText("Blue · Artist")).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Play all albums from Blue Note" }));
+    expect(onPlayLabel).toHaveBeenCalledWith("label-1");
+
+    await fireEvent.press(screen.getByLabelText("Blue · Artist"));
+    expect(screen.getByRole("header", { name: "Blue" })).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.getByRole("header", { name: "Blue Note" })).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Back to library" }));
+    expect(screen.getByRole("button", { name: "Albums (1)" })).toBeTruthy();
   });
 
   it("uses a compact editorial album header and a primary play pill", async () => {
