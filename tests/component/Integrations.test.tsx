@@ -153,6 +153,7 @@ describe("Integrations route coverage hydration", () => {
     const client = library({
       getIntegrationPreferences: jest.fn(() => ({ lastFmEnabled: true, musicBrainzEnabled: true, observationEnabled: false })),
       loadLastFmCredentials: jest.fn(async () => ({ username: "listener", apiKey: "never-render-this" })),
+      getPendingEnrichmentCount: jest.fn(() => 1),
     });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
     await render(<Integrations />);
@@ -167,10 +168,12 @@ describe("Integrations route coverage hydration", () => {
     });
     await fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
     await screen.findByText(/Last.fm sync complete/);
-    await fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich album data" }));
     await screen.findByText("MusicBrainz enrichment complete.");
     expect(client.syncLastFmHistory).toHaveBeenCalledTimes(1);
     expect(client.enrichAlbumReleaseDates).toHaveBeenCalledTimes(1);
+    expect(client.enrichAlbumLabels).toHaveBeenCalledTimes(1);
+    expect(client.enrichAlbumReleaseDates.mock.invocationCallOrder[0]).toBeLessThan(client.enrichAlbumLabels.mock.invocationCallOrder[0]!);
   });
 
   it("shows enabled state and persisted integration health even before the first successful sync", async () => {
@@ -188,7 +191,7 @@ describe("Integrations route coverage hydration", () => {
 
     expect(await screen.findByText(/Sync incomplete/)).toBeTruthy();
     expect(screen.getByText(/Last recorded attempt: 2026-06-01T12:00:00.000Z/)).toBeTruthy();
-    expect(screen.getByText("4 albums pending lookup.")).toBeTruthy();
+    expect(screen.getByText("4 release dates · 1 record labels pending lookup.")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
   });
@@ -246,13 +249,13 @@ describe("Integrations route coverage hydration", () => {
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
     await render(<Integrations />);
     await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
-    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
-    await fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
-    expect(screen.getByText("Enriching 1: A record…")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz album data" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich album data" }));
+    expect(screen.getByText("Release dates: 1: A record…")).toBeTruthy();
     await act(async () => finishEnrichment());
     await screen.findByText("MusicBrainz enrichment complete.");
     expect(screen.getByText("2 / 3 known original dates · 1 unknown · 0 overridden · 0 cached negative or ambiguous")).toBeTruthy();
-    expect(screen.getByText("4 albums pending lookup.")).toBeTruthy();
+    expect(screen.getByText("4 release dates · 1 record labels pending lookup.")).toBeTruthy();
   });
 
   it("shows record-label coverage and runs opt-in label enrichment", async () => {
@@ -260,20 +263,80 @@ describe("Integrations route coverage hydration", () => {
       .mockReturnValueOnce({ knownLabel: 0, totalAlbums: 2, unknownLabel: 2, overriddenCount: 0, cachedNegativeOrAmbiguous: 0 })
       .mockReturnValue({ knownLabel: 1, totalAlbums: 2, unknownLabel: 1, overriddenCount: 0, cachedNegativeOrAmbiguous: 0 });
     const getPendingLabelEnrichmentCount = jest.fn().mockReturnValueOnce(2).mockReturnValue(1);
-    const enrichAlbumLabels = jest.fn(async () => ({ status: "completed", processed: 1, remaining: 1 }));
+    const enrichAlbumLabels = jest.fn()
+      .mockResolvedValueOnce({ status: "completed", processed: 1, remaining: 1 })
+      .mockResolvedValueOnce({ status: "completed", processed: 1, remaining: 0 });
     const client = library({ getLabelCoverage, getPendingLabelEnrichmentCount, enrichAlbumLabels });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
 
     await render(<Integrations />);
     await screen.findByText("0 / 2 known labels · 2 unknown · 0 overridden · 0 cached negative or ambiguous");
-    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
-    await fireEvent.press(screen.getByRole("button", { name: "Enrich record labels" }));
+    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz album data" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich album data" }));
 
-    await screen.findByText("MusicBrainz record-label enrichment complete.");
+    await screen.findByText("MusicBrainz enrichment complete.");
     expect(enrichAlbumLabels).toHaveBeenCalledWith(expect.objectContaining({ maxItems: 25 }));
     expect(screen.getByText("1 / 2 known labels · 1 unknown · 0 overridden · 0 cached negative or ambiguous")).toBeTruthy();
-    expect(getLabelCoverage).toHaveBeenCalledTimes(2);
-    expect(getPendingLabelEnrichmentCount).toHaveBeenCalledTimes(2);
+    expect(getLabelCoverage.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(getPendingLabelEnrichmentCount.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("skips release-date enrichment when no dates are pending and continues with record labels", async () => {
+    const getPendingEnrichmentCount = jest.fn(() => 0);
+    const enrichAlbumReleaseDates = jest.fn(async () => ({ status: "completed" as const, processed: 0, remaining: 0 }));
+    const enrichAlbumLabels = jest.fn(async () => ({ status: "completed" as const, processed: 1, remaining: 0 }));
+    const client = library({ getPendingEnrichmentCount, enrichAlbumReleaseDates, enrichAlbumLabels });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+
+    await render(<Integrations />);
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz album data" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich album data" }));
+
+    await screen.findByText("MusicBrainz enrichment complete.");
+    expect(enrichAlbumReleaseDates).not.toHaveBeenCalled();
+    expect(enrichAlbumLabels).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops a non-progressing release-date batch loop", async () => {
+    const enrichAlbumReleaseDates = jest.fn(async () => ({ status: "completed" as const, processed: 0, remaining: 1 }));
+    const enrichAlbumLabels = jest.fn(async () => ({ status: "completed" as const, processed: 1, remaining: 0 }));
+    const client = library({ getPendingEnrichmentCount: jest.fn(() => 1), enrichAlbumReleaseDates, enrichAlbumLabels });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+
+    await render(<Integrations />);
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz album data" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich album data" }));
+
+    await screen.findByText("MusicBrainz enrichment complete.");
+    expect(enrichAlbumReleaseDates).toHaveBeenCalledTimes(1);
+    expect(enrichAlbumLabels).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancels release-date enrichment without starting the record-label phase", async () => {
+    let finishEnrichment!: (result: { status: "cancelled"; processed: number; remaining: number }) => void;
+    let signal: AbortSignal | undefined;
+    const enrichAlbumReleaseDates = jest.fn(({ signal: incoming }: { signal: AbortSignal }) => {
+      signal = incoming;
+      return new Promise<{ status: "cancelled"; processed: number; remaining: number }>(resolve => {
+        finishEnrichment = resolve;
+      });
+    });
+    const enrichAlbumLabels = jest.fn(async () => ({ status: "completed" as const, processed: 1, remaining: 0 }));
+    const client = library({ getPendingEnrichmentCount: jest.fn(() => 1), enrichAlbumReleaseDates, enrichAlbumLabels });
+    openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
+
+    await render(<Integrations />);
+    await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
+    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz album data" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich album data" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Cancel enrichment" }));
+    expect(signal?.aborted).toBe(true);
+
+    await act(async () => finishEnrichment({ status: "cancelled", processed: 0, remaining: 1 }));
+    await screen.findByText("MusicBrainz enrichment cancelled.");
+    expect(enrichAlbumLabels).not.toHaveBeenCalled();
   });
 
   it("continues enrichment batches and reports sanitized provider failures inline", async () => {
@@ -281,17 +344,17 @@ describe("Integrations route coverage hydration", () => {
       .mockResolvedValueOnce({ status: "completed", processed: 25, remaining: 30 })
       .mockResolvedValueOnce({ status: "completed", processed: 25, remaining: 5 })
       .mockResolvedValueOnce({ status: "failed", processed: 0, remaining: 5, message: "Could not enrich release dates from MusicBrainz. Check your connection and try again." });
-    const client = library({ enrichAlbumReleaseDates });
+    const client = library({ getPendingEnrichmentCount: jest.fn(() => 60), enrichAlbumReleaseDates });
     openLibrary.mockReturnValue(client as ReturnType<typeof openMobileLibrary>);
     await render(<Integrations />);
     await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
-    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz release dates" }));
-    await fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+    await fireEvent.press(screen.getByRole("switch", { name: "MusicBrainz album data" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich album data" }));
     await screen.findByText("Could not enrich release dates from MusicBrainz. Check your connection and try again.");
     expect(enrichAlbumReleaseDates).toHaveBeenCalledTimes(3);
     expect(enrichAlbumReleaseDates.mock.calls.every(([options]) => options.maxItems === 25)).toBe(true);
-    expect(client.getReleaseDateCoverage).toHaveBeenCalledTimes(2);
-    expect(client.getPendingEnrichmentCount).toHaveBeenCalledTimes(2);
+    expect(client.getReleaseDateCoverage.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(client.getPendingEnrichmentCount.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText(/PRIVATE|\/secret\//)).toBeNull();
   });
 
@@ -330,6 +393,7 @@ describe("Integrations route coverage hydration", () => {
 
     const client = library({
       getIntegrationPreferences: jest.fn(() => ({ lastFmEnabled: true, musicBrainzEnabled: true, observationEnabled: false })),
+      getPendingEnrichmentCount: jest.fn(() => 1),
       syncLastFmHistory: jest.fn(({ signal }: { signal: AbortSignal }) => {
         lastFmSignal = signal;
         return new Promise<{ status: "cancelled" }>(resolve => { resolveLastFm = resolve; });
@@ -345,11 +409,11 @@ describe("Integrations route coverage hydration", () => {
     await screen.findByText("1 / 1 known original dates · 0 unknown · 0 overridden · 0 cached negative or ambiguous");
 
     await fireEvent.press(screen.getByRole("button", { name: "Sync Last.fm now" }));
-    await fireEvent.press(screen.getByRole("button", { name: "Enrich release dates" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Enrich album data" }));
 
     expect(screen.getByRole("button", { name: "Cancel Last.fm sync" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cancel enrichment" })).toBeTruthy();
-    expect(screen.getByText("Enriching 1: Kind of Blue…")).toBeTruthy();
+    expect(screen.getByText("Release dates: 1: Kind of Blue…")).toBeTruthy();
     expect(lastFmSignal?.aborted).toBe(false);
     expect(musicBrainzSignal?.aborted).toBe(false);
 

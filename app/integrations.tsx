@@ -487,30 +487,66 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     setMusicBrainzMessage("");
     setMusicBrainzProgress("Starting MusicBrainz enrichment…");
     setMusicBrainzProgressRatio(null);
-    const initialPending = pendingEnrichment ?? 0;
+    const initialDatePending = pendingEnrichment ?? 0;
+    const initialLabelPending = pendingLabelEnrichment ?? 0;
     void runSyncJobExclusive("musicbrainz", () => tracked(
       owner,
       async () => {
-        let processed = 0;
-        let response;
-        do {
-          response = await owner.library.enrichAlbumReleaseDates({
+        let dateProcessed = 0;
+        let dateResponse;
+        while (initialDatePending > 0) {
+          dateResponse = await owner.library.enrichAlbumReleaseDates({
             maxItems: 25,
             signal: controller.signal,
             onProgress: value => {
-              const currentCount = processed + value.processed;
-              const overall = Math.max(initialPending, currentCount, value.total);
-              setMusicBrainzProgress(`Enriching ${currentCount}: ${value.currentAlbum}…`);
-              setMusicBrainzProgressRatio(overall > 0 ? currentCount / overall : null);
+              const currentCount = dateProcessed + value.processed;
+              const total = Math.max(initialDatePending + initialLabelPending, currentCount + initialLabelPending, value.total + initialLabelPending);
+              setMusicBrainzProgress(`Release dates: ${currentCount}: ${value.currentAlbum}…`);
+              setMusicBrainzProgressRatio(total > 0 ? currentCount / total : null);
+              setCoverage(owner.library.getReleaseDateCoverage());
+              setPendingEnrichment(owner.library.getPendingEnrichmentCount());
             },
           });
-          processed += response.status === "completed" || response.status === "cancelled" ? response.processed : 0;
-          const remaining = response.status === "skipped" ? 0 : response.remaining;
-          const overall = Math.max(initialPending, processed + remaining);
-          setMusicBrainzProgress(`Enriched ${processed} albums; ${remaining} pending.`);
-          setMusicBrainzProgressRatio(overall > 0 ? processed / overall : null);
-        } while (response.status === "completed" && response.remaining > 0 && !controller.signal.aborted && owner.active);
-        return response;
+          dateProcessed += dateResponse.status === "completed" || dateResponse.status === "cancelled" ? dateResponse.processed : 0;
+          const dateRemaining = dateResponse.status === "skipped" ? 0 : dateResponse.remaining;
+          const total = Math.max(initialDatePending + initialLabelPending, dateProcessed + dateRemaining + initialLabelPending);
+          setMusicBrainzProgress(`Release dates: ${dateProcessed} processed; ${dateRemaining} pending.`);
+          setMusicBrainzProgressRatio(total > 0 ? dateProcessed / total : null);
+          setCoverage(owner.library.getReleaseDateCoverage());
+          setPendingEnrichment(owner.library.getPendingEnrichmentCount());
+          if (dateResponse.status !== "completed" || dateResponse.remaining <= 0 || dateResponse.processed === 0 || controller.signal.aborted || !owner.active) break;
+        }
+        if (initialDatePending > 0 && !dateResponse) {
+          throw new Error("Release-date enrichment did not produce a result.");
+        }
+        if (dateResponse?.status === "failed" || dateResponse?.status === "cancelled") {
+          return dateResponse;
+        }
+
+        let labelProcessed = 0;
+        let labelResponse;
+        do {
+          labelResponse = await owner.library.enrichAlbumLabels({
+            maxItems: 25,
+            signal: controller.signal,
+            onProgress: value => {
+              const currentCount = labelProcessed + value.processed;
+              const total = Math.max(initialDatePending + initialLabelPending, dateProcessed + currentCount + value.total);
+              setMusicBrainzProgress(`Record labels: ${currentCount}: ${value.currentAlbum}…`);
+              setMusicBrainzProgressRatio(total > 0 ? (dateProcessed + currentCount) / total : null);
+              setLabelCoverage(owner.library.getLabelCoverage());
+              setPendingLabelEnrichment(owner.library.getPendingLabelEnrichmentCount());
+            },
+          });
+          labelProcessed += labelResponse.status === "completed" || labelResponse.status === "cancelled" ? labelResponse.processed : 0;
+          const labelRemaining = labelResponse.status === "skipped" ? 0 : labelResponse.remaining;
+          const total = Math.max(initialDatePending + initialLabelPending, dateProcessed + labelProcessed + labelRemaining);
+          setMusicBrainzProgress(`Record labels: ${labelProcessed} processed; ${labelRemaining} pending.`);
+          setMusicBrainzProgressRatio(total > 0 ? (dateProcessed + labelProcessed) / total : null);
+          setLabelCoverage(owner.library.getLabelCoverage());
+          setPendingLabelEnrichment(owner.library.getPendingLabelEnrichmentCount());
+        } while (labelResponse.status === "completed" && labelResponse.remaining > 0 && labelResponse.processed > 0 && !controller.signal.aborted && owner.active);
+        return labelResponse;
       },
       response => {
         setMusicBrainzProgress("");
@@ -655,10 +691,10 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
     ? { label: "Off", active: false }
     : enriching
       ? { label: "Enriching…", active: true }
-      : pendingEnrichment === 0
+      : pendingEnrichment === 0 && pendingLabelEnrichment === 0
         ? { label: "All checked", active: false }
-        : pendingEnrichment !== undefined
-          ? { label: `${pendingEnrichment} pending`, active: false }
+        : pendingEnrichment !== undefined || pendingLabelEnrichment !== undefined
+          ? { label: `${(pendingEnrichment ?? 0) + (pendingLabelEnrichment ?? 0)} pending`, active: false }
           : { label: "Ready", active: false };
 
   const coverageRatio = coverage && coverage.totalAlbums > 0 ? coverage.knownOriginalDate / coverage.totalAlbums : null;
@@ -842,7 +878,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
             {renderPill(musicBrainzPill.label, musicBrainzPill.active)}
           </View>
 
-          {renderToggle("MusicBrainz release dates", musicBrainz, value => setPreference("musicBrainzEnabled", value))}
+          {renderToggle("MusicBrainz album data", musicBrainz, value => setPreference("musicBrainzEnabled", value))}
 
           {/* Coverage */}
           <View style={{ padding: spacing.md, borderRadius: radius.control, backgroundColor: colors.raised, gap: spacing.sm }}>
@@ -875,21 +911,8 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
               <Text style={captionText}>
                 Opt-in lookup sends only artist and album titles to MusicBrainz, at no more than one request per second. No file paths, credentials, or listening history are sent.
               </Text>
-              {pendingEnrichment !== undefined && (
-                <Text style={secondaryText}>{pendingEnrichment} albums pending lookup.</Text>
-              )}
+              <Text style={secondaryText}>{pendingEnrichment ?? 0} release dates · {pendingLabelEnrichment ?? 0} record labels pending lookup.</Text>
               <Text style={captionText}>Enrichment runs only when requested while this screen is open; no background sync is scheduled.</Text>
-              <Text style={secondaryText}>{pendingLabelEnrichment ?? 0} albums pending record-label lookup.</Text>
-              {mode !== "demo" && renderButton("Enrich record labels", () => {
-                const owner = session;
-                if (!owner?.active) return;
-                setMusicBrainzError("");
-                void tracked(owner, () => owner.library.enrichAlbumLabels({ maxItems: 25 }), result => {
-                  setLabelCoverage(owner.library.getLabelCoverage());
-                  setPendingLabelEnrichment(owner.library.getPendingLabelEnrichmentCount());
-                  setMusicBrainzMessage(result.status === "failed" ? result.message : "MusicBrainz record-label enrichment complete.");
-                }, setMusicBrainzError);
-              }, "primary")}
 
               {mode === "demo" ? (
                 <Text style={secondaryText}>Live MusicBrainz enrichment is disabled in demo mode.</Text>
@@ -900,7 +923,7 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
                       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
                         <ActivityIndicator size="small" color={colors.accent} />
                         <Text accessibilityLiveRegion="polite" style={[secondaryText, { flex: 1, color: colors.textPrimary }]}>
-                          {musicBrainzProgress || "Enriching release dates…"}
+                          {musicBrainzProgress || "Enriching album data…"}
                         </Text>
                       </View>
                       {renderProgressBar(musicBrainzProgressRatio)}
@@ -912,14 +935,14 @@ function IntegrationsContent({ mode }: { mode: Mode }) {
 
                   {enriching
                     ? <Pressable accessibilityRole="button" accessibilityLabel="Cancel enrichment" onPress={() => { musicBrainzAbortRef.current?.abort(); }} style={dangerButton}><Text style={{ color: colors.error, fontSize: typography.secondary, fontWeight: "600" }}>Cancel enrichment</Text></Pressable>
-                    : <Pressable accessibilityRole="button" accessibilityLabel="Enrich release dates" onPress={() => enrich()} style={primaryButton}><Text style={{ color: colors.onAccent, fontSize: typography.secondary, fontWeight: "700" }}>Enrich release dates</Text></Pressable>}
+                    : <Pressable accessibilityRole="button" accessibilityLabel="Enrich album data" onPress={() => enrich()} style={primaryButton}><Text style={{ color: colors.onAccent, fontSize: typography.secondary, fontWeight: "700" }}>Enrich album data</Text></Pressable>}
                 </>
               )}
             </View>
           )}
 
           <Text style={captionText}>
-            Opening this screen makes no provider request; enrichment runs only in the foreground when you tap Enrich release dates.
+            Opening this screen makes no provider request; enrichment runs only in the foreground when you tap Enrich album data.
           </Text>
 
           <View style={subSectionDivider} />
