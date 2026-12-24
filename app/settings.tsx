@@ -117,6 +117,23 @@ export default function Settings() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
       <ScrollView contentContainerStyle={{ padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+          style={{
+            alignSelf: "flex-start",
+            minHeight: 44,
+            justifyContent: "center",
+            paddingHorizontal: spacing.md,
+            borderRadius: radius.control,
+            backgroundColor: colors.surface,
+            borderWidth: 1,
+            borderColor: colors.hairline,
+          }}
+        >
+          <Text style={{ color: colors.textPrimary, fontSize: typography.secondary, fontWeight: "600" }}>Back</Text>
+        </Pressable>
         <Text accessibilityRole="header" style={{ color: colors.textPrimary, fontSize: typography.page, fontWeight: "700" }}>Settings</Text>
         <Text style={{ color: colors.textSecondary, fontSize: typography.body }}>
           Version: {version || "Version unavailable"}

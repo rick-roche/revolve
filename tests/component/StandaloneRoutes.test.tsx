@@ -6,6 +6,7 @@ import SectionScreen from "../../app/section";
 import HomeEditor from "../../app/home-editor";
 import Integrations from "../../app/integrations";
 import PersonalData from "../../app/personal-data";
+import Settings from "../../app/settings";
 import { openMobileLibrary } from "../../src/application/mobile-library";
 
 const mockBack = jest.fn();
@@ -15,6 +16,7 @@ const mockReplace = jest.fn();
 jest.mock("expo-router", () => {
   return {
     useLocalSearchParams: jest.fn(),
+    useFocusEffect: (callback: () => void | (() => void)) => mockReact.useEffect(callback, []),
     useRouter: () => ({ back: mockBack, canGoBack: mockCanGoBack, push: jest.fn(), replace: mockReplace }),
     Redirect: ({ href }: { href: string }) => mockReact.createElement(mockText, { testID: "redirect" }, href),
   };
@@ -137,5 +139,21 @@ describe("Settings child Back", () => {
     await fireEvent.press(back);
     expect(mockBack).toHaveBeenCalledTimes(1);
     expect(mockReplace).toHaveBeenCalledWith("/settings");
+  });
+});
+
+describe("Settings Back", () => {
+  it("uses history when available and otherwise returns to Home", async () => {
+    mockBack.mockClear();
+    mockReplace.mockClear();
+    mockCanGoBack.mockReturnValueOnce(true).mockReturnValueOnce(false);
+
+    await render(<Settings />);
+
+    const back = screen.getByRole("button", { name: "Back" });
+    await fireEvent.press(back);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    await fireEvent.press(back);
+    expect(mockReplace).toHaveBeenCalledWith("/");
   });
 });
