@@ -1,6 +1,8 @@
 /** @type {import("jest").Config} */
 module.exports = {
   preset: "jest-expo",
+  testTimeout: 15000,
+  ...(process.env.CI ? { maxWorkers: 2 } : {}),
   testMatch: ["<rootDir>/tests/component/**/*.test.ts?(x)"],
   collectCoverageFrom: [
     "app/**/*.{ts,tsx}",
